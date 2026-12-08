@@ -61,13 +61,19 @@ Source decisions: `docs/decisions/` (D1–D8, issues #1–#9). Standing rules: `
     first, so that nothing changes without my OK.
 21. As a **BIM user**, I want Claude to list and run routines through MCP tools, so that I can ask for
     them by name in chat.
+22. As a **BIM user**, I want a saved routine to run **like a normal tool, with no AI involved**: picking
+    it from the Routines dropdown runs the saved code directly inside Revit, asks for its parameters
+    in a small dialog (with saved defaults), and gives the same result every time — so that re-runs
+    are instant, free (no tokens) and repeatable.
+23. As a **BIM user**, I want routines to work even when Claude Desktop is closed or the MCP server is
+    stopped, so that the team can use them without any AI setup at all.
 
 ## F. Build & release
-22. As a **developer**, I want one codebase that builds for Revit 2022–2027 (net48 / net8 / net10), so
+24. As a **developer**, I want one codebase that builds for Revit 2022–2027 (net48 / net8 / net10), so
     that every year is supported without forks.
-23. As a **developer**, I want GitHub Actions to build all years on each version tag and publish one
+25. As a **developer**, I want GitHub Actions to build all years on each version tag and publish one
     release zip (add-in package + pyRevit extension + install script), so that releases are repeatable.
-24. As a **developer**, I want tool definitions to come from the Revit side at connect time, so that
+26. As a **developer**, I want tool definitions to come from the Revit side at connect time, so that
     adding a tool doesn't require rebuilding the server.
 
 ## Out of scope for v0.1

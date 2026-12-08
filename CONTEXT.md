@@ -38,6 +38,10 @@ BIMRadar tools into one external add-in; keep the code modular so that merge is 
 ## Routines
 - The AI (and the user) can save reusable **routines**: named, parameterised automations that can be
   listed, run and re-run later without rewriting them.
+- **Re-running a routine never involves the AI.** A routine is saved as C# code + a parameter
+  definition; running it from the ribbon compiles (cached) and executes that code directly inside
+  Revit, prompting for parameters in a dialog. It works with Claude Desktop closed and the MCP
+  server stopped. The AI is only used to *create* or *edit* a routine.
 - Routines must **not** each add a ribbon button. In the ribbon they appear through one compact
   entry point (e.g. a single dropdown/split button or one launcher window). Exact UI is decided in
   Wayfinder.

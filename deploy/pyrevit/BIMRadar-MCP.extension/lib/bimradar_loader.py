@@ -9,7 +9,7 @@ import os
 import clr
 
 DLL_NAME = "BIMRadar.Mcp.Revit.dll"
-_EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # BIMRadar.extension
+_EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # BIMRadar-MCP.extension
 
 
 def log_fallback(text):

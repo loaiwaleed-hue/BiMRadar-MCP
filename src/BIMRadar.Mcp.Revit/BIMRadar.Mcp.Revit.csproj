@@ -11,7 +11,14 @@
     <Version>0.0.1</Version>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <DebugType>portable</DebugType>
+    <!-- WPF only for BitmapImage (ribbon icons); builds for net48, net8.0-windows and net10.0-windows. -->
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\plug16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.plug16.png" />
+    <EmbeddedResource Include="Resources\plug32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.plug32.png" />
+  </ItemGroup>
 
   <!-- Revit API: compile-time only, never shipped (Revit provides it at run time). -->
   <ItemGroup>

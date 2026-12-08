@@ -6,12 +6,22 @@ It does not read or change the model, so it is safe to try in any project (or wi
 
 Order: **Revit 2022 first**, then **Revit 2025**. Revit 2027 is optional.
 
+## Results so far
+
+| Revit | Case | Result |
+|---|---|---|
+| 2022 | A - only add-in | PASS |
+| 2022 | C - both installed | PASS: one BIMRadar tab, one MCP panel holding two Status buttons; the pyRevit loader logged "Already running ... Not starting a second listener" |
+| 2022 | B - only pyRevit | pending |
+| 2025 | A, B, C | pending |
+| 2027 | A, B (optional) | pending |
+
 ## 0. Get the files (once per Revit year)
 
 1. Open the repo's **Actions** tab, open the latest green run of the branch `t1-spike` (or the PR), and download the artifact for the year:
    `BIMRadar.Mcp-R22` (Revit 2022), `BIMRadar.Mcp-R25` (Revit 2025), `BIMRadar.Mcp-R27` (Revit 2027).
 2. Unzip. Right-click the unzipped `BIMRadar.Mcp.Revit.dll` > Properties > tick **Unblock** if shown (downloaded files can be blocked by Windows).
-3. From the repo, you also need `deploy/addin/BIMRadar.Mcp.addin` and the folder `deploy/pyrevit/BIMRadar.extension/`.
+3. From the repo, you also need `deploy/addin/BIMRadar.Mcp.addin` and the folder `deploy/pyrevit/BIMRadar-MCP.extension/`.
 
 Replace `<yy>` below with `22`, `25` or `27`, and `<year>` with `2022`, `2025` or `2027`.
 
@@ -28,17 +38,17 @@ The manifest points at `BIMRadar.Mcp\BIMRadar.Mcp.Revit.dll` relative to itself.
 
 **pyRevit route (route name in logs: `pyRevit`)**
 
-Copy the whole `BIMRadar.extension` folder into `%APPDATA%\pyRevit\Extensions\` (or any folder registered in pyRevit > Settings > Custom Extension Directories), create the folder `BIMRadar.extension\bin\R<yy>\` and put the DLL there:
+Copy the whole `BIMRadar-MCP.extension` folder **directly inside** `%APPDATA%\pyRevit\Extensions\` (or directly inside a folder registered in pyRevit > Settings > Custom Extension Directories). pyRevit only discovers `*.extension` folders at that level, **not** inside an extra subfolder (e.g. `Extensions\BIMRadar\BIMRadar-MCP.extension` will not be found). So the result must be `%APPDATA%\pyRevit\Extensions\BIMRadar-MCP.extension\startup.py`. Then create the folder `BIMRadar-MCP.extension\bin\R<yy>\` and put the DLL there:
 
 | File | Copy to |
 |---|---|
-| `BIMRadar.Mcp.Revit.dll` (from artifact `R<yy>`) | `...\BIMRadar.extension\bin\R<yy>\BIMRadar.Mcp.Revit.dll` |
+| `BIMRadar.Mcp.Revit.dll` (from artifact `R<yy>`) | `...\BIMRadar-MCP.extension\bin\R<yy>\BIMRadar.Mcp.Revit.dll` |
 
 Then in Revit: pyRevit tab > **Reload**. Always use the per-year folder `bin\R<yy>` (never put a DLL directly in `bin\`): `startup.py` and the Status button both pick the folder from the running Revit's year, so one extension folder works for machines with several Revit versions. The Status button is a pyRevit script button that uses the same already-loaded DLL that `startup.py` started.
 
 **Important for case C (both installed):** the add-in copy and the pyRevit copy must be in *different folders* (as above). That is the whole point of the test.
 
-**Clean up between cases:** delete the `.addin` file (and `BIMRadar.Mcp` folder) or the `BIMRadar.extension` folder, close Revit completely, then reopen.
+**Clean up between cases:** delete the `.addin` file (and `BIMRadar.Mcp` folder) or the `BIMRadar-MCP.extension` folder, close Revit completely, then reopen.
 
 ## 2. What to look at (every case)
 

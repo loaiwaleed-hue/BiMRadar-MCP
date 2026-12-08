@@ -5,7 +5,7 @@
   `Status()`.
 - **Standalone:** `BIMRadar.Mcp.addin` → `App : IExternalApplication` → `Host.Start(...)` in
   `OnStartup`, adds the BIMRadar tab buttons.
-- **pyRevit:** extension `BIMRadar.extension` with `startup.py` that loads the matching
+- **pyRevit:** extension `BIMRadar-MCP.extension` with `startup.py` that loads the matching
   `R<year>` DLL (`clr.AddReferenceToFileAndPath`) and calls `Host.Start(__revit__)`. Buttons are
   pyRevit *invoke* bundles calling `IExternalCommand` classes in the same DLL (Start / Stop /
   Status / Routines).

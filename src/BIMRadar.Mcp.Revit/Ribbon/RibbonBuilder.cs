@@ -1,5 +1,8 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Windows.Media.Imaging;
 using Autodesk.Revit.UI;
 using BIMRadar.Mcp.Revit.Commands;
 
@@ -55,8 +58,41 @@ namespace BIMRadar.Mcp.Revit.Ribbon
 
             var data = new PushButtonData(StatusButtonName, "Status", dllPath, typeof(StatusCommand).FullName);
             data.ToolTip = "Shows how BIMRadar MCP was loaded and whether its ExternalEvent works.";
+            var large = LoadIcon("plug32.png");
+            var small = LoadIcon("plug16.png");
+            if (large != null) { data.LargeImage = large; }
+            if (small != null) { data.Image = small; }
             panel.AddItem(data);
             Logger.Info(Host.RouteAddin, "Status button added.");
+        }
+
+        /// <summary>Loads an embedded PNG as a frozen BitmapImage; returns null (and logs) if it cannot be read.</summary>
+        private static BitmapImage LoadIcon(string fileName)
+        {
+            try
+            {
+                string resource = "BIMRadar.Mcp.Revit.Resources." + fileName;
+                using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
+                {
+                    if (stream == null)
+                    {
+                        Logger.Error(Host.RouteAddin, "Icon resource not found: " + resource);
+                        return null;
+                    }
+                    var image = new BitmapImage();
+                    image.BeginInit();
+                    image.CacheOption = BitmapCacheOption.OnLoad; // read fully so the stream can be disposed
+                    image.StreamSource = stream;
+                    image.EndInit();
+                    image.Freeze();
+                    return image;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(Host.RouteAddin, "Icon load failed (" + fileName + "): " + ex.GetType().Name + ": " + ex.Message);
+                return null;
+            }
         }
     }
 }

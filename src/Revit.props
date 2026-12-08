@@ -1,0 +1,49 @@
+<Project>
+  <!--
+    One codebase for Revit 2022-2027 (decision D3).
+    Build configuration R<yy> selects the Revit year, target framework and compile symbols.
+      R22, R23, R24 -> net48            (.NET Framework 4.8)
+      R25, R26      -> net8.0-windows   (.NET 8)
+      R27           -> net10.0-windows  (.NET 10)
+    Imported only by BIMRadar.Mcp.Revit.csproj (before the SDK props) so other projects, e.g. the server, are unaffected.
+    Build one year:  dotnet build src/BIMRadar.Mcp.sln -c R22
+  -->
+  <PropertyGroup>
+    <Configurations>R22;R23;R24;R25;R26;R27</Configurations>
+    <Platforms>AnyCPU</Platforms>
+    <Configuration Condition="'$(Configuration)' == ''">R26</Configuration>
+    <Platform Condition="'$(Platform)' == ''">AnyCPU</Platform>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RevitYear>$(Configuration.Substring(1))</RevitYear>
+    <RevitVersion>20$(RevitYear)</RevitVersion>
+    <RevitShort>R$(RevitYear)</RevitShort>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(RevitYear) &lt;= 24">
+    <TargetFramework>net48</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(RevitYear) &gt;= 25 And $(RevitYear) &lt;= 26">
+    <TargetFramework>net8.0-windows</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(RevitYear) &gt;= 27">
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+
+  <!-- Per-year compile symbols: R22 ... R27 plus R<yy>_OR_GREATER for every year at or below the build year. -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);$(RevitShort)</DefineConstants>
+    <DefineConstants Condition="$(RevitYear) &gt;= 22">$(DefineConstants);R22_OR_GREATER</DefineConstants>
+    <DefineConstants Condition="$(RevitYear) &gt;= 23">$(DefineConstants);R23_OR_GREATER</DefineConstants>
+    <DefineConstants Condition="$(RevitYear) &gt;= 24">$(DefineConstants);R24_OR_GREATER</DefineConstants>
+    <DefineConstants Condition="$(RevitYear) &gt;= 25">$(DefineConstants);R25_OR_GREATER</DefineConstants>
+    <DefineConstants Condition="$(RevitYear) &gt;= 26">$(DefineConstants);R26_OR_GREATER</DefineConstants>
+    <DefineConstants Condition="$(RevitYear) &gt;= 27">$(DefineConstants);R27_OR_GREATER</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>$(MSBuildThisFileDirectory)..\dist\$(RevitShort)\</OutputPath>
+  </PropertyGroup>
+</Project>

@@ -1,5 +1,0 @@
-# pyRevit invoke-button bundle: runs the IExternalCommand inside the core DLL (same DLL as the add-in route).
-title: Status
-tooltip: Shows how BIMRadar MCP was loaded and whether its ExternalEvent works.
-assembly: BIMRadar.Mcp.Revit.dll
-command_class: BIMRadar.Mcp.Revit.Commands.StatusCommand

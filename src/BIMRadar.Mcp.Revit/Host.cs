@@ -28,6 +28,7 @@ namespace BIMRadar.Mcp.Revit
         private static ExternalEvent _event;
         private static PingHandler _handler;
         private static string _eventState = "not created";
+        private static string _guardError; // non-null when the mutex could not be created at all
 
         /// <summary>Named mutex for this Revit process. Local\ = per logon session; one Revit = one pid.</summary>
         internal static string MutexName
@@ -84,16 +85,26 @@ namespace BIMRadar.Mcp.Revit
                 _route = r;
                 _revitYear = revitYear;
 
-                bool createdNew;
+                bool createdNew = false;
+                _guardError = null;
                 try
                 {
                     _mutex = new Mutex(true, MutexName, out createdNew);
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error(r, "Mutex creation failed: " + ex.GetType().Name + ": " + ex.Message);
+                    // Distinct from "another loader owns it": we do not know who runs, so do not claim anyone does.
                     _mutex = null;
-                    createdNew = false;
+                    _guardError = ex.GetType().Name + ": " + ex.Message;
+                    Logger.Error(r, "Guard unavailable: mutex creation failed (" + _guardError + "). Continuing WITHOUT duplicate protection so the ExternalEvent can still be measured.");
+                }
+
+                if (_guardError != null)
+                {
+                    _ownsMutex = false;
+                    CreateExternalEvent();
+                    _started = true;
+                    return;
                 }
 
                 if (!createdNew)
@@ -202,6 +213,7 @@ namespace BIMRadar.Mcp.Revit
                 }
 
                 _ownsMutex = false;
+                _guardError = null;
                 _started = false;
                 Logger.Info(_route, "Stopped.");
             }
@@ -225,7 +237,11 @@ namespace BIMRadar.Mcp.Revit
                 }
                 catch { }
 
-                if (_ownsMutex)
+                if (_guardError != null)
+                {
+                    mutexLine = "guard unavailable: " + _guardError;
+                }
+                else if (_ownsMutex)
                 {
                     mutexLine = "held by THIS loader (route " + _route + ")";
                 }
@@ -244,7 +260,7 @@ namespace BIMRadar.Mcp.Revit
                 sb.AppendLine("Runtime: " + Environment.Version + "   process pid " + CurrentPid);
                 sb.AppendLine("DLL: " + DllPath);
                 sb.AppendLine("Mutex " + MutexName + ": " + mutexLine);
-                sb.AppendLine("This loader is the active instance: " + (_ownsMutex ? "yes" : "no"));
+                sb.AppendLine("This loader is the active instance: " + (_ownsMutex ? "yes" : (_guardError != null ? "unknown (guard unavailable, no duplicate protection)" : "no")));
                 sb.AppendLine("ExternalEvent: " + _eventState);
                 if (_handler != null)
                 {

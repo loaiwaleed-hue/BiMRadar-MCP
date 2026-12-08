@@ -1,5 +1,9 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- TargetFramework, RevitVersion and compile symbols come from ../Directory.Build.props -->
+<Project>
+  <!-- Configurations, TargetFramework, RevitVersion and compile symbols come from ../Revit.props.
+       It must be imported before the SDK props so the default Configuration is respected. -->
+  <Import Project="..\Revit.props" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
   <PropertyGroup>
     <AssemblyName>BIMRadar.Mcp.Revit</AssemblyName>
     <RootNamespace>BIMRadar.Mcp.Revit</RootNamespace>
@@ -18,4 +22,6 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 </Project>

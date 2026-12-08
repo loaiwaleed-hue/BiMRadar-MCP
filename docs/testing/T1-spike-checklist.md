@@ -28,13 +28,13 @@ The manifest points at `BIMRadar.Mcp\BIMRadar.Mcp.Revit.dll` relative to itself.
 
 **pyRevit route (route name in logs: `pyRevit`)**
 
-Copy the whole `BIMRadar.extension` folder into `%APPDATA%\pyRevit\Extensions\` (or any folder registered in pyRevit > Settings > Custom Extension Directories), then put the DLL here:
+Copy the whole `BIMRadar.extension` folder into `%APPDATA%\pyRevit\Extensions\` (or any folder registered in pyRevit > Settings > Custom Extension Directories), create the folder `BIMRadar.extension\bin\R<yy>\` and put the DLL there:
 
 | File | Copy to |
 |---|---|
 | `BIMRadar.Mcp.Revit.dll` (from artifact `R<yy>`) | `...\BIMRadar.extension\bin\R<yy>\BIMRadar.Mcp.Revit.dll` |
 
-Then in Revit: pyRevit tab > **Reload**. (One `bin\R<yy>` folder per Revit year you test; `startup.py` picks the folder from the running Revit's year.)
+Then in Revit: pyRevit tab > **Reload**. Always use the per-year folder `bin\R<yy>` (never put a DLL directly in `bin\`): `startup.py` and the Status button both pick the folder from the running Revit's year, so one extension folder works for machines with several Revit versions. The Status button is a pyRevit script button that uses the same already-loaded DLL that `startup.py` started.
 
 **Important for case C (both installed):** the add-in copy and the pyRevit copy must be in *different folders* (as above). That is the whole point of the test.
 
@@ -67,7 +67,7 @@ Then in Revit: pyRevit tab > **Reload**. (One `bin\R<yy>` folder per Revit year 
 2. Expect: a `BIMRadar` tab with `MCP` panel and `Status` (invoke button). Dialog: route `pyRevit`, active instance `yes`, ExternalEvent `created OK`.
 3. Log: `route=pyRevit` lines with `ExternalEvent.Create succeeded` and `handler executed`. If instead `Create FAILED`, copy the full exception text from the log - this is the main risk for this route.
 4. Click pyRevit **Reload** once. Expect log `Already running in this assembly instance` (or `...owned by another loader`) and no second `acquired` line.
-5. If the Status button says it cannot find the assembly: copy the DLL also to `BIMRadar.extension\bin\` (flat), reload, retest. If it still fails, use the fallback in `deploy/pyrevit/fallback/` (its README explains) and tell me which variant worked.
+5. The pyRevit Status button must show `Loaded by route: pyRevit` and `active instance: yes`. If it shows `(not started)`, startup.py did not run or failed: check `startup-py-<date>.log` in the log folder and the pyRevit output window.
 
 ### Case C - both installed
 1. Install both routes (different folders). Start Revit and let pyRevit finish loading.

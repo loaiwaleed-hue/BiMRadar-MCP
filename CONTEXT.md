@@ -29,6 +29,13 @@ BIMRadar tools into one external add-in; keep the code modular so that merge is 
   are thin wrappers only. If both are installed, the second one to load must detect the running
   instance and not start a duplicate listener.
 
+## Routines
+- The AI (and the user) can save reusable **routines**: named, parameterised automations that can be
+  listed, run and re-run later without rewriting them.
+- Routines must **not** each add a ribbon button. In the ribbon they appear through one compact
+  entry point (e.g. a single dropdown/split button or one launcher window). Exact UI is decided in
+  Wayfinder.
+
 ## Workflow
 - Tracker: GitHub Issues on this repo, triage labels `needs-triage`, `needs-info`, `ready-for-agent`,
   `ready-for-human`, `wontfix`.

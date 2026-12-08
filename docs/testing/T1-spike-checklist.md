@@ -64,7 +64,7 @@ Then in Revit: pyRevit tab > **Reload**. Always use the per-year folder `bin\R<y
 
 ### Case B - only pyRevit
 1. Remove the add-in files. Install the pyRevit extension + DLL (section 1). Start Revit, wait for pyRevit to finish loading (or Reload).
-2. Expect: a `BIMRadar` tab with `MCP` panel and `Status` (invoke button). Dialog: route `pyRevit`, active instance `yes`, ExternalEvent `created OK`.
+2. Expect: a `BIMRadar` tab with `MCP` panel and `Status` (script button). Dialog: route `pyRevit`, active instance `yes`, ExternalEvent `created OK`.
 3. Log: `route=pyRevit` lines with `ExternalEvent.Create succeeded` and `handler executed`. If instead `Create FAILED`, copy the full exception text from the log - this is the main risk for this route.
 4. Click pyRevit **Reload** once. Expect log `Already running in this assembly instance` (or `...owned by another loader`) and no second `acquired` line.
 5. The pyRevit Status button must show `Loaded by route: pyRevit` and `active instance: yes`. If it shows `(not started)`, startup.py did not run or failed: check `startup-py-<date>.log` in the log folder and the pyRevit output window.

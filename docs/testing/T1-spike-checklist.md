@@ -76,7 +76,7 @@ Then in Revit: pyRevit tab > **Reload**. (One `bin\R<yy>` folder per Revit year 
    - Exactly **one** `ExternalEvent.Create succeeded` line, and handler lines only from that route's instance. No duplicate listener.
    - Ribbon: ideally a single `BIMRadar` tab. **Note down** whether there is one or two `MCP` panels and one or two `Status` buttons (pyRevit builds its buttons separately and may not know about the add-in's panel; this spike records the behaviour, it is not a failure by itself).
 3. Click each Status button that exists. Each dialog should say which loader owns the mutex and show the owner's DLL path.
-4. Restart Revit with pyRevit loaded *first* if you can (e.g. disable the add-in, start, then enable it only after pyRevit finishes - not possible without restarting, so skip if awkward) and note the order seen in the log.
+4. Note which route got `acquired` (the first loader) in the log; that tells us the load order on your machine.
 
 ## 4. Revit 2027 (optional)
 Repeat case A and case B with artifact `R27`. Expect the same results; also note the `Runtime:` value (.NET 10).

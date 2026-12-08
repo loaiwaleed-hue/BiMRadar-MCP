@@ -23,7 +23,11 @@ BIMRadar tools into one external add-in; keep the code modular so that merge is 
 ## BIMRadar conventions
 - Ribbon tab: **BIMRadar**. Panels: Health, Check, Fix, Review, Audit.
 - Each BIMRadar tool lives in its own repo; some are public, some private.
-- Delivery for testing builds: to be decided (see open questions).
+- **Two delivery routes, same DLL:** the tool must work both as a standalone add-in
+  (`.addin` manifest + DLL) and as a pyRevit extension (startup script + buttons that load the
+  same DLL). All logic lives in one core DLL with a single start/stop entry point; the two routes
+  are thin wrappers only. If both are installed, the second one to load must detect the running
+  instance and not start a duplicate listener.
 
 ## Workflow
 - Tracker: GitHub Issues on this repo, triage labels `needs-triage`, `needs-info`, `ready-for-agent`,
@@ -33,7 +37,5 @@ BIMRadar tools into one external add-in; keep the code modular so that merge is 
   stating whether it verified reads, writes, or both.
 
 ## Open questions (resolve in Wayfinder)
-- Testing delivery: pyRevit extension vs. .addin manifest + DLL (a C# add-in with a startup listener
-  may not fit the pyRevit-extension route used for other BIMRadar tools).
 - Initial tool set and which BIMRadar tools (LOI check, Warnings, Clash Viewer, Fix Family Names)
   get exposed as MCP tools.

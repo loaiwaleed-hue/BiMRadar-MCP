@@ -1,0 +1,39 @@
+# BIMRadar-MCP — Project Context
+
+Standing rules for every ticket in this repo. Read before implementing anything.
+
+## What this is
+A local MCP server that lets an AI client (Claude Desktop / Claude Code) work inside a live Revit session,
+shipped as a **separate C# Revit add-in** under the BIMRadar brand. Later it may merge with the other
+BIMRadar tools into one external add-in; keep the code modular so that merge is easy.
+
+## Hard rules
+1. **Original code only.** Everything here is written from scratch. Do not copy code, file layouts,
+   identifiers, comments or docs from any other project unless it carries a license that allows it
+   and the user has approved that reuse in a ticket.
+2. **Local only.** No cloud services, no external MCP servers, no telemetry. The AI client launches a
+   local server process; that process talks only to the Revit add-in on the same machine.
+3. **Revit 2022–2027** must all be supported, including API differences between versions
+   (.NET Framework 4.8 for 2022–2024, .NET 8 for 2025–2026, the 2027 runtime). Guard
+   version-specific API calls instead of assuming one version.
+4. **All model changes run inside Revit transactions** on Revit's API thread; never call the Revit API
+   from a background/network thread.
+5. **License:** MIT. Public repo.
+
+## BIMRadar conventions
+- Ribbon tab: **BIMRadar**. Panels: Health, Check, Fix, Review, Audit.
+- Each BIMRadar tool lives in its own repo; some are public, some private.
+- Delivery for testing builds: to be decided (see open questions).
+
+## Workflow
+- Tracker: GitHub Issues on this repo, triage labels `needs-triage`, `needs-info`, `ready-for-agent`,
+  `ready-for-human`, `wontfix`.
+- Every closed release is listed in `CHANGELOG.md`; only tagged releases are installed.
+- Code that can't run here (anything needing a live Revit) needs a mock-based verification write-up
+  stating whether it verified reads, writes, or both.
+
+## Open questions (resolve in Wayfinder)
+- Testing delivery: pyRevit extension vs. .addin manifest + DLL (a C# add-in with a startup listener
+  may not fit the pyRevit-extension route used for other BIMRadar tools).
+- Initial tool set and which BIMRadar tools (LOI check, Warnings, Clash Viewer, Fix Family Names)
+  get exposed as MCP tools.

@@ -103,7 +103,58 @@ def scene_simple(pen):
     body(pen, 36, 22, 82, 78, 54)
 
 
+def render32(outline):
+    """32 px variant: horizontal (no tilt), no cables, one spark tick above and one below the gap.
+    Drawn at 8x (1 px = 8 work px) and downscaled with LANCZOS; outline alpha is then snapped for crisp edges."""
+    k = 8
+    W = 32 * k
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    def rr(x0, y0, x1, y1, r, fill, lw):
+        d.rounded_rectangle([x0 * k, y0 * k, x1 * k, y1 * k], radius=r * k, fill=fill, outline=outline, width=round(lw * k))
+
+    def line(x0, y0, x1, y1, lw):
+        w = lw * k
+        d.line([(x0 * k, y0 * k), (x1 * k, y1 * k)], fill=outline, width=round(w))
+        for x, y in ((x0, y0), (x1, y1)):
+            d.ellipse([x * k - w / 2, y * k - w / 2, x * k + w / 2, y * k + w / 2], fill=outline)
+
+    def body(x0, y0, x1, y1, grip_x):
+        rr(x0, y0, x1, y1, 3, MINT, 2)
+        i = 1.0 + 0.4
+        d.rounded_rectangle([(x0 + i) * k, (y0 + i) * k, (x1 - i) * k, (y0 + i + 2.2) * k], radius=1 * k, fill=MINT_LIGHT)
+        d.rounded_rectangle([(x0 + i) * k, (y1 - i - 2.0) * k, (x1 - i) * k, (y1 - i) * k], radius=1 * k, fill=MINT_SHADE)
+        rr(x0, y0, x1, y1, 3, None, 2)
+        mid = (y0 + y1) / 2
+        line(grip_x, mid - 2.8, grip_x, mid + 2.8, 1.6)
+
+    # gold pins (behind the male body); tips at x=16, socket lip ends at x=14.5
+    for y0 in (10.5, 17.5):
+        rr(16, y0, 22.5, y0 + 4, 1.2, GOLD, 1.0)
+    body(21, 7, 31, 25, 26)      # male plug
+    body(1, 7, 11.5, 25, 6)      # socket body
+    rr(10.5, 5.5, 14.5, 26.5, 1.5, MINT, 1.6)  # socket lip
+    # one spark tick above and one below the gap
+    line(15.5, 1.8, 15.5, 4.2, 2.0)
+    line(15.5, 27.8, 15.5, 30.2, 2.0)
+
+    out = im.resize((32, 32), Image.LANCZOS)
+    # snap the outline's alpha so edges stay crisp (fills keep their anti-aliasing)
+    px = out.load()
+    for y in range(32):
+        for x in range(32):
+            r, g, b, a = px[x, y]
+            if a >= 170:
+                px[x, y] = (r, g, b, 255)
+            elif a < 40:
+                px[x, y] = (r, g, b, 0)
+    return out
+
+
 def render(size, outline):
+    if size == 32:
+        return render32(outline)
     simple = size <= 16
     lw = {96: 4.8, 32: 6.8, 16: 9.5}.get(size, 5.5)
     im = Image.new("RGBA", (S, S), (0, 0, 0, 0))

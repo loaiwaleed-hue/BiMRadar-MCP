@@ -85,7 +85,9 @@ Then in Revit: pyRevit tab > **Reload**. Always use the per-year folder `bin\R<y
    - Log shows `acquired` for exactly **one** route (the add-in normally starts first) and `Already running` for the other.
    - Exactly **one** `ExternalEvent.Create succeeded` line, and handler lines only from that route's instance. No duplicate listener.
    - Ribbon: ideally a single `BIMRadar` tab. **Note down** whether there is one or two `MCP` panels and one or two `Status` buttons (pyRevit builds its buttons separately and may not know about the add-in's panel; this spike records the behaviour, it is not a failure by itself).
-3. Click each Status button that exists. Each dialog should say which loader owns the mutex and show the owner's DLL path.
+   - **Exactly ONE Status button** in the MCP panel: the add-in's. pyRevit's own Status button is hidden when the add-in owns the instance (it can take a few seconds after pyRevit loads). Log lines: `Another loader owns the instance: will hide ...` then `Hid duplicate Status button (id=...)`. If you still see two, note it and send the log.
+   - In Case B (only pyRevit) its Status button must stay visible; in Case A nothing is hidden.
+3. Click the Status button. Each dialog should say which loader owns the mutex and show the owner's DLL path.
 4. Note which route got `acquired` (the first loader) in the log; that tells us the load order on your machine.
 
 ## 4. Revit 2027 (optional)

@@ -65,6 +65,42 @@ namespace BIMRadar.Mcp.Revit
             string year = "?";
             try { year = app.Application.VersionNumber; } catch { }
             StartCore(route, year);
+
+            // pyRevit route that lost the mutex to the add-in: its own Status button would be a duplicate, hide it.
+            // Never done when the guard was unavailable (we then do not know that a peer owns the UI).
+            if (route == RoutePyRevit && PeerOwnsInstance)
+            {
+                PeerButtonHider.Schedule(app);
+            }
+        }
+
+        /// <summary>True when this loader holds the single-instance mutex.</summary>
+        public static bool IsActiveInstance
+        {
+            get { lock (Gate) { return _started && _ownsMutex; } }
+        }
+
+        /// <summary>Route that owns the instance ("addin"/"pyRevit"); read from the owner file when it is not us.</summary>
+        public static string ActiveRoute
+        {
+            get
+            {
+                lock (Gate)
+                {
+                    if (_started && _ownsMutex) { return _route; }
+                    string info = ReadOwnerInfo();
+                    int i = info.IndexOf("route=", StringComparison.Ordinal);
+                    if (i < 0) { return "unknown"; }
+                    int j = info.IndexOf(';', i);
+                    return info.Substring(i + 6, (j < 0 ? info.Length : j) - i - 6);
+                }
+            }
+        }
+
+        /// <summary>True when another loader definitely owns the mutex (not when the guard is merely unavailable).</summary>
+        internal static bool PeerOwnsInstance
+        {
+            get { lock (Gate) { return _started && !_ownsMutex && _guardError == null; } }
         }
 
         private static void StartCore(string route, string revitYear)

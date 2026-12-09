@@ -19,12 +19,17 @@ from PIL import Image, ImageDraw
 S = 768  # working canvas (24 work px per grid unit); downsampled with LANCZOS
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
-CHARCOAL = (61, 61, 61, 255)
-LIGHT_OUTLINE = (230, 230, 230, 255)
-MINT = (207, 227, 223, 255)
-MINT_LIGHT = (238, 245, 243, 255)
-MINT_SHADE = (169, 196, 191, 255)
-GOLD = (217, 178, 122, 255)
+# Palette matched to the other BIMRadar icons (flat Revit-style colours)
+CHARCOAL = (32, 48, 64, 255)          # dark slate outline #203040
+LIGHT_OUTLINE = (230, 230, 230, 255)  # outline for dark themes
+SLATE = (144, 160, 176, 255)          # socket body #90a0b0
+SLATE_SHADE = (96, 112, 128, 255)     # #607080
+SLATE_LIGHT = (224, 224, 240, 255)    # highlight #e0e0f0
+BLUE = (48, 128, 240, 255)            # male plug body #3080f0
+BLUE_SHADE = (16, 64, 208, 255)       # #1040d0
+BLUE_LIGHT = (144, 192, 250, 255)     # highlight (lightened accent blue)
+GOLD = (240, 192, 16, 255)            # pins, yellow #f0c010
+SPARK = (224, 80, 0, 255)             # sparks, orange #e05000
 
 # stroke-width multiplier per output size (outline is 2 grid units * multiplier)
 STROKE = {96: 0.75, 32: 1.0, 16: 1.3}
@@ -40,17 +45,18 @@ def render(size, outline):
     def rr(x0, y0, x1, y1, r, fill, lw):
         d.rounded_rectangle([x0 * k, y0 * k, x1 * k, y1 * k], radius=r * k, fill=fill, outline=outline, width=round(lw * m * k))
 
-    def line(x0, y0, x1, y1, lw):
+    def line(x0, y0, x1, y1, lw, color=None):
+        color = color or outline
         w = lw * m * k
-        d.line([(x0 * k, y0 * k), (x1 * k, y1 * k)], fill=outline, width=round(w))
+        d.line([(x0 * k, y0 * k), (x1 * k, y1 * k)], fill=color, width=round(w))
         for x, y in ((x0, y0), (x1, y1)):
-            d.ellipse([x * k - w / 2, y * k - w / 2, x * k + w / 2, y * k + w / 2], fill=outline)
+            d.ellipse([x * k - w / 2, y * k - w / 2, x * k + w / 2, y * k + w / 2], fill=color)
 
-    def body(x0, y0, x1, y1, grip_x):
-        rr(x0, y0, x1, y1, 3, MINT, 2)
+    def body(x0, y0, x1, y1, grip_x, fill, light, shade):
+        rr(x0, y0, x1, y1, 3, fill, 2)
         i = 1.0 * m + 0.4
-        d.rounded_rectangle([(x0 + i) * k, (y0 + i) * k, (x1 - i) * k, (y0 + i + 2.2) * k], radius=k, fill=MINT_LIGHT)
-        d.rounded_rectangle([(x0 + i) * k, (y1 - i - 2.0) * k, (x1 - i) * k, (y1 - i) * k], radius=k, fill=MINT_SHADE)
+        d.rounded_rectangle([(x0 + i) * k, (y0 + i) * k, (x1 - i) * k, (y0 + i + 2.2) * k], radius=k, fill=light)
+        d.rounded_rectangle([(x0 + i) * k, (y1 - i - 2.0) * k, (x1 - i) * k, (y1 - i) * k], radius=k, fill=shade)
         rr(x0, y0, x1, y1, 3, None, 2)
         if grips:
             mid = (y0 + y1) / 2
@@ -59,12 +65,12 @@ def render(size, outline):
     # gold pins (behind the male body); tips at x=16, socket lip ends at x=14.5
     for y0 in (10.5, 17.5):
         rr(16, y0, 22.5, y0 + 4, 1.2, GOLD, 1.0)
-    body(21, 7, 31, 25, 26)      # male plug
-    body(1, 7, 11.5, 25, 6)      # socket body
-    rr(10.5, 5.5, 14.5, 26.5, 1.5, MINT, 1.6)  # socket lip
+    body(21, 7, 31, 25, 26, BLUE, BLUE_LIGHT, BLUE_SHADE)      # male plug
+    body(1, 7, 11.5, 25, 6, SLATE, SLATE_LIGHT, SLATE_SHADE)      # socket body
+    rr(10.5, 5.5, 14.5, 26.5, 1.5, SLATE, 1.6)  # socket lip
     # one spark tick above and one below the gap
-    line(15.5, 1.8, 15.5, 4.2, 2.0)
-    line(15.5, 27.8, 15.5, 30.2, 2.0)
+    line(15.5, 1.8, 15.5, 4.2, 2.0, SPARK)
+    line(15.5, 27.8, 15.5, 30.2, 2.0, SPARK)
 
     out = im.resize((size, size), Image.LANCZOS)
     if size <= 32:

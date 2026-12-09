@@ -122,8 +122,8 @@ namespace BIMRadar.Mcp.Server
             }
             catch (LinkBusyException)
             {
-                throw new ServerToolException("Another client is connected to this Revit session (pid " + s.Pid
-                    + "). Revit accepts one client at a time: close the other client (for example the pipe-test script) and try again.");
+                throw new ServerToolException("Could not connect to this Revit session (pid " + s.Pid + "): Revit is not responding (modal dialog / long command) "
+                    + "or its pipe client limit (8) is reached. Close the dialog or some other BIMRadar client and retry.");
             }
             catch (LinkUnavailableException ex)
             {

@@ -118,13 +118,13 @@ namespace BIMRadar.Mcp.Server.Tests
                 True(Harness.IsError(bad) && Harness.Text(bad).Contains("invalid reply"), "invalid reply");
             });
 
-            Add("errors: busy pipe (another client) and missing pipe", () =>
+            Add("errors: pipe not accepting (Revit not responding / client limit) and missing pipe", () =>
             {
                 var h = new Harness();
                 var revit = h.AddRevit(10);
                 revit.BusyForConnect = true;
                 var busy = h.Call("get_project_info")[0];
-                True(Harness.IsError(busy) && Harness.Text(busy).Contains("Another client is connected to this Revit session"), "another client");
+                True(Harness.IsError(busy) && Harness.Text(busy).Contains("Revit is not responding (modal dialog / long command) or its pipe client limit (8) is reached"), "busy or not responding");
                 True(!h.Client.Connected, "not connected");
 
                 revit.BusyForConnect = false;

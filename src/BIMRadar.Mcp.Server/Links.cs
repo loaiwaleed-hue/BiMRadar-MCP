@@ -7,7 +7,7 @@ using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Server
 {
-    /// <summary>The pipe is occupied by another client (Revit allows one client at a time).</summary>
+    /// <summary>The pipe exists but did not accept the connection in time (Revit not responding, or its pipe client limit is reached).</summary>
     internal sealed class LinkBusyException : Exception
     {
         internal LinkBusyException(string message) : base(message) { }
@@ -86,8 +86,8 @@ namespace BIMRadar.Mcp.Server
             catch (TimeoutException)
             {
                 pipe.Dispose();
-                // The pipe exists but never accepted us: its single instance is taken by another client.
-                throw new LinkBusyException("Another client is connected to this Revit session.");
+                // The pipe exists but never accepted us: Revit is not servicing it (modal dialog / long command) or all of its client slots are taken.
+                throw new LinkBusyException("Connect timed out on an existing pipe: Revit is not responding or its pipe client limit is reached.");
             }
             catch (Exception ex)
             {

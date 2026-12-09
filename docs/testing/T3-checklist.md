@@ -35,8 +35,9 @@ In Claude Desktop ask, one by one:
 5. Close Revit completely, ask: "No Revit session found" style answer. Start Revit again, ask: works.
 6. Revit busy: open a modal dialog in Revit (for example File > Open) and ask the question: after about 30 s Claude should
    report that Revit is busy. Close the dialog, ask again.
-7. One client only: run `tools\pipe-test\pipe-test.ps1` while Claude Desktop is attached: the script cannot connect (and the
-   other way round: if the script holds the pipe, Claude says another client is connected).
+7. Several clients: run `tools\pipe-test\pipe-test.ps1` while Claude Desktop is attached: both work at the same time
+   (Revit Status shows `Clients connected: 2` or more; Claude Desktop itself starts two server processes). If Revit is stuck
+   in a modal dialog, Claude says Revit is not responding.
 8. Two Revit sessions (2022 and 2025 at once, if you can): ask "list my Revit sessions", then "attach to the 2025 one" and
    ask about the project; the Revit tools should now come from that session.
 

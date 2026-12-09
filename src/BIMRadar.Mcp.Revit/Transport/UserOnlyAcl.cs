@@ -30,5 +30,30 @@ namespace BIMRadar.Mcp.Revit.Transport
                 Logger.Error("-", "Could not restrict ACL of " + path + ": " + ex.GetType().Name + ": " + ex.Message);
             }
         }
+
+        /// <summary>Restricts a directory (and everything created in it) to the current Windows user.</summary>
+        internal static void RestrictDirectory(string path)
+        {
+            try
+            {
+                using (WindowsIdentity id = WindowsIdentity.GetCurrent())
+                {
+                    var security = new DirectorySecurity();
+                    security.SetAccessRuleProtection(true, false);
+                    security.AddAccessRule(new FileSystemAccessRule(id.User, FileSystemRights.FullControl,
+                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+                    var info = new DirectoryInfo(path);
+#if NETFRAMEWORK
+                    info.SetAccessControl(security);
+#else
+                    FileSystemAclExtensions.SetAccessControl(info, security);
+#endif
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("-", "Could not restrict ACL of directory " + path + ": " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
     }
 }

@@ -224,6 +224,7 @@ namespace BIMRadar.Mcp.Revit
         {
             try
             {
+                EnsureSessionsDir();
                 SessionStore.ReadAll(SessionsDir, null, true); // clean files of dead processes
 
                 string token = Auth.NewToken();
@@ -249,11 +250,22 @@ namespace BIMRadar.Mcp.Revit
             }
         }
 
+        /// <summary>Creates the sessions folder if needed and restricts it to the current user (so temp files are never readable by others).</summary>
+        private static void EnsureSessionsDir()
+        {
+            if (!Directory.Exists(SessionsDir))
+            {
+                Directory.CreateDirectory(SessionsDir);
+                UserOnlyAcl.RestrictDirectory(SessionsDir);
+            }
+        }
+
         private static void WriteSessionFile()
         {
             if (_session == null) { return; }
             try
             {
+                EnsureSessionsDir();
                 SessionStore.Write(SessionsDir, _session, UserOnlyAcl.RestrictFile);
             }
             catch (Exception ex)

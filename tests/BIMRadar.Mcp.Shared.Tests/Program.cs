@@ -43,6 +43,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterDiscovery();
             RegisterAuth();
             RegisterSession();
+            RegisterBoundedReader();
 
             int failed = 0;
             foreach (var t in Tests)
@@ -526,6 +527,67 @@ namespace BIMRadar.Mcp.Shared.Tests
                 bool close;
                 s.HandleLine("{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\"}}", out close);
                 Equal(0, b.Calls, "backend not called");
+            });
+        }
+
+        // ------------------------------------------------------------------ BoundedLineReader
+
+        private sealed class EndlessReader : TextReader
+        {
+            public long Served;
+            public override int Read() { Served++; return 'a'; }
+        }
+
+        private static void RegisterBoundedReader()
+        {
+            Add("lines: reads LF and CRLF lines, empty lines, and a final unterminated line", () =>
+            {
+                var r = new BoundedLineReader(new StringReader("one\r\ntwo\n\nthree"), 100);
+                Equal("one", r.ReadLine(), "CRLF stripped");
+                Equal("two", r.ReadLine(), "LF line");
+                Equal("", r.ReadLine(), "empty line");
+                Equal("three", r.ReadLine(), "unterminated final line");
+                True(r.ReadLine() == null, "end of input");
+            });
+
+            Add("lines: empty input and only a newline", () =>
+            {
+                True(new BoundedLineReader(new StringReader(""), 10).ReadLine() == null, "empty input is null");
+                var r = new BoundedLineReader(new StringReader("\n"), 10);
+                Equal("", r.ReadLine(), "single empty line");
+                True(r.ReadLine() == null, "then end");
+            });
+
+            Add("lines: a line of exactly the limit is accepted, one char more is rejected", () =>
+            {
+                Equal(new string('x', 5), new BoundedLineReader(new StringReader("xxxxx\n"), 5).ReadLine(), "exact limit");
+                Throws<LineTooLongException>(() => new BoundedLineReader(new StringReader("xxxxxx\n"), 5).ReadLine());
+            });
+
+            Add("lines: a peer that never sends a newline is cut off at the limit (bounded memory)", () =>
+            {
+                var endless = new EndlessReader();
+                var r = new BoundedLineReader(endless, 1000);
+                Throws<LineTooLongException>(() => r.ReadLine());
+                True(endless.Served <= 1002, "read at most limit+1 characters, read " + endless.Served);
+            });
+
+            Add("lines: unterminated overlong tail at end of input is rejected too", () =>
+            {
+                Throws<LineTooLongException>(() => new BoundedLineReader(new StringReader(new string('y', 50)), 10).ReadLine());
+            });
+
+            Add("lines: invalid arguments", () =>
+            {
+                Throws<ArgumentNullException>(() => new BoundedLineReader(null, 10));
+                Throws<ArgumentOutOfRangeException>(() => new BoundedLineReader(new StringReader(""), 0));
+            });
+
+            Add("lines: JSON messages split across lines feed the envelope parser", () =>
+            {
+                var r = new BoundedLineReader(new StringReader("{\"id\":1,\"method\":\"ping\"}\n{\"id\":2,\"method\":\"ping\"}\n"), 1000);
+                Equal(1L, Request.Parse(r.ReadLine()).Id, "first id");
+                Equal(2L, Request.Parse(r.ReadLine()).Id, "second id");
             });
         }
     }

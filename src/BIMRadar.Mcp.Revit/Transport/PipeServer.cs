@@ -17,7 +17,7 @@ namespace BIMRadar.Mcp.Revit.Transport
     /// </summary>
     internal sealed class PipeServer
     {
-        private const int MaxLineChars = 4 * 1024 * 1024;
+        private const int MaxLineChars = 1024 * 1024; // 1M characters per message
 
         private readonly string _pipeName;
         private readonly string _token;
@@ -47,7 +47,7 @@ namespace BIMRadar.Mcp.Revit.Transport
             _cts = new CancellationTokenSource();
             _thread = new Thread(Loop) { IsBackground = true, Name = "BIMRadar MCP pipe" };
             _thread.Start();
-            Logger.Info(_route, "Pipe listener started on \\\\.\\pipe\\" + _pipeName);
+            Logger.Info(_route, "Pipe listener started on \\\\.\\pipe\\" + _pipeName + ": local only (network denied), current user only.");
         }
 
         internal void Stop()
@@ -67,6 +67,10 @@ namespace BIMRadar.Mcp.Revit.Transport
             using (WindowsIdentity id = WindowsIdentity.GetCurrent())
             {
                 var security = new PipeSecurity();
+                // Deny rules are evaluated first: nobody coming in over the network (SMB, \\<pc>\pipe\...) gets in,
+                // not even the same account from another machine. Then allow the current user locally.
+                security.AddAccessRule(new PipeAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
                 security.AddAccessRule(new PipeAccessRule(id.User, PipeAccessRights.FullControl, AccessControlType.Allow));
 #if NETFRAMEWORK
                 return new NamedPipeServerStream(_pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
@@ -130,22 +134,27 @@ namespace BIMRadar.Mcp.Revit.Transport
             using (var reader = new StreamReader(pipe, utf8, false, 4096, true))
             using (var writer = new StreamWriter(pipe, utf8, 4096, true) { AutoFlush = true, NewLine = "\n" })
             {
-                string line;
-                while (!_cts.IsCancellationRequested && (line = reader.ReadLine()) != null)
+                var lines = new BoundedLineReader(reader, MaxLineChars);
+                while (!_cts.IsCancellationRequested)
                 {
-                    if (line.Length == 0) { continue; }
-
+                    string line;
                     bool close;
                     string response;
-                    if (line.Length > MaxLineChars)
+                    try
                     {
-                        response = Envelope.Error(null, ErrorCodes.InvalidRequest, "Message too large.");
-                        close = true;
+                        line = lines.ReadLine();
                     }
-                    else
+                    catch (LineTooLongException ex)
                     {
-                        response = session.HandleLine(line, out close);
+                        // Never buffered more than MaxLineChars; reject and drop the connection.
+                        writer.WriteLine(Envelope.Error(null, ErrorCodes.InvalidRequest, ex.Message));
+                        Logger.Error(_route, "Pipe client sent an oversized message; connection closed.");
+                        break;
                     }
+                    if (line == null) { break; }
+                    if (line.Length == 0) { continue; }
+
+                    response = session.HandleLine(line, out close);
 
                     Interlocked.Increment(ref _requests);
                     writer.WriteLine(response);

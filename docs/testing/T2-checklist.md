@@ -19,7 +19,7 @@ duplicates must be hidden; give it ~10 s after pyRevit finished loading).
 `%LOCALAPPDATA%\BIMRadar\Mcp\sessions\<pid>.json` exists while started. Check:
 - It contains pid, revitYear, activeDocTitle, pipeName, token, startedUtc, route.
 - Open a project / switch to another project window: `activeDocTitle` follows (within a second).
-- Properties > Security: only your user has access.
+- Properties > Security: only your user has access (also on the `sessions` folder itself).
 - Kill Revit from Task Manager, start Revit again: the old file is removed on the next start (stale cleanup).
 
 ## 3. Talk to it

@@ -26,6 +26,17 @@ BIMRadar tools into one external add-in; keep the code modular so that merge is 
    before running. Failed calls roll back fully, leaving nothing half-done.
 6. **License:** MIT. Public repo.
 
+## Revit API reference (mandatory check)
+- Every Revit API type/member used must be checked against the official per-year reference before a
+  ticket closes: https://www.revitapidocs.com/<year>/ (2022–2027, plus each year's "What's new" page at
+  https://www.revitapidocs.com/<year>/news) and/or https://rvtdocs.com/ (version tabs, Compare,
+  obsolete/new member filters).
+- Check at least the oldest (2022) and newest (2027) year, plus 2025 (.NET 8 switch); any member that is
+  missing, renamed, deprecated or changed in a supported year must be guarded with the per-year compile
+  symbols or replaced.
+- Record the check in the ticket's verification write-up as a table: member · years checked · result.
+  Paraphrase; never copy documentation text into the repo.
+
 ## BIMRadar conventions
 - Ribbon tab: **BIMRadar**. Panels: Health, Check, Fix, Review, Audit.
 - Each BIMRadar tool lives in its own repo; some are public, some private.

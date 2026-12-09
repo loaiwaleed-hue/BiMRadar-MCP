@@ -7,7 +7,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
 {
     /// <summary>
     /// Used by the pyRevit route when the add-in already owns the instance: hides pyRevit's own "Status" button in
-    /// BIMRadar > MCP so only the add-in's button (id contains "BIMRadar.Mcp.Status") stays visible.
+    /// BIMRadar > MCP so only the add-in's buttons (ids contain "BIMRadar.Mcp.") stay visible.
     /// pyRevit may build its ribbon after startup.py ran, so this retries from Idling (once per second, up to 90 s)
     /// and unsubscribes itself when done. UI only; it never touches the model.
     /// </summary>
@@ -15,7 +15,10 @@ namespace BIMRadar.Mcp.Revit.Ribbon
     {
         private const string TabTitle = "BIMRadar";
         private const string PanelTitle = "MCP";
-        private const string OwnIdMarker = RibbonBuilder.StatusButtonName; // "BIMRadar.Mcp.Status"
+        // The add-in's buttons have ids "BIMRadar.Mcp.Start/Stop/Status"; pyRevit's duplicates have the same titles.
+        private const string OwnIdPrefix = "BIMRadar.Mcp.";
+        private static readonly string[] PeerTitles = { "Start", "Stop", "Status" };
+        private static readonly HashSet<string> Hidden = new HashSet<string>();
 
         private static readonly object Gate = new object();
         private static bool _scheduled;
@@ -34,10 +37,11 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 _scheduled = true;
                 _app = app;
                 _deadline = DateTime.UtcNow.AddSeconds(90);
+                Hidden.Clear();
                 _next = DateTime.MinValue;
                 app.Idling += OnIdling;
             }
-            Logger.Info(Host.RoutePyRevit, "Another loader owns the instance: will hide pyRevit's duplicate Status button once it exists.");
+            Logger.Info(Host.RoutePyRevit, "Another loader owns the instance: will hide pyRevit's duplicate Start/Stop/Status buttons once they exist.");
         }
 
         private static void OnIdling(object sender, Autodesk.Revit.UI.Events.IdlingEventArgs e)
@@ -69,12 +73,13 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 }
                 if (!done)
                 {
-                    Logger.Info(Host.RoutePyRevit, "Gave up looking for a duplicate Status button (none found or add-in button missing); nothing hidden.");
+                    Logger.Info(Host.RoutePyRevit, "Stopped looking for duplicate buttons after 90 s. Hidden: "
+                        + (Hidden.Count == 0 ? "none (no duplicates found, or the add-in's buttons are missing)" : string.Join(", ", Hidden)) + ".");
                 }
             }
         }
 
-        /// <returns>true when at least one duplicate was hidden.</returns>
+        /// <returns>true when a duplicate of every button (Start, Stop, Status) has been hidden.</returns>
         private static bool TryHide()
         {
             RibbonControl ribbon = ComponentManager.Ribbon;
@@ -89,7 +94,6 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 return false;
             }
 
-            int hidden = 0;
             foreach (Autodesk.Windows.RibbonPanel panel in tab.Panels)
             {
                 if (panel.Source == null || panel.Source.Title != PanelTitle)
@@ -101,7 +105,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 Flatten(panel.Source.Items, items);
 
                 // Safety: only hide a duplicate if the add-in's own button is really there.
-                bool ownExists = items.Any(i => i.Id != null && i.Id.Contains(OwnIdMarker));
+                bool ownExists = items.Any(i => i.Id != null && i.Id.Contains(OwnIdPrefix));
                 if (!ownExists)
                 {
                     return false;
@@ -109,16 +113,16 @@ namespace BIMRadar.Mcp.Revit.Ribbon
 
                 foreach (Autodesk.Windows.RibbonItem item in items)
                 {
-                    bool isOwn = item.Id != null && item.Id.Contains(OwnIdMarker);
-                    if (!isOwn && item.Text == "Status" && item.IsVisible)
+                    bool isOwn = item.Id != null && item.Id.Contains(OwnIdPrefix);
+                    if (!isOwn && item.IsVisible && Array.IndexOf(PeerTitles, item.Text) >= 0)
                     {
                         item.IsVisible = false;
-                        hidden++;
-                        Logger.Info(Host.RoutePyRevit, "Hid duplicate Status button (id=" + item.Id + ").");
+                        Hidden.Add(item.Text);
+                        Logger.Info(Host.RoutePyRevit, "Hid duplicate " + item.Text + " button (id=" + item.Id + ").");
                     }
                 }
             }
-            return hidden > 0;
+            return Hidden.Count >= PeerTitles.Length;
         }
 
         private static void Flatten(IEnumerable<Autodesk.Windows.RibbonItem> source, List<Autodesk.Windows.RibbonItem> into)

@@ -1,0 +1,2 @@
+title: Stop
+tooltip: Stops the BIMRadar MCP listener and removes its discovery file.

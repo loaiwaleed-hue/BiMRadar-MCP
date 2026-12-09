@@ -1,10 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Threading;
+using Autodesk.Revit.DB.Events;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
+using BIMRadar.Mcp.Revit.Dispatch;
 using BIMRadar.Mcp.Revit.Ribbon;
+using BIMRadar.Mcp.Revit.Transport;
+using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Revit
 {
@@ -12,7 +18,7 @@ namespace BIMRadar.Mcp.Revit
     /// Single start/stop entry point of the core DLL. Both delivery routes (the .addin manifest and the
     /// pyRevit extension) are thin wrappers that call <see cref="Start(UIControlledApplication, string)"/>
     /// or <see cref="Start(UIApplication, string)"/>.
-    /// The T1 spike only starts the guard (named mutex), creates an ExternalEvent and reports status.
+    /// Start: single-instance mutex, ExternalEvent dispatcher, named-pipe listener, discovery file.
     /// </summary>
     public static class Host
     {
@@ -23,13 +29,19 @@ namespace BIMRadar.Mcp.Revit
 
         private static bool _started;
         private static string _route = "-";
+        private static string _lastRoute;
         private static string _revitYear = "?";
         private static Mutex _mutex;
         private static bool _ownsMutex;
-        private static ExternalEvent _event;
-        private static PingHandler _handler;
-        private static string _eventState = "not created";
         private static string _guardError; // non-null when the mutex could not be created at all
+
+        private static Dispatcher _dispatcher;
+        private static PipeServer _pipe;
+        private static SessionInfo _session;
+        private static Action _unhookEvents;
+
+        /// <summary>Per-request timeout for tool calls (default 30 s).</summary>
+        public static int RequestTimeoutSeconds = 30;
 
         /// <summary>Named mutex for this Revit process. Local\ = per logon session; one Revit = one pid.</summary>
         internal static string MutexName
@@ -47,27 +59,57 @@ namespace BIMRadar.Mcp.Revit
             get { return Path.Combine(Logger.DataDir, "owner-" + CurrentPid + ".txt"); }
         }
 
+        internal static string SessionsDir
+        {
+            get { return Path.Combine(Logger.DataDir, "sessions"); }
+        }
+
+        internal static string PipeShortName
+        {
+            get { return "BIMRadarMcp-" + CurrentPid; }
+        }
+
         internal static string DllPath
         {
             get { return Assembly.GetExecutingAssembly().Location; }
         }
+
+        /// <summary>Route used by the last Start (so buttons can restart with the same route).</summary>
+        internal static string LastRoute
+        {
+            get { lock (Gate) { return _lastRoute; } }
+        }
+
+        // ------------------------------------------------------------------ start
 
         /// <summary>Start from an IExternalApplication (OnStartup). route is "addin" or "pyRevit".</summary>
         public static void Start(UIControlledApplication app, string route)
         {
             string year = "?";
             try { year = app.ControlledApplication.VersionNumber; } catch { }
-            StartCore(route, year);
+
+            bool started = StartCore(route, year, null);
+            if (started)
+            {
+                HookEvents(app);
+            }
         }
 
-        /// <summary>Start from pyRevit's startup.py (passes __revit__, a UIApplication).</summary>
+        /// <summary>Start from pyRevit's startup.py or a button (passes a UIApplication).</summary>
         public static void Start(UIApplication app, string route)
         {
             string year = "?";
+            string title = null;
             try { year = app.Application.VersionNumber; } catch { }
-            StartCore(route, year);
+            try { if (app.ActiveUIDocument != null) { title = app.ActiveUIDocument.Document.Title; } } catch { }
 
-            // pyRevit route that lost the mutex to the add-in: its own Status button would be a duplicate, hide it.
+            bool started = StartCore(route, year, title);
+            if (started)
+            {
+                HookEvents(app);
+            }
+
+            // pyRevit route that lost the mutex to the add-in: its own buttons would be duplicates, hide them.
             // Never done when the guard was unavailable (we then do not know that a peer owns the UI).
             if (route == RoutePyRevit && PeerOwnsInstance)
             {
@@ -104,11 +146,13 @@ namespace BIMRadar.Mcp.Revit
             get { lock (Gate) { return _started && !_ownsMutex && _guardError == null; } }
         }
 
-        private static void StartCore(string route, string revitYear)
+        /// <returns>true when this call started the services (this loader is the active instance).</returns>
+        private static bool StartCore(string route, string revitYear, string activeDocTitle)
         {
             lock (Gate)
             {
                 string r = string.IsNullOrEmpty(route) ? "unknown" : route;
+                _lastRoute = r;
                 Logger.Info(r, "Start requested. Revit " + revitYear + ", dll=" + DllPath + ", runtime=" + Environment.Version);
 
                 if (_started)
@@ -116,7 +160,7 @@ namespace BIMRadar.Mcp.Revit
                     // Same loaded copy of the DLL got a second Start (pyRevit reload, or both routes resolving to
                     // one assembly instance). Nothing to do.
                     Logger.Info(r, "Already running in this assembly instance (started by route '" + _route + "'); not starting again.");
-                    return;
+                    return false;
                 }
 
                 _route = r;
@@ -133,15 +177,15 @@ namespace BIMRadar.Mcp.Revit
                     // Distinct from "another loader owns it": we do not know who runs, so do not claim anyone does.
                     _mutex = null;
                     _guardError = ex.GetType().Name + ": " + ex.Message;
-                    Logger.Error(r, "Guard unavailable: mutex creation failed (" + _guardError + "). Continuing WITHOUT duplicate protection so the ExternalEvent can still be measured.");
+                    Logger.Error(r, "Guard unavailable: mutex creation failed (" + _guardError + "). Continuing WITHOUT duplicate protection; the pipe is not started.");
                 }
 
                 if (_guardError != null)
                 {
                     _ownsMutex = false;
-                    CreateExternalEvent();
+                    CreateDispatcher();
                     _started = true;
-                    return;
+                    return true;
                 }
 
                 if (!createdNew)
@@ -156,63 +200,140 @@ namespace BIMRadar.Mcp.Revit
                     Logger.Info(r, "Already running: mutex " + MutexName + " is owned by another loader. Owner info: " + ReadOwnerInfo() + ". Not starting a second listener.");
                     // Still mark started so Status works and repeated Start calls stay no-ops.
                     _started = true;
-                    return;
+                    return false;
                 }
 
                 _ownsMutex = true;
                 WriteOwnerInfo();
                 Logger.Info(r, "Mutex " + MutexName + " acquired; this loader is the active instance.");
 
-                CreateExternalEvent();
+                CreateDispatcher();
+                StartPipeAndSession(activeDocTitle);
                 _started = true;
+                return true;
             }
         }
 
-        private static void CreateExternalEvent()
+        private static void CreateDispatcher()
+        {
+            _dispatcher = new Dispatcher();
+            _dispatcher.Initialize(_route);
+        }
+
+        private static void StartPipeAndSession(string activeDocTitle)
         {
             try
             {
-                _handler = new PingHandler();
-                _handler.SetRoute(_route);
-                _event = ExternalEvent.Create(_handler);
-                _eventState = "created OK";
-                Logger.Info(_route, "ExternalEvent.Create succeeded.");
+                SessionStore.ReadAll(SessionsDir, null, true); // clean files of dead processes
+
+                string token = Auth.NewToken();
+                var backend = new RevitBackend(_dispatcher, ServerInfo, () => RequestTimeoutSeconds * 1000);
+                _pipe = new PipeServer(PipeShortName, token, backend, _route);
+                _pipe.Start();
+
+                _session = new SessionInfo
+                {
+                    Pid = CurrentPid,
+                    RevitYear = _revitYear,
+                    ActiveDocTitle = activeDocTitle ?? "",
+                    PipeName = PipeShortName,
+                    Token = token,
+                    StartedUtc = DateTime.UtcNow.ToString("o"),
+                    Route = _route
+                };
+                WriteSessionFile();
             }
             catch (Exception ex)
             {
-                _event = null;
-                _eventState = "FAILED: " + ex.GetType().Name + ": " + ex.Message;
-                Logger.Error(_route, "ExternalEvent.Create FAILED: " + ex);
-                return;
+                Logger.Error(_route, "Starting the pipe/discovery file failed: " + ex);
             }
-
-            // Raise once so the log shows whether the handler really runs on the API thread.
-            RaisePing("startup");
         }
 
-        /// <summary>Raise the spike's ping event. Handler logs a line when Revit executes it.</summary>
-        public static void RaisePing(string reason)
+        private static void WriteSessionFile()
         {
+            if (_session == null) { return; }
+            try
+            {
+                SessionStore.Write(SessionsDir, _session, UserOnlyAcl.RestrictFile);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(_route, "Writing the discovery file failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
+        private static Dictionary<string, object> ServerInfo()
+        {
+            var d = new Dictionary<string, object>();
+            d["server"] = "BIMRadar.Mcp.Revit";
+            d["version"] = typeof(Host).Assembly.GetName().Version.ToString();
+            d["revitYear"] = _revitYear;
+            d["pid"] = CurrentPid;
+            d["route"] = _route;
+            return d;
+        }
+
+        // ------------------------------------------------------------------ active document tracking
+
+        private static void HookEvents(UIControlledApplication app)
+        {
+            EventHandler<ViewActivatedEventArgs> onView = (s, e) => SetActiveDoc(SafeTitle(e));
+            EventHandler<DocumentOpenedEventArgs> onOpen = (s, e) => SetActiveDoc(e.Document != null ? e.Document.Title : null);
+            try
+            {
+                app.ViewActivated += onView;
+                app.ControlledApplication.DocumentOpened += onOpen;
+                _unhookEvents = () =>
+                {
+                    app.ViewActivated -= onView;
+                    app.ControlledApplication.DocumentOpened -= onOpen;
+                };
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(_route, "Hooking document events failed: " + ex.Message);
+            }
+        }
+
+        private static void HookEvents(UIApplication app)
+        {
+            EventHandler<ViewActivatedEventArgs> onView = (s, e) => SetActiveDoc(SafeTitle(e));
+            EventHandler<DocumentOpenedEventArgs> onOpen = (s, e) => SetActiveDoc(e.Document != null ? e.Document.Title : null);
+            try
+            {
+                app.ViewActivated += onView;
+                app.Application.DocumentOpened += onOpen;
+                _unhookEvents = () =>
+                {
+                    app.ViewActivated -= onView;
+                    app.Application.DocumentOpened -= onOpen;
+                };
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(_route, "Hooking document events failed: " + ex.Message);
+            }
+        }
+
+        private static string SafeTitle(ViewActivatedEventArgs e)
+        {
+            try { return e.Document != null ? e.Document.Title : null; } catch { return null; }
+        }
+
+        private static void SetActiveDoc(string title)
+        {
+            if (title == null) { return; }
             lock (Gate)
             {
-                if (_event == null)
-                {
-                    Logger.Info(_route, "Ping (" + reason + ") skipped: no ExternalEvent in this instance.");
-                    return;
-                }
-                try
-                {
-                    var request = _event.Raise();
-                    Logger.Info(_route, "ExternalEvent.Raise (" + reason + ") returned " + request);
-                }
-                catch (Exception ex)
-                {
-                    Logger.Error(_route, "ExternalEvent.Raise (" + reason + ") FAILED: " + ex.GetType().Name + ": " + ex.Message);
-                }
+                if (_session == null || _session.ActiveDocTitle == title) { return; }
+                _session.ActiveDocTitle = title;
+                WriteSessionFile();
             }
         }
 
-        /// <summary>Stop: release the mutex and dispose the ExternalEvent. Safe to call repeatedly.</summary>
+        // ------------------------------------------------------------------ stop
+
+        /// <summary>Stop: pipe, discovery file, dispatcher and mutex. Safe to call repeatedly. Stops only this loader's instance.</summary>
         public static void Stop()
         {
             lock (Gate)
@@ -223,19 +344,27 @@ namespace BIMRadar.Mcp.Revit
                 }
 
                 Logger.Info(_route, "Stop requested.");
-                try
+
+                try { if (_unhookEvents != null) { _unhookEvents(); } }
+                catch (Exception ex) { Logger.Error(_route, "Unhooking events failed: " + ex.Message); }
+                _unhookEvents = null;
+
+                if (_pipe != null)
                 {
-                    if (_event != null)
-                    {
-                        _event.Dispose();
-                    }
+                    try { _pipe.Stop(); } catch (Exception ex) { Logger.Error(_route, "Pipe stop failed: " + ex.Message); }
+                    _pipe = null;
                 }
-                catch (Exception ex)
+
+                if (_session != null)
                 {
-                    Logger.Error(_route, "ExternalEvent dispose failed: " + ex.Message);
+                    SessionStore.Delete(SessionsDir, _session.Pid);
+                    _session = null;
                 }
-                _event = null;
-                _eventState = "disposed";
+
+                if (_dispatcher != null)
+                {
+                    _dispatcher.Shutdown();
+                }
 
                 if (_mutex != null)
                 {
@@ -255,6 +384,8 @@ namespace BIMRadar.Mcp.Revit
                 Logger.Info(_route, "Stopped.");
             }
         }
+
+        // ------------------------------------------------------------------ status
 
         /// <summary>Human-readable status text (used by the Status button).</summary>
         public static string Status()
@@ -298,12 +429,22 @@ namespace BIMRadar.Mcp.Revit
                 sb.AppendLine("DLL: " + DllPath);
                 sb.AppendLine("Mutex " + MutexName + ": " + mutexLine);
                 sb.AppendLine("This loader is the active instance: " + (_ownsMutex ? "yes" : (_guardError != null ? "unknown (guard unavailable, no duplicate protection)" : "no")));
-                sb.AppendLine("ExternalEvent: " + _eventState);
-                if (_handler != null)
+                sb.AppendLine("ExternalEvent: " + (_dispatcher != null ? _dispatcher.State : "not created"));
+                if (_pipe != null)
                 {
-                    sb.AppendLine("ExternalEvent handler runs so far: " + _handler.Count
-                        + (_handler.Count > 0 ? " (last " + _handler.LastRunUtc + ", thread " + _handler.LastThreadId + ")" : ""));
+                    sb.AppendLine("Pipe: \\\\.\\pipe\\" + _pipe.PipeName);
+                    sb.AppendLine("Client connected: " + (_pipe.ClientConnected ? "yes" : "no"));
+                    sb.AppendLine("Pipe messages handled: " + _pipe.RequestsHandled);
                 }
+                else
+                {
+                    sb.AppendLine("Pipe: not running" + (_started && !_ownsMutex ? " in this loader" : ""));
+                }
+                if (_dispatcher != null)
+                {
+                    sb.AppendLine("Tool requests served on the API thread: " + _dispatcher.RequestsServed);
+                }
+                sb.AppendLine("Discovery file: " + (_session != null ? SessionStore.FilePath(SessionsDir, _session.Pid) : "(none)"));
                 sb.AppendLine("Log: " + Logger.CurrentLogFile);
                 return sb.ToString();
             }

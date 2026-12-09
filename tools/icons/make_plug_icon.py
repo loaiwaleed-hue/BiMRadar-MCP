@@ -11,6 +11,8 @@ Writes:
   src/BIMRadar.Mcp.Revit/Resources/plug32.png   (ribbon LargeImage)
   deploy/pyrevit/BIMRadar-MCP.extension/BIMRadar.tab/MCP.panel/Status.pushbutton/icon.png       (96x96)
   deploy/pyrevit/BIMRadar-MCP.extension/BIMRadar.tab/MCP.panel/Status.pushbutton/icon.dark.png  (96x96, light outline)
+  src/BIMRadar.Mcp.Revit/Resources/stop16.png, stop32.png        (Stop button: same artwork, orange-red male plug, no sparks)
+  .../MCP.panel/Start.pushbutton and Stop.pushbutton icon.png / icon.dark.png
   docs/assets/plug-icon-preview.png
 """
 import os
@@ -30,12 +32,15 @@ BLUE_SHADE = (16, 64, 208, 255)       # #1040d0
 BLUE_LIGHT = (144, 192, 250, 255)     # highlight (lightened accent blue)
 GOLD = (240, 192, 16, 255)            # pins, yellow #f0c010
 SPARK = (224, 80, 0, 255)             # sparks, orange #e05000
+STOP_FILL = (224, 80, 0, 255)         # "stop" variant: male plug turns orange-red
+STOP_SHADE = (160, 48, 0, 255)
+STOP_LIGHT = (244, 160, 112, 255)
 
 # stroke-width multiplier per output size (outline is 2 grid units * multiplier)
 STROKE = {96: 0.75, 32: 1.0, 16: 1.3}
 
 
-def render(size, outline):
+def render(size, outline, variant="plug"):
     k = S / 32.0
     m = STROKE.get(size, 1.0)
     grips = size > 16
@@ -65,12 +70,16 @@ def render(size, outline):
     # gold pins (behind the male body); tips at x=16, socket lip ends at x=14.5
     for y0 in (10.5, 17.5):
         rr(16, y0, 22.5, y0 + 4, 1.2, GOLD, 1.0)
-    body(21, 7, 31, 25, 26, BLUE, BLUE_LIGHT, BLUE_SHADE)      # male plug
+    if variant == "stop":
+        body(21, 7, 31, 25, 26, STOP_FILL, STOP_LIGHT, STOP_SHADE)
+    else:
+        body(21, 7, 31, 25, 26, BLUE, BLUE_LIGHT, BLUE_SHADE)      # male plug
     body(1, 7, 11.5, 25, 6, SLATE, SLATE_LIGHT, SLATE_SHADE)      # socket body
     rr(10.5, 5.5, 14.5, 26.5, 1.5, SLATE, 1.6)  # socket lip
     # one spark tick above and one below the gap
-    line(15.5, 1.8, 15.5, 4.2, 2.0, SPARK)
-    line(15.5, 27.8, 15.5, 30.2, 2.0, SPARK)
+    if variant == "plug":  # the stop variant has no sparks: the connection is cut
+        line(15.5, 1.8, 15.5, 4.2, 2.0, SPARK)
+        line(15.5, 27.8, 15.5, 30.2, 2.0, SPARK)
 
     out = im.resize((size, size), Image.LANCZOS)
     if size <= 32:
@@ -120,6 +129,15 @@ def main():
     btn = os.path.join(ROOT, "deploy", "pyrevit", "BIMRadar-MCP.extension", "BIMRadar.tab", "MCP.panel", "Status.pushbutton")
     save(render(96, CHARCOAL), os.path.join(btn, "icon.png"))
     save(render(96, LIGHT_OUTLINE), os.path.join(btn, "icon.dark.png"))
+
+    # Stop variant (add-in resources) and the pyRevit Start / Stop buttons
+    save(render(16, CHARCOAL, "stop"), os.path.join(res, "stop16.png"))
+    save(render(32, CHARCOAL, "stop"), os.path.join(res, "stop32.png"))
+    panel = os.path.dirname(btn)
+    for name, variant in (("Start", "plug"), ("Stop", "stop")):
+        folder = os.path.join(panel, name + ".pushbutton")
+        save(render(96, CHARCOAL, variant), os.path.join(folder, "icon.png"))
+        save(render(96, LIGHT_OUTLINE, variant), os.path.join(folder, "icon.dark.png"))
     preview(os.path.join(ROOT, "docs", "assets", "plug-icon-preview.png"))
 
 

@@ -11,6 +11,14 @@
   (`Version="$(RevitVersion).*"`, compile-time only, not shipped).
 - Version-specific API differences behind `#if R25_OR_GREATER`-style symbols defined per config
   (e.g. `ElementId` int vs long, `ForgeTypeId` units).
-- **JSON inside Revit:** use the `Newtonsoft.Json` that Revit already ships (reference, do not copy
-  into output) to avoid DLL-version clashes with other add-ins; net48 has no System.Text.Json.
+- **JSON inside Revit (amended in T2, #11):** no Newtonsoft and no System.Text.Json inside Revit. The
+  wire format and discovery file are read and written by a small in-repo JSON reader/writer in
+  `src/Shared/Json.cs`, compiled into the Revit DLL and the server from the same source. Why this changes the
+  earlier plan (reuse the Newtonsoft that Revit ships): the Newtonsoft version Revit loads differs between years
+  and can be replaced by other add-ins, so referencing it ties us to whatever happens to be loaded first;
+  `System.Text.Json` is not in .NET Framework 4.8 (Revit 2022-2024) without shipping extra DLLs, which is the
+  clash we wanted to avoid. Our messages are tiny (objects, arrays, strings, numbers), so ~300 lines of owned code
+  is cheaper than a version-matrix risk, is identical on net48/net8/net10, and is unit-tested
+  (`tests/BIMRadar.Mcp.Shared.Tests`). The server may use a normal JSON library on its side; only the contract
+  (`src/Shared`) must stay dependency-free.
 - Output: `dist/R22/…/R27/` each with the core DLL; server exe is shared.

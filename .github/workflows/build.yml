@@ -1,0 +1,33 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [R22, R23, R24, R25, R26, R27]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Build ${{ matrix.config }}
+        run: dotnet build src/BIMRadar.Mcp.sln -c ${{ matrix.config }} --nologo
+
+      - name: Upload ${{ matrix.config }} output
+        uses: actions/upload-artifact@v6
+        with:
+          name: BIMRadar.Mcp-${{ matrix.config }}
+          path: dist/${{ matrix.config }}/
+          if-no-files-found: error

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>BIMRadar MCP</Name>
+    <!-- Relative to this manifest's folder. If Revit reports it cannot find the file, replace with the full path. -->
+    <Assembly>BIMRadar.Mcp\BIMRadar.Mcp.Revit.dll</Assembly>
+    <AddInId>5E3B8C1A-6D47-4F0B-A2C9-1B7E94D03F68</AddInId>
+    <FullClassName>BIMRadar.Mcp.Revit.App</FullClassName>
+    <VendorId>BIMRADAR</VendorId>
+    <VendorDescription>BIMRadar</VendorDescription>
+  </AddIn>
+</RevitAddIns>

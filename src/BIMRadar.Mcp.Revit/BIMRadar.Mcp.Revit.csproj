@@ -1,0 +1,35 @@
+<Project>
+  <!-- Configurations, TargetFramework, RevitVersion and compile symbols come from ../Revit.props.
+       It must be imported before the SDK props so the default Configuration is respected. -->
+  <Import Project="..\Revit.props" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <AssemblyName>BIMRadar.Mcp.Revit</AssemblyName>
+    <RootNamespace>BIMRadar.Mcp.Revit</RootNamespace>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.0.1</Version>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <DebugType>portable</DebugType>
+    <!-- WPF only for BitmapImage (ribbon icons); builds for net48, net8.0-windows and net10.0-windows. -->
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\plug16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.plug16.png" />
+    <EmbeddedResource Include="Resources\plug32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.plug32.png" />
+  </ItemGroup>
+
+  <!-- Revit API: compile-time only, never shipped (Revit provides it at run time). -->
+  <ItemGroup>
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.AdWindows" Version="$(RevitVersion).*" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitVersion).*" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

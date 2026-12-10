@@ -28,6 +28,7 @@ namespace BIMRadar.Mcp.Server.Tests
             RegisterSessions();
             RegisterForwarding();
             RegisterReconnect();
+            RegisterMetaTools();
             RegisterStdio();
 
             int failed = 0;

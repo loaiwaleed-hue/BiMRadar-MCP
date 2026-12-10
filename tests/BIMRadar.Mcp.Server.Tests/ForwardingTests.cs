@@ -14,7 +14,7 @@ namespace BIMRadar.Mcp.Server.Tests
                 var h = new Harness();
                 h.AddRevit(10, "Alpha", "get_project_info", "other_tool");
                 var r = h.Send("tools/list")[0];
-                Equal("list_sessions,attach_session,get_project_info,other_tool", string.Join(",", Harness.ToolNames(r)), "merged list");
+                Equal("list_sessions,attach_session,list_revit_tools,call_revit_tool,get_project_info,other_tool", string.Join(",", Harness.ToolNames(r)), "merged list");
                 var gpi = ((List<object>)Harness.Result(r)["tools"]).Select(Obj).First(t => (string)t["name"] == "get_project_info");
                 Equal(true, Obj(gpi["annotations"])["readOnlyHint"], "readOnly becomes readOnlyHint");
                 Equal("desc of get_project_info", gpi["description"], "description kept");
@@ -26,9 +26,9 @@ namespace BIMRadar.Mcp.Server.Tests
                 var h = new Harness();
                 h.AddRevit(10);
                 h.AddRevit(20);
-                Equal("list_sessions,attach_session", string.Join(",", Harness.ToolNames(h.Send("tools/list")[0])), "before attach");
+                Equal("list_sessions,attach_session,list_revit_tools,call_revit_tool", string.Join(",", Harness.ToolNames(h.Send("tools/list")[0])), "before attach");
                 h.Call("attach_session", new Dictionary<string, object> { { "pid", 10L } });
-                Equal("list_sessions,attach_session,get_project_info", string.Join(",", Harness.ToolNames(h.Send("tools/list")[0])), "after attach");
+                Equal("list_sessions,attach_session,list_revit_tools,call_revit_tool,get_project_info", string.Join(",", Harness.ToolNames(h.Send("tools/list")[0])), "after attach");
             });
 
             Add("tools: a Revit tool named like a server tool cannot shadow it", () =>

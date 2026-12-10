@@ -17,7 +17,10 @@ namespace BIMRadar.Mcp.Server
         private const string Instructions =
             "BIMRadar MCP works inside a running Autodesk Revit session on this PC. Use list_sessions to see running Revit sessions, "
             + "attach_session to choose one when several are running (a single session is attached automatically), "
-            + "then call the Revit tools, for example get_project_info.";
+            + "then call the Revit tools, for example get_project_info. If your client does not show the Revit tools directly, "
+            + "use list_revit_tools to see them and call_revit_tool to run one by name.";
+
+        private static readonly string[] OwnToolNames = { "list_sessions", "attach_session", "list_revit_tools", "call_revit_tool" };
 
         private readonly RevitClient _client;
         private readonly string _version;
@@ -157,10 +160,12 @@ namespace BIMRadar.Mcp.Server
             var list = new List<object>();
             list.Add(ListSessionsTool());
             list.Add(AttachSessionTool());
+            list.Add(ListRevitToolsTool());
+            list.Add(CallRevitToolTool());
             foreach (object t in _client.RevitTools)
             {
                 string name = RevitClient.ToolName(t);
-                if (name == "list_sessions" || name == "attach_session") { continue; } // server-own tools win
+                if (Array.IndexOf(OwnToolNames, name) >= 0) { continue; } // server-own tools win
                 list.Add(ConvertRevitTool((Dictionary<string, object>)t));
             }
 
@@ -228,6 +233,55 @@ namespace BIMRadar.Mcp.Server
             return d;
         }
 
+        private static Dictionary<string, object> ListRevitToolsTool()
+        {
+            var d = new Dictionary<string, object>();
+            d["name"] = "list_revit_tools";
+            d["description"] = "Lists the tools of the attached Revit session (name, description, input schema, read-only flag). "
+                + "Use it when the Revit tools are not shown directly in your tool list; run them with call_revit_tool. "
+                + "A single running session is attached automatically. Read-only.";
+            d["inputSchema"] = new Dictionary<string, object>
+            {
+                { "type", "object" },
+                { "properties", new Dictionary<string, object>() },
+                { "additionalProperties", false }
+            };
+            d["annotations"] = new Dictionary<string, object> { { "readOnlyHint", true } };
+            return d;
+        }
+
+        private static Dictionary<string, object> CallRevitToolTool()
+        {
+            var d = new Dictionary<string, object>();
+            d["name"] = "call_revit_tool";
+            d["description"] = "Runs one Revit tool by name in the attached Revit session and returns its result. Use list_revit_tools to see "
+                + "the names and the arguments each tool expects. A single running session is attached automatically. "
+                + "Works exactly like calling the Revit tool directly (same errors, same undo behaviour).";
+            d["inputSchema"] = new Dictionary<string, object>
+            {
+                { "type", "object" },
+                { "properties", new Dictionary<string, object>
+                    {
+                        { "name", new Dictionary<string, object>
+                            {
+                                { "type", "string" },
+                                { "description", "Name of the Revit tool, for example get_project_info." }
+                            }
+                        },
+                        { "arguments", new Dictionary<string, object>
+                            {
+                                { "type", "object" },
+                                { "description", "Arguments for that tool (see its schema from list_revit_tools). Omit for tools without arguments." }
+                            }
+                        }
+                    }
+                },
+                { "required", new List<object> { "name" } },
+                { "additionalProperties", false }
+            };
+            return d;
+        }
+
         // ------------------------------------------------------------------ tools/call
 
         private object CallTool(Dictionary<string, object> prms)
@@ -253,6 +307,8 @@ namespace BIMRadar.Mcp.Server
                 {
                     case "list_sessions": return ListSessions();
                     case "attach_session": return AttachSession(args);
+                    case "list_revit_tools": return ListRevitTools();
+                    case "call_revit_tool": return CallRevitToolByName(args);
                     default: return CallRevitTool(name, args);
                 }
             }
@@ -296,6 +352,59 @@ namespace BIMRadar.Mcp.Server
             return ToolResult(PrettyJson.Format(data), data, false);
         }
 
+        private object ListRevitTools()
+        {
+            _client.EnsureConnected(); // auto-attach when exactly one session is live
+            var tools = new List<object>();
+            foreach (object t in _client.RevitTools)
+            {
+                var src = t as Dictionary<string, object>;
+                if (src == null) { continue; }
+                var d = new Dictionary<string, object>();
+                d["name"] = src["name"];
+                object v;
+                d["description"] = src.TryGetValue("description", out v) ? v : "";
+                d["inputSchema"] = src.TryGetValue("inputSchema", out v) && v is Dictionary<string, object>
+                    ? v : new Dictionary<string, object> { { "type", "object" } };
+                d["readOnly"] = src.TryGetValue("readOnly", out v) && v is bool ? v : false;
+                tools.Add(d);
+            }
+            var data = new Dictionary<string, object>();
+            data["tools"] = tools;
+            return ToolResult(PrettyJson.Format(data), data, false);
+        }
+
+        private object CallRevitToolByName(Dictionary<string, object> args)
+        {
+            object nameObj;
+            if (!args.TryGetValue("name", out nameObj) || !(nameObj is string) || ((string)nameObj).Length == 0)
+            {
+                throw new ServerToolException("call_revit_tool needs a string 'name' (see list_revit_tools).");
+            }
+            string name = (string)nameObj;
+            if (Array.IndexOf(OwnToolNames, name) >= 0)
+            {
+                throw new ServerToolException("'" + name + "' is not a Revit tool: call it directly instead of through call_revit_tool.");
+            }
+
+            var inner = new Dictionary<string, object>(StringComparer.Ordinal);
+            object rawArgs;
+            if (args.TryGetValue("arguments", out rawArgs) && rawArgs != null)
+            {
+                inner = rawArgs as Dictionary<string, object>;
+                if (inner == null) { throw new ServerToolException("'arguments' must be an object."); }
+            }
+
+            _client.EnsureConnected();
+            if (!_client.HasTool(name))
+            {
+                var names = new List<string>();
+                foreach (object t in _client.RevitTools) { names.Add(RevitClient.ToolName(t)); }
+                throw new ServerToolException("Unknown Revit tool '" + name + "'. Available: " + string.Join(", ", names) + ".");
+            }
+            return ForwardToRevit(name, inner);
+        }
+
         private object CallRevitTool(string name, Dictionary<string, object> args)
         {
             _client.EnsureConnected(); // auto-attach when exactly one session is live; loads Revit's tool list
@@ -304,6 +413,11 @@ namespace BIMRadar.Mcp.Server
                 throw new RpcException(ErrorCodes.InvalidParams, "Unknown tool '" + name + "'. Use tools/list to see the available tools.");
             }
 
+            return ForwardToRevit(name, args);
+        }
+
+        private object ForwardToRevit(string name, Dictionary<string, object> args)
+        {
             object result = _client.Call(name, args);
             var structured = result as Dictionary<string, object> ?? new Dictionary<string, object> { { "value", result } };
             return ToolResult(PrettyJson.Format(result), structured, false);

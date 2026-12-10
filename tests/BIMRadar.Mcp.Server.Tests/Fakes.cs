@@ -29,6 +29,7 @@ namespace BIMRadar.Mcp.Server.Tests
         public int Connects;
         public List<string> ToolNames = new List<string> { "get_project_info" };
         public string RawReplyOverride;
+        public Dictionary<string, object> LastArguments;
 
         public IList<object> ListTools()
         {
@@ -44,6 +45,7 @@ namespace BIMRadar.Mcp.Server.Tests
         public object CallTool(string name, Dictionary<string, object> arguments)
         {
             Executed++;
+            LastArguments = arguments;
             switch (name)
             {
                 case "busy": throw new RpcException(ErrorCodes.Busy, "Revit is busy (a modal dialog is open)");

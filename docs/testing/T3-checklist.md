@@ -20,7 +20,8 @@ Quick self-check, in PowerShell (it should print one JSON line and nothing else)
 2. Add the `bimradar` entry under `mcpServers` (see `docs/claude-desktop-config.example.json`; replace
    YOUR_USER_NAME with your Windows user name, JSON needs doubled backslashes). Keep any other servers you already have.
 3. Save, then **quit Claude Desktop completely** (tray icon > Quit) and start it again.
-4. In a new chat the tools icon should list **bimradar** with `list_sessions` and `attach_session`.
+4. In a new chat the tools icon should list **bimradar** with `list_sessions`, `attach_session`, `list_revit_tools` and `call_revit_tool` (and the Revit tools once Revit runs).
+   If the Revit tools do not show up (client started before Revit), ask Claude to "list the Revit tools" then "call get_project_info through call_revit_tool".
 
 ## 3. Try it
 Start Revit (2022), make sure BIMRadar > MCP shows the server is started (Status: `Pipe: ...`), open a project.

@@ -7,6 +7,19 @@ on:
   pull_request:
 
 jobs:
+  test:
+    name: shared tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Run BIMRadar.Mcp.Shared tests
+        run: dotnet run --project tests/BIMRadar.Mcp.Shared.Tests -c Release
+
   build:
     runs-on: windows-latest
     strategy:

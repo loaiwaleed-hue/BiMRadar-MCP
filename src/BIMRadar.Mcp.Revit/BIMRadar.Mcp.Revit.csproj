@@ -18,6 +18,10 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\plug16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.plug16.png" />
     <EmbeddedResource Include="Resources\plug32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.plug32.png" />
+    <EmbeddedResource Include="Resources\stop16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.stop16.png" />
+    <EmbeddedResource Include="Resources\stop32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.stop32.png" />
+    <!-- Wire contract shared with the future server: compiled into both sides from src/Shared. -->
+    <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <!-- Revit API: compile-time only, never shipped (Revit provides it at run time). -->

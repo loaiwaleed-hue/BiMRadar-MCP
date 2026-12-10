@@ -445,7 +445,7 @@ namespace BIMRadar.Mcp.Revit
                 if (_pipe != null)
                 {
                     sb.AppendLine("Pipe: \\\\.\\pipe\\" + _pipe.PipeName);
-                    sb.AppendLine("Client connected: " + (_pipe.ClientConnected ? "yes" : "no"));
+                    sb.AppendLine("Clients connected: " + _pipe.ClientCount + " (max " + PipeServer.MaxClients + ")");
                     sb.AppendLine("Pipe messages handled: " + _pipe.RequestsHandled);
                 }
                 else

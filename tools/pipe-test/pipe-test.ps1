@@ -42,7 +42,7 @@ $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', $session.pipeNam
 try {
     $client.Connect(5000)
 } catch {
-    throw "Could not connect to the pipe (is another client already connected? only one at a time): $($_.Exception.Message)"
+    throw "Could not connect to the pipe (is Revit running with BIMRadar started, and are fewer than 8 clients connected?): $($_.Exception.Message)"
 }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $reader = New-Object System.IO.StreamReader($client, $utf8)

@@ -11,7 +11,7 @@ Download the new build artifacts (`BIMRadar.Mcp-R22`, `-R25`) from the PR #22 ru
 In the **BIMRadar > MCP** panel expect **Start, Stop, Status** (one of each - with both routes installed, pyRevit's
 duplicates must be hidden; give it ~10 s after pyRevit finished loading).
 - **Status**: shows route, Revit year, mutex owner, `ExternalEvent: created OK`, `Pipe: \\.\pipe\BIMRadarMcp-<pid>`,
-  `Client connected`, counters, and the discovery file path.
+  `Clients connected: N (max 8)`, counters, and the discovery file path.
 - **Stop**: dialog afterwards shows `Pipe: not running`; the discovery file disappears; the pipe is gone.
 - **Start**: dialog shows the pipe again; a new discovery file appears.
 
@@ -36,7 +36,9 @@ Check also (copy the answers back to me):
   not a hang. Close the dialog and run again: it works.
 - **Wrong token**: edit the token in a copy of the script or send a bad one: the answer is an Unauthorized error and
   the connection closes.
-- **Second client**: while one `pipe-test.ps1` is paused (e.g. `Read-Host` inside it) a second run cannot connect.
+- **Several clients**: while one `pipe-test.ps1` is paused (e.g. `Read-Host` inside it) a second run connects and works too;
+  Status then shows `Clients connected: 2`. Run `get_project_info` from both at the same time: both answer (one after the other on Revit's side).
+- **Stop with clients connected**: all clients get disconnected; Status afterwards shows `Pipe: not running`.
 - **Stop** then run the script: "No live session" / cannot connect. **Start** again: works.
 
 ## 4. Cases

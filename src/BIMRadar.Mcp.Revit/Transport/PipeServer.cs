@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.IO;
 using System.IO.Pipes;
 using System.Security.AccessControl;
@@ -10,14 +12,18 @@ using BIMRadar.Mcp.Shared;
 namespace BIMRadar.Mcp.Revit.Transport
 {
     /// <summary>
-    /// Named-pipe listener on a background thread: \\.\pipe\BIMRadarMcp-&lt;pid&gt;, ACL = current Windows user only.
-    /// One client at a time (maxInstances = 1): a second client gets "pipe busy" until the first disconnects.
+    /// Named-pipe listener: \\.\pipe\BIMRadarMcp-&lt;pid&gt;, ACL = current Windows user only, network denied.
+    /// Several clients can be connected at once (up to MaxClients, e.g. two Claude Desktop processes plus a test
+    /// script): one accept thread keeps a pending pipe instance ready, and every connected client gets its own
+    /// serving thread, its own RpcSession and its own hello/token handshake.
+    /// Serving threads never call the Revit API: all tool calls go through the Dispatcher, whose single queue and
+    /// single ExternalEvent run them one at a time on Revit's API thread.
     /// Messages are newline-delimited JSON; the protocol itself lives in the Shared RpcSession.
-    /// This thread never calls the Revit API: tool calls go through the Dispatcher.
     /// </summary>
     internal sealed class PipeServer
     {
         private const int MaxLineChars = 1024 * 1024; // 1M characters per message
+        internal const int MaxClients = 8;
 
         private readonly string _pipeName;
         private readonly string _token;
@@ -26,8 +32,10 @@ namespace BIMRadar.Mcp.Revit.Transport
 
         private Thread _thread;
         private CancellationTokenSource _cts;
-        private volatile NamedPipeServerStream _current;
-        private volatile bool _clientConnected;
+        private volatile NamedPipeServerStream _pending;
+        private readonly ConcurrentDictionary<int, NamedPipeServerStream> _clients = new ConcurrentDictionary<int, NamedPipeServerStream>();
+        private readonly ConcurrentDictionary<int, Thread> _clientThreads = new ConcurrentDictionary<int, Thread>();
+        private int _nextClientId;
         private long _requests;
 
         internal PipeServer(string pipeName, string token, IToolBackend backend, string route)
@@ -39,27 +47,40 @@ namespace BIMRadar.Mcp.Revit.Transport
         }
 
         internal string PipeName { get { return _pipeName; } }
-        internal bool ClientConnected { get { return _clientConnected; } }
+        internal int ClientCount { get { return _clients.Count; } }
         internal long RequestsHandled { get { return Interlocked.Read(ref _requests); } }
 
         internal void Start()
         {
             _cts = new CancellationTokenSource();
-            _thread = new Thread(Loop) { IsBackground = true, Name = "BIMRadar MCP pipe" };
+            _thread = new Thread(Loop) { IsBackground = true, Name = "BIMRadar MCP pipe accept" };
             _thread.Start();
-            Logger.Info(_route, "Pipe listener started on \\\\.\\pipe\\" + _pipeName + ": local only (network denied), current user only.");
+            Logger.Info(_route, "Pipe listener started on \\\\.\\pipe\\" + _pipeName + ": local only (network denied), current user only, up to "
+                + MaxClients + " clients.");
         }
 
         internal void Stop()
         {
             if (_cts == null) { return; }
             _cts.Cancel();
-            try { NamedPipeServerStream s = _current; if (s != null) { s.Dispose(); } } catch { }
+            try { NamedPipeServerStream p = _pending; if (p != null) { p.Dispose(); } } catch { }
+            // Disconnect every connected client: disposing the pipe unblocks its serving thread.
+            foreach (var kv in _clients.ToArray())
+            {
+                try { kv.Value.Dispose(); } catch { }
+            }
             if (_thread != null && !_thread.Join(3000))
             {
-                Logger.Error(_route, "Pipe thread did not stop within 3 s (background thread, it will end with Revit).");
+                Logger.Error(_route, "Pipe accept thread did not stop within 3 s (background thread, it will end with Revit).");
             }
-            Logger.Info(_route, "Pipe listener stopped.");
+            foreach (var kv in _clientThreads.ToArray())
+            {
+                if (!kv.Value.Join(1000))
+                {
+                    Logger.Error(_route, "A pipe client thread did not stop within 1 s (background thread, it will end with Revit).");
+                }
+            }
+            Logger.Info(_route, "Pipe listener stopped; all clients disconnected.");
         }
 
         private NamedPipeServerStream CreatePipe()
@@ -73,10 +94,10 @@ namespace BIMRadar.Mcp.Revit.Transport
                     new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
                 security.AddAccessRule(new PipeAccessRule(id.User, PipeAccessRights.FullControl, AccessControlType.Allow));
 #if NETFRAMEWORK
-                return new NamedPipeServerStream(_pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                return new NamedPipeServerStream(_pipeName, PipeDirection.InOut, MaxClients, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous, 0, 0, security);
 #else
-                return NamedPipeServerStreamAcl.Create(_pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                return NamedPipeServerStreamAcl.Create(_pipeName, PipeDirection.InOut, MaxClients, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous, 0, 0, security);
 #endif
             }
@@ -86,48 +107,66 @@ namespace BIMRadar.Mcp.Revit.Transport
         {
             while (!_cts.IsCancellationRequested)
             {
+                // The pending instance counts toward the pipe's instance limit, so only listen while there is room.
+                if (_clients.Count >= MaxClients)
+                {
+                    _cts.Token.WaitHandle.WaitOne(200);
+                    continue;
+                }
+
                 NamedPipeServerStream pipe = null;
                 try
                 {
                     pipe = CreatePipe();
-                    _current = pipe;
+                    _pending = pipe;
                     pipe.WaitForConnectionAsync(_cts.Token).Wait();
                 }
                 catch (Exception ex)
                 {
                     if (pipe != null) { try { pipe.Dispose(); } catch { } }
-                    _current = null;
+                    _pending = null;
                     if (_cts.IsCancellationRequested) { break; }
                     Logger.Error(_route, "Pipe accept failed: " + ex.GetType().Name + ": " + ex.Message);
                     _cts.Token.WaitHandle.WaitOne(1000);
                     continue;
                 }
+                _pending = null;
 
-                try
-                {
-                    Serve(pipe);
-                }
-                catch (Exception ex)
-                {
-                    if (!_cts.IsCancellationRequested)
-                    {
-                        Logger.Error(_route, "Pipe client ended with error: " + ex.GetType().Name + ": " + ex.Message);
-                    }
-                }
-                finally
-                {
-                    _clientConnected = false;
-                    try { if (pipe.IsConnected) { pipe.Disconnect(); } } catch { }
-                    try { pipe.Dispose(); } catch { }
-                    _current = null;
-                }
+                int id = Interlocked.Increment(ref _nextClientId);
+                _clients[id] = pipe;
+                var t = new Thread(() => RunClient(id, pipe)) { IsBackground = true, Name = "BIMRadar MCP pipe client " + id };
+                _clientThreads[id] = t;
+                t.Start();
             }
         }
 
-        private void Serve(NamedPipeServerStream pipe)
+        private void RunClient(int id, NamedPipeServerStream pipe)
         {
-            _clientConnected = true;
-            Logger.Info(_route, "Pipe client connected.");
+            try
+            {
+                Serve(id, pipe);
+            }
+            catch (Exception ex)
+            {
+                if (!_cts.IsCancellationRequested)
+                {
+                    Logger.Error(_route, "Pipe client " + id + " ended with error: " + ex.GetType().Name + ": " + ex.Message);
+                }
+            }
+            finally
+            {
+                NamedPipeServerStream removed;
+                _clients.TryRemove(id, out removed);
+                Thread ignored;
+                _clientThreads.TryRemove(id, out ignored);
+                try { if (pipe.IsConnected) { pipe.Disconnect(); } } catch { }
+                try { pipe.Dispose(); } catch { }
+            }
+        }
+
+        private void Serve(int id, NamedPipeServerStream pipe)
+        {
+            Logger.Info(_route, "Pipe client " + id + " connected (" + _clients.Count + " connected).");
             var utf8 = new UTF8Encoding(false);
             var session = new RpcSession(_backend, _token);
 
@@ -148,7 +187,7 @@ namespace BIMRadar.Mcp.Revit.Transport
                     {
                         // Never buffered more than MaxLineChars; reject and drop the connection.
                         writer.WriteLine(Envelope.Error(null, ErrorCodes.InvalidRequest, ex.Message));
-                        Logger.Error(_route, "Pipe client sent an oversized message; connection closed.");
+                        Logger.Error(_route, "Pipe client " + id + " sent an oversized message; connection closed.");
                         break;
                     }
                     if (line == null) { break; }
@@ -160,12 +199,12 @@ namespace BIMRadar.Mcp.Revit.Transport
                     writer.WriteLine(response);
                     if (close)
                     {
-                        Logger.Info(_route, "Pipe client rejected or closed (unauthorized/invalid first message).");
+                        Logger.Info(_route, "Pipe client " + id + " rejected or closed (unauthorized/invalid first message).");
                         break;
                     }
                 }
             }
-            Logger.Info(_route, "Pipe client disconnected.");
+            Logger.Info(_route, "Pipe client " + id + " disconnected.");
         }
     }
 }

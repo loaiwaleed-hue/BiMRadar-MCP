@@ -6,7 +6,7 @@ using System.Linq;
 namespace BIMRadar.Mcp.Shared.Tests
 {
     /// <summary>Tiny test runner: exit code 0 = all passed.</summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static readonly List<KeyValuePair<string, Action>> Tests = new List<KeyValuePair<string, Action>>();
 
@@ -44,6 +44,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterAuth();
             RegisterSession();
             RegisterBoundedReader();
+            RegisterSerialQueue();
 
             int failed = 0;
             foreach (var t in Tests)

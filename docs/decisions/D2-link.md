@@ -15,4 +15,6 @@ and cleaned.
 
 **Threading:** the pipe listener runs on a background thread; every request is queued and executed
 through an `ExternalEvent` on Revit's API thread, with a timeout and a clear "Revit is busy / modal
-dialog open" error instead of a silent hang.
+dialog open" error instead of a silent hang. Several clients may be connected to one Revit session at the same
+time (up to 8, each with its own hello/token handshake); their tool calls share one queue and one
+`ExternalEvent`, so they run strictly one at a time on the API thread.

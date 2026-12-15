@@ -530,28 +530,42 @@ namespace BIMRadar.Mcp.Shared
             return plan;
         }
 
+        /// <summary>What an export that would replace files needs before it may run.</summary>
+        public enum OverwriteDecision { Allowed, NeedsFlag, NeedsGate }
+
         /// <summary>
-        /// Null when the export may go ahead. When it would replace existing files it needs overwrite=true AND the allowExportOverwrite setting;
-        /// the message says which one is missing. Exports that only create new files need neither.
+        /// Allowed when no existing file would be replaced. When files would be replaced it needs overwrite=true AND the allowExportOverwrite
+        /// setting; <paramref name="message"/> says which one is missing. Exports that only create new files need neither.
         /// </summary>
-        public static string CheckOverwrite(ExportFilePlan plan, bool overwriteRequested, bool gateOpen, string settingsPath)
+        public static OverwriteDecision Decide(ExportFilePlan plan, bool overwriteRequested, bool gateOpen, string settingsPath, out string message)
         {
+            message = null;
             int n = plan.OverwriteCount;
-            if (n == 0) { return null; }
+            if (n == 0) { return OverwriteDecision.Allowed; }
             var names = new List<string>();
             foreach (PlannedFile f in plan.Files) { if (f.Exists && names.Count < 5) { names.Add(f.Path); } }
             string list = string.Join("; ", names.ToArray()) + (n > names.Count ? "; and " + (n - names.Count) + " more" : "");
             if (!overwriteRequested)
             {
-                return "This export would overwrite " + n + " existing file(s): " + list + ". Overwriting cannot be undone, so nothing was written. "
+                message = "This export would overwrite " + n + " existing file(s): " + list + ". Overwriting cannot be undone, so nothing was written. "
                     + "Use another file_name or folder (the default folder is new for every call), or pass overwrite=true; that also needs allowExportOverwrite=true in " + settingsPath + ".";
+                return OverwriteDecision.NeedsFlag;
             }
             if (!gateOpen)
             {
-                return "overwrite=true was requested but overwriting exports is disabled. Nothing was written. Set allowExportOverwrite to true in " + settingsPath
+                message = "overwrite=true was requested but overwriting exports is disabled. Nothing was written. Set allowExportOverwrite to true in " + settingsPath
                     + " (changes apply on the next call, no Revit restart needed), then repeat the call. Files that would be replaced: " + list + ".";
+                return OverwriteDecision.NeedsGate;
             }
-            return null;
+            return OverwriteDecision.Allowed;
+        }
+
+        /// <summary>Null when the export may go ahead, otherwise the reason (see <see cref="Decide"/>).</summary>
+        public static string CheckOverwrite(ExportFilePlan plan, bool overwriteRequested, bool gateOpen, string settingsPath)
+        {
+            string message;
+            Decide(plan, overwriteRequested, gateOpen, settingsPath, out message);
+            return message;
         }
 
         /// <summary>Files present after an export but absent before, or whose size or time changed: what the export wrote.</summary>

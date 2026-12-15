@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Autodesk.Revit.DB;
 using BIMRadar.Mcp.Shared;
 
@@ -14,8 +15,12 @@ namespace BIMRadar.Mcp.Revit.Safety
         private readonly Document _doc;
         private TransactionGroup _group;
         private Transaction _step;
+        private readonly FailureCollector _failures = new FailureCollector();
 
         internal RevitUndoScope(Document doc) { _doc = doc; }
+
+        public IList<FailureNote> Warnings { get { return _failures.Warnings; } }
+        public IList<FailureNote> Errors { get { return _failures.Errors; } }
 
         public void BeginGroup(string name)
         {
@@ -30,6 +35,14 @@ namespace BIMRadar.Mcp.Revit.Safety
         public void BeginStep(string name)
         {
             _step = new Transaction(_doc, name);
+
+            // No failure dialog may ever open: warnings are dismissed and recorded, errors roll the transaction back.
+            FailureHandlingOptions options = _step.GetFailureHandlingOptions();
+            options.SetFailuresPreprocessor(new WriteFailuresPreprocessor(_failures));
+            options.SetClearAfterRollback(true);
+            options.SetForcedModalHandling(false);
+            _step.SetFailureHandlingOptions(options);
+
             TransactionStatus st = _step.Start();
             if (st != TransactionStatus.Started)
             {

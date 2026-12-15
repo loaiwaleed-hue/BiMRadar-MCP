@@ -11,9 +11,14 @@ namespace BIMRadar.Mcp.Shared.Tests
         {
             public readonly List<string> Calls = new List<string>();
             public bool FailAssimilate, FailRollbackGroup;
+            public readonly List<FailureNote> WarningList = new List<FailureNote>();
+            public readonly List<FailureNote> ErrorList = new List<FailureNote>();
+            public IList<FailureNote> Warnings { get { return WarningList; } }
+            public IList<FailureNote> Errors { get { return ErrorList; } }
             public void BeginGroup(string name) { Calls.Add("group:" + name); }
             public void BeginStep(string name) { Calls.Add("begin"); }
-            public void CommitStep() { Calls.Add("commit"); }
+            public bool FailCommit;
+            public void CommitStep() { Calls.Add("commit"); if (FailCommit) { throw new InvalidOperationException("Revit did not commit the transaction (status RolledBack)"); } }
             public void RollbackStep() { Calls.Add("rollbackStep"); }
             public void Assimilate() { Calls.Add("assimilate"); if (FailAssimilate) { throw new InvalidOperationException("assimilate failed"); } }
             public void RollbackGroup() { Calls.Add("rollbackGroup"); if (FailRollbackGroup) { throw new InvalidOperationException("rollback failed"); } }
@@ -225,6 +230,66 @@ namespace BIMRadar.Mcp.Shared.Tests
                 var log = new JsonlAuditLog(Path.Combine(file, "sub")); // a directory under a file cannot be created
                 string p = log.Write(new AuditEntry { TimeUtc = DateTime.UtcNow, Arguments = new Dictionary<string, object>() });
                 True(p != null && p.Contains("audit log could not be written"), "problem text");
+            });
+
+            // ---------------------------------------------------------------- Revit failures
+            Add("failures: severities map to decisions (warning dismissed, error and corruption roll back)", () =>
+            {
+                Equal(FailureDecision.DeleteWarning, FailureCollector.Decide(FailureKind.Warning), "warning");
+                Equal(FailureDecision.RollBack, FailureCollector.Decide(FailureKind.Error), "error");
+                Equal(FailureDecision.RollBack, FailureCollector.Decide(FailureKind.DocumentCorruption), "corruption");
+                Equal(FailureDecision.Continue, FailureCollector.Decide(FailureKind.None), "none");
+            });
+
+            Add("failures: collector keeps text and element ids, separates warnings from errors, ignores duplicates", () =>
+            {
+                var c = new FailureCollector();
+                Equal(FailureDecision.DeleteWarning, c.Record(FailureKind.Warning, "Duplicate Mark value", new long[] { 5, 6 }), "decision");
+                c.Record(FailureKind.Warning, "Duplicate Mark value", new long[] { 5, 6 });
+                c.Record(FailureKind.Warning, "Duplicate Mark value", new long[] { 7 });
+                Equal(FailureDecision.RollBack, c.Record(FailureKind.Error, "Cannot keep elements joined", new long[] { 9 }), "error decision");
+                c.Record(FailureKind.None, "ignored", null);
+                Equal(2, c.Warnings.Count, "two distinct warnings");
+                Equal(1, c.Errors.Count, "one error");
+                Equal("Duplicate Mark value", c.Warnings[0].Text, "text");
+                Equal("5,6", string.Join(",", c.Warnings[0].ElementIds), "ids");
+                True(FailureCollector.JoinTexts(c.Errors).Contains("Cannot keep elements joined") && FailureCollector.JoinTexts(c.Errors).Contains("9"), "joined");
+                c.Record(FailureKind.Warning, null, null);
+                Equal("(no description)", c.Warnings[2].Text, "empty text replaced");
+            });
+
+            Add("runner: Revit warnings during apply are returned as revitWarnings and written to the audit line", () =>
+            {
+                var rig = new Rig();
+                rig.Scope.WarningList.Add(new FailureNote { Text = "Duplicate Mark value", ElementIds = new List<long> { 5 } });
+                var r = rig.Run(DR(false), new FakeOp("set_parameter"));
+                Equal(true, r["applied"], "still applied");
+                var w = (List<object>)r["revitWarnings"];
+                Equal(1, w.Count, "one warning");
+                Equal("Duplicate Mark value", ((Dictionary<string, object>)w[0])["text"], "text");
+                True(((string)r["note"]).Contains("warning"), "note mentions it");
+                var e = rig.Audit.Entries.Last();
+                Equal(1, e.RevitWarnings.Count, "audit entry has the warning");
+                True(e.Summary.Contains("1 Revit warning"), "summary");
+                True(Json.Serialize(e.ToDictionary()).Contains("Duplicate Mark value"), "serialized in the audit line");
+            });
+
+            Add("runner: no Revit warnings means no revitWarnings key", () =>
+            {
+                var rig = new Rig();
+                True(!rig.Run(DR(false), new FakeOp("t")).ContainsKey("revitWarnings"), "absent");
+            });
+
+            Add("runner: a Revit error rolls back and the tool error lists the Revit error texts", () =>
+            {
+                var rig = new Rig();
+                rig.Scope.FailCommit = true;
+                rig.Scope.ErrorList.Add(new FailureNote { Text = "Elements have duplicate Number values", ElementIds = new List<long> { 12, 13 } });
+                var ex = Throws<RpcException>(() => rig.Run(DR(false), new FakeOp("t")));
+                True(ex.Message.Contains("Revit reported: Elements have duplicate Number values") && ex.Message.Contains("12, 13"), ex.Message);
+                True(ex.Message.Contains("Rolled back"), "rolled back");
+                Equal("group:BIMRadar: Fake action,begin,commit,rollbackStep,rollbackGroup", string.Join(",", rig.Scope.Calls), "sequence");
+                True(rig.Audit.Entries.Last().Summary.Contains("Elements have duplicate Number values"), "audit has the error text");
             });
 
             // ---------------------------------------------------------------- runner

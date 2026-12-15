@@ -29,6 +29,11 @@ namespace BIMRadar.Mcp.Shared
         /// <summary>Collapses the group into ONE undo entry named after the group.</summary>
         void Assimilate();
         void RollbackGroup();
+
+        /// <summary>Revit warnings removed (no dialog) while the steps committed. Valid after the steps ran.</summary>
+        IList<FailureNote> Warnings { get; }
+        /// <summary>Revit errors that forced a rollback.</summary>
+        IList<FailureNote> Errors { get; }
     }
 
     public interface IConfirm
@@ -184,6 +189,10 @@ namespace BIMRadar.Mcp.Shared
                 try { scope.RollbackGroup(); } catch (Exception rex) { rollbackProblem = rex.Message; }
 
                 string why = ex is RpcException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
+                if (scope.Errors != null && scope.Errors.Count > 0)
+                {
+                    why += " Revit reported: " + FailureCollector.JoinTexts(scope.Errors) + ".";
+                }
                 string msg = "Failed in step " + (stepIndex + 1) + " of " + steps.Count + " ('" + steps[Math.Min(stepIndex, steps.Count - 1)].Op.Name + "'): " + why + ". "
                     + (rollbackProblem == null
                         ? "Rolled back: all changes of this call (" + changes + " planned change(s), " + stepIndex + " step(s) had completed) were undone. The model is as before."
@@ -195,7 +204,14 @@ namespace BIMRadar.Mcp.Shared
             var done = BuildResult(false, toolName, undoName, steps, plans, results);
             done["applied"] = true;
             done["note"] = "Applied as one undo step '" + undoName + "': one Ctrl+Z in Revit reverts it completely.";
-            AddAuditWarning(done, Log(modelTitle, toolName, rawArguments, false, "applied", changes + " change(s)", undoName));
+            IList<FailureNote> revitWarnings = scope.Warnings ?? new List<FailureNote>();
+            if (revitWarnings.Count > 0)
+            {
+                done["revitWarnings"] = FailureCollector.ToObjects(revitWarnings);
+                done["note"] = done["note"] + " Revit raised " + revitWarnings.Count + " warning(s) while applying; they were dismissed without a dialog and are listed in revitWarnings.";
+            }
+            AddAuditWarning(done, Log(modelTitle, toolName, rawArguments, false, "applied",
+                changes + " change(s)" + (revitWarnings.Count > 0 ? ", " + revitWarnings.Count + " Revit warning(s)" : ""), undoName, revitWarnings));
             return done;
         }
 
@@ -239,7 +255,7 @@ namespace BIMRadar.Mcp.Shared
             if (problem != null) { result["auditWarning"] = problem; }
         }
 
-        private string Log(string model, string tool, Dictionary<string, object> args, bool dryRun, string status, string summary, string undoName)
+        private string Log(string model, string tool, Dictionary<string, object> args, bool dryRun, string status, string summary, string undoName, IList<FailureNote> warnings = null)
         {
             string user;
             try { user = _user(); } catch (Exception) { user = "unknown"; }
@@ -247,7 +263,8 @@ namespace BIMRadar.Mcp.Shared
             {
                 TimeUtc = DateTime.UtcNow, User = user, Model = model, Tool = tool,
                 Arguments = args ?? new Dictionary<string, object>(), DryRun = dryRun,
-                Status = status, Summary = summary, UndoName = undoName
+                Status = status, Summary = summary, UndoName = undoName,
+                RevitWarnings = warnings
             });
         }
     }

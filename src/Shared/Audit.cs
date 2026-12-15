@@ -16,6 +16,7 @@ namespace BIMRadar.Mcp.Shared
         public string Status;        // preview | applied | nothing_to_change | refused | denied | rolled_back | cancelled
         public string Summary;
         public string UndoName;
+        public IList<FailureNote> RevitWarnings;   // warnings Revit raised and we dismissed (null/empty when none)
 
         public Dictionary<string, object> ToDictionary()
         {
@@ -29,6 +30,7 @@ namespace BIMRadar.Mcp.Shared
             d["status"] = Status;
             d["summary"] = Summary;
             d["undoName"] = UndoName;
+            if (RevitWarnings != null && RevitWarnings.Count > 0) { d["revitWarnings"] = FailureCollector.ToObjects(RevitWarnings); }
             return d;
         }
     }

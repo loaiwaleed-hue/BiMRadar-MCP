@@ -46,5 +46,14 @@ All tool calls below can be typed to Claude in plain words; the tool names are o
 ## H. Switch back off
 18. Set `"allowWrites": false`: the next apply is refused again, previews are refused too (a write tool is gated as a whole).
 
+## I. Revit warnings and errors (no dialogs)
+19. Set **Mark** to a value that another element already has (same on two elements, apply). Expected: the change applies, NO Revit
+    warning dialog appears, the result contains `revitWarnings` with the Revit text (duplicate Mark) and element ids, one Ctrl+Z reverts it,
+    and the audit line has the warning.
+20. Force an error: set a parameter to a value Revit rejects when it regenerates (for example a wall Unconnected Height of 0 or a negative number,
+    or an angle outside the allowed range). Expected: NO dialog, the call fails with "Rolled back ... Revit reported: <text>", the model is unchanged
+    and the Undo list has no new entry. The audit line has status `rolled_back` with the Revit text.
+21. Batch of two steps where step 2 raises the error from 20: step 1 is undone too.
+
 Not covered (no such tool yet): delete, export, run_code gates and the irreversible-action confirmation dialog. They are
 covered by unit tests with fakes only; the dialog itself is first exercised when the first irreversible tool exists.

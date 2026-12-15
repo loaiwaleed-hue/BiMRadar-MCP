@@ -8,6 +8,10 @@ namespace BIMRadar.Mcp.Server
     {
         private static int Main(string[] args)
         {
+            // Setup / install.ps1 call the exe with --register-claude or --unregister-claude: edit Claude Desktop's
+            // config and exit. This must happen before stdout is taken over for the MCP protocol.
+            if (ClaudeCli.IsCliCall(args)) { return RunClaudeCli(args); }
+
             // stdout is the MCP protocol channel: take it for ourselves and point Console.Out at stderr so that
             // no stray Console.WriteLine can ever corrupt the protocol.
             Stream stdout = Console.OpenStandardOutput();
@@ -37,6 +41,33 @@ namespace BIMRadar.Mcp.Server
                 client.Close();
             }
             return 0;
+        }
+
+        private static int RunClaudeCli(string[] args)
+        {
+            var text = new StringWriter();
+            int rc;
+            try
+            {
+                rc = ClaudeCli.Run(args, Environment.ProcessPath,
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    DateTime.Now, text);
+            }
+            catch (Exception ex)
+            {
+                text.WriteLine("Unexpected error: " + ex.Message);
+                rc = 1;
+            }
+            Console.Out.Write(text.ToString());
+            try
+            {
+                Directory.CreateDirectory(FileStderrLog.LogDir);
+                File.AppendAllText(Path.Combine(FileStderrLog.LogDir, "server-" + DateTime.Now.ToString("yyyyMMdd") + ".log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " INFO  " + args[0] + " (exit " + rc + ")" + Environment.NewLine + text);
+            }
+            catch (Exception) { }
+            return rc;
         }
     }
 }

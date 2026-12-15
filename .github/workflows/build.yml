@@ -5,8 +5,33 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      numeric: ${{ steps.v.outputs.numeric }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+          else
+            base=$(sed -n 's:.*<Version>\([0-9.]*\)</Version>.*:\1:p' src/BIMRadar.Mcp.Server/BIMRadar.Mcp.Server.csproj | head -1)
+            ver="${base}-dev.${GITHUB_RUN_NUMBER}"
+          fi
+          core="${ver%%-*}"
+          IFS=. read -r a b c d <<< "$core"
+          numeric="${a:-0}.${b:-0}.${c:-0}.${d:-0}"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "numeric=$numeric" >> "$GITHUB_OUTPUT"
+          echo "Version $ver (file version $numeric)"
+
   test:
     name: shared tests
     runs-on: ubuntu-latest
@@ -25,6 +50,7 @@ jobs:
 
   server:
     name: server exe (win-x64)
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -36,7 +62,7 @@ jobs:
       - name: Publish BIMRadar.Mcp.Server (self-contained single file)
         run: >
           dotnet publish src/BIMRadar.Mcp.Server/BIMRadar.Mcp.Server.csproj -c Release -r win-x64 --self-contained true
-          -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o publish/server
+          -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -p:Version=${{ needs.version.outputs.version }} -o publish/server
 
       - name: Smoke test the exe (initialize over stdio, size)
         shell: pwsh
@@ -48,6 +74,30 @@ jobs:
           "stdout: $out"
           if (-not ($out -match '"name":"bimradar-mcp"')) { throw 'initialize reply missing serverInfo' }
           if (($out | Measure-Object -Line).Lines -ne 1) { throw 'unexpected extra stdout output' }
+
+      - name: Smoke test --register-claude / --unregister-claude on the real exe (temp folders, other servers kept)
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'publish/server/BIMRadar.Mcp.Server.exe').Path
+          $roam = Join-Path $env:RUNNER_TEMP 'cfg-roaming'
+          $local = Join-Path $env:RUNNER_TEMP 'cfg-local'
+          New-Item -ItemType Directory -Force -Path (Join-Path $roam 'Claude'), $local | Out-Null
+          $cfg = Join-Path $roam 'Claude\claude_desktop_config.json'
+          '{"theme":"dark","mcpServers":{"other":{"command":"npx","args":["-y","x"],"env":{"A":"1"}}}}' | Set-Content $cfg -Encoding UTF8
+          & $exe --register-claude --exe $exe --appdata $roam --localappdata $local
+          if ($LASTEXITCODE -ne 0) { throw "register exit $LASTEXITCODE" }
+          $j = Get-Content $cfg -Raw | ConvertFrom-Json
+          if ($j.mcpServers.bimradar.command -ne $exe) { throw 'bimradar command wrong' }
+          if ($j.mcpServers.other.env.A -ne '1' -or $j.theme -ne 'dark') { throw 'other settings not kept' }
+          $before = @(Get-ChildItem (Split-Path $cfg) -Filter '*.bak-*').Count
+          & $exe --register-claude --exe $exe --appdata $roam --localappdata $local
+          if (@(Get-ChildItem (Split-Path $cfg) -Filter '*.bak-*').Count -ne $before) { throw 're-run must not back up again' }
+          & $exe --unregister-claude --appdata $roam --localappdata $local
+          if ($LASTEXITCODE -ne 0) { throw "unregister exit $LASTEXITCODE" }
+          $j = Get-Content $cfg -Raw | ConvertFrom-Json
+          if ($j.mcpServers.PSObject.Properties.Name -contains 'bimradar') { throw 'bimradar not removed' }
+          if (-not $j.mcpServers.other) { throw 'other server lost' }
+          'register/unregister smoke test passed'
 
       - name: Upload BIMRadar.Mcp.Server-win-x64
         uses: actions/upload-artifact@v6
@@ -80,3 +130,92 @@ jobs:
           name: BIMRadar.Mcp-${{ matrix.config }}
           path: dist/${{ matrix.config }}/
           if-no-files-found: error
+
+  installer:
+    name: Setup wizard + release zip
+    needs: [version, server, build]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      NUMERIC: ${{ needs.version.outputs.numeric }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download build outputs
+        uses: actions/download-artifact@v7
+        with:
+          path: art
+
+      - name: Stage release (dist/R22..R27 + server)
+        shell: pwsh
+        run: |
+          foreach ($yy in 22..27) {
+            New-Item -ItemType Directory -Force -Path "dist/R$yy" | Out-Null
+            Copy-Item "art/BIMRadar.Mcp-R$yy/*" "dist/R$yy" -Recurse
+          }
+          New-Item -ItemType Directory -Force -Path publish/server | Out-Null
+          Copy-Item art/BIMRadar.Mcp.Server-win-x64/BIMRadar.Mcp.Server.exe publish/server/
+          ./scripts/package.ps1 -Version $env:VERSION
+
+      - name: Install Inno Setup (if the image does not have it)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe not found after install' }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Compile the Setup wizard
+        shell: pwsh
+        run: |
+          & $env:ISCC "/DAppVersion=$env:VERSION" "/DNumericVersion=$env:NUMERIC" "/DStageDir=$PWD\stage" "/DOutDir=$PWD\out" installer\BIMRadar-MCP.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          Get-ChildItem out | Format-Table Name, Length
+
+      - name: Smoke test the wizard (silent install, re-run, locked exe, uninstall)
+        shell: pwsh
+        run: ./scripts/test-installer.ps1 -Setup "out/BIMRadar-MCP-Setup-$env:VERSION.exe" -Version $env:VERSION
+
+      - name: Upload Setup wizard
+        uses: actions/upload-artifact@v6
+        with:
+          name: BIMRadar-MCP-Setup-${{ needs.version.outputs.version }}
+          path: out/BIMRadar-MCP-Setup-${{ needs.version.outputs.version }}.exe
+          if-no-files-found: error
+
+      - name: Upload release zip
+        uses: actions/upload-artifact@v6
+        with:
+          name: BIMRadar-MCP-zip-${{ needs.version.outputs.version }}
+          path: out/BIMRadar-MCP-${{ needs.version.outputs.version }}.zip
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download Setup wizard and zip
+        uses: actions/download-artifact@v7
+        with:
+          path: release
+          pattern: BIMRadar-MCP-*
+          merge-multiple: true
+
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          ls -l release
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
+          flags=""
+          [[ "$VERSION" == *-* ]] && flags="--prerelease"
+          gh release create "$GITHUB_REF_NAME" release/* --title "BIMRadar MCP $VERSION" --notes-file notes.md $flags

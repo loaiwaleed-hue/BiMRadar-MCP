@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Real Roslyn compile test of the code engine (T8). Needs NuGet (Microsoft.CodeAnalysis.CSharp), so it runs in CI, not on a
        machine without package access. It compiles the SAME shim source the add-in ships (src/BIMRadar.Mcp.Roslyn/RoslynCompiler.cs)
-       and the same Revit-free engine files, with a test base class instead of the Revit one. Run: dotnet run --project <this> -c Release -->
+       and the same Revit-free engine files, with a test base class instead of the Revit one. Run it with dotnet run on this project in Release. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BIMRadar.Mcp.Revit.Safety;
+using BIMRadar.Mcp.Revit.Tools.Modify;
 using BIMRadar.Mcp.Revit.Tools.Read;
 using BIMRadar.Mcp.Revit.Tools.ViewTools;
 using BIMRadar.Mcp.Revit.Tools.Write;
@@ -28,6 +29,15 @@ namespace BIMRadar.Mcp.Revit.Tools
             new SelectElements(),
             new ExportViewImage(),
             new SetParameter(),
+            new SetParameterBulk(),
+            new RenameElement(),
+            new MoveElements(),
+            new RotateElements(),
+            new MirrorElements(),
+            new CopyElements(),
+            new ChangeType(),
+            new DeleteElements(),
+            new SetWorkset(),
             new IsolateElements(),
             new ResetIsolate(),
             new HideElements(),

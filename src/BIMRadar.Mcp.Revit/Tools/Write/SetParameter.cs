@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using BIMRadar.Mcp.Revit.Dispatch;
+using BIMRadar.Mcp.Revit.Tools.Modify;
 using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Revit.Tools.Write
@@ -61,13 +62,6 @@ namespace BIMRadar.Mcp.Revit.Tools.Write
             };
         }
 
-        private sealed class Change
-        {
-            internal Parameter Parameter;
-            internal object Storage;
-            internal string ParameterName;
-        }
-
         public override Plan BuildPlan(UIApplication app, Dictionary<string, object> args)
         {
             Document doc = RequireDocument(app);
@@ -91,56 +85,11 @@ namespace BIMRadar.Mcp.Revit.Tools.Write
                 }
             }
 
-            Guid sharedGuid;
-            bool bySharedGuid = Guid.TryParse(parameterName.Trim(), out sharedGuid);
-
             var plan = new Plan();
             string unitLabel = null;
             foreach (IdRef r in ids)
             {
-                Element e = ElementResolver.Find(doc, r);
-                if (e == null) { plan.Items.Add(ElementResolver.NotFound(r)); continue; }
-
-                var item = new PlanItem
-                {
-                    UniqueId = e.UniqueId,
-                    ElementId = ElementResolver.ValueOf(e.Id),
-                    Label = ElementResolver.LabelOf(e)
-                };
-                plan.Items.Add(item);
-
-                if (e is ElementType)
-                {
-                    item.Error = "This is a type element. Only instance parameters can be set for now (type parameters come later).";
-                    continue;
-                }
-
-                Parameter p = bySharedGuid ? e.get_Parameter(sharedGuid) : e.LookupParameter(parameterName);
-                if (p == null)
-                {
-                    item.Error = "Instance parameter '" + parameterName + "' not found on this element (it may be a type parameter).";
-                    continue;
-                }
-                if (p.IsReadOnly)
-                {
-                    item.Error = "Parameter '" + p.Definition.Name + "' is read-only (built-in or calculated) and cannot be set.";
-                    continue;
-                }
-
-                try
-                {
-                    object shown; bool unchanged;
-                    object storage = ParameterValues.ToStorage(p, value, out shown, out unchanged);
-                    item.Before = ParameterValues.Read(p);
-                    item.After = shown;
-                    item.Unchanged = unchanged;
-                    item.State = new Change { Parameter = p, Storage = storage, ParameterName = p.Definition.Name };
-                    if (unitLabel == null) { unitLabel = ParameterValues.Unit(p); }
-                }
-                catch (ArgumentException ex)
-                {
-                    item.Error = ex.Message;
-                }
+                plan.Items.Add(ParameterPlanner.PlanOne(doc, r, parameterName, value, ref unitLabel));
             }
 
             if (unitLabel != null) { plan.Warnings.Add("Numeric values for this parameter are in " + unitLabel + "."); }
@@ -149,18 +98,7 @@ namespace BIMRadar.Mcp.Revit.Tools.Write
 
         public override Dictionary<string, object> Apply(UIApplication app, Plan plan)
         {
-            int set = 0;
-            foreach (PlanItem item in plan.Items)
-            {
-                if (item.Unchanged || item.Error != null) { continue; }
-                var c = (Change)item.State;
-                if (!ParameterValues.Set(c.Parameter, c.Storage))
-                {
-                    throw new InvalidOperationException("Revit refused to set '" + c.ParameterName + "' on element " + item.ElementId + ".");
-                }
-                set++;
-            }
-            return new Dictionary<string, object> { { "parametersSet", set } };
+            return new Dictionary<string, object> { { "parametersSet", ParameterPlanner.Apply(plan) } };
         }
 
         private static object Get(Dictionary<string, object> args, string key)

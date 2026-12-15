@@ -21,7 +21,6 @@ namespace BIMRadar.Mcp.Revit.Tools
     /// </summary>
     internal sealed class RunCode : ITool
     {
-        private const string UndoAction = "Run code";
         private static readonly string[] Allowed = { "source", "modifies_model", "dry_run", "parameters", "acknowledge_risks" };
 
         public string Name { get { return "run_code"; } }
@@ -77,13 +76,28 @@ namespace BIMRadar.Mcp.Revit.Tools
 
         // ------------------------------------------------------------------ request
 
-        private sealed class RunRequest
+        /// <summary>
+        /// One run of a script. run_code fills it from the tool arguments; the routine runner (T9) fills it from a saved routine, with its own tool name,
+        /// undo text and audit details, and shares everything else (gate, danger scan, compile, rolled-back runs, apply as one undo step).
+        /// </summary>
+        internal sealed class RunRequest
         {
             internal string Source;
             internal bool Modifies;
             internal bool DryRun;
             internal Dictionary<string, object> Parameters;
             internal bool Acknowledge;
+
+            /// <summary>Name used in messages, results and the audit log.</summary>
+            internal string ToolName = "run_code";
+            /// <summary>Text after "BIMRadar: " in Revit's Undo list.</summary>
+            internal string UndoAction = "Run code";
+            /// <summary>Extra audit fields (routine id, store ...), merged into the audit arguments.</summary>
+            internal Dictionary<string, object> AuditExtra;
+            /// <summary>Sentence for a preview of a model-changing script that can be applied; null = the run_code wording.</summary>
+            internal string ApplyAdvice;
+            /// <summary>Sentence for a preview of a script declared read-only; null = the run_code wording.</summary>
+            internal string ReadOnlyAdvice;
         }
 
         private static RunRequest Parse(Dictionary<string, object> args)
@@ -126,6 +140,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             d["dry_run"] = r.DryRun;
             d["parameter_names"] = names;
             d["acknowledge_risks"] = r.Acknowledge;
+            if (r.AuditExtra != null) { foreach (KeyValuePair<string, object> kv in r.AuditExtra) { d[kv.Key] = kv.Value; } }
             return d;
         }
 
@@ -133,7 +148,13 @@ namespace BIMRadar.Mcp.Revit.Tools
 
         public object Run(UIApplication app, Dictionary<string, object> arguments)
         {
-            RunRequest req = Parse(arguments);
+            return Execute(app, Parse(arguments));
+        }
+
+        /// <summary>The whole run: gate, danger scan, compile, then a rolled-back run or an apply. Shared by run_code and run_routine.</summary>
+        internal static Dictionary<string, object> Execute(UIApplication app, RunRequest req)
+        {
+            string tool = req.ToolName;
             UIDocument uidoc = app.ActiveUIDocument;
             if (uidoc == null)
             {
@@ -147,10 +168,10 @@ namespace BIMRadar.Mcp.Revit.Tools
             McpSettings settings = SafetyService.Settings();
             if (!settings.AllowRunCode)
             {
-                string text = "'run_code' is disabled. Nothing was run and nothing was changed. run_code executes C# with the user's full rights, so even dry_run (a preview) is refused until allowRunCode is true in "
+                string text = "'" + tool + "' is disabled. Nothing was run and nothing was changed. " + tool + " executes C# with the user's full rights, so even dry_run (a preview) is refused until allowRunCode is true in "
                     + settings.Path + " (applying changes also needs allowWrites). Changes apply on the next call, no Revit restart needed."
                     + (settings.Problem != null ? " Note: " + settings.Problem + "." : "");
-                SafetyService.Audit(doc.Title, Name, audit, req.DryRun, "denied", text, null);
+                SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "denied", text, null);
                 throw new RpcException(ErrorCodes.Disabled, text);
             }
 
@@ -160,7 +181,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             {
                 string text = "Not run. The script calls APIs that reach outside Revit:\n" + DangerScan.Describe(findings)
                     + "\nThis check is best-effort and is not a sandbox. Show these lines to the user; only if they agree, call again with acknowledge_risks=true. Nothing was run and nothing was changed.";
-                SafetyService.Audit(doc.Title, Name, audit, req.DryRun, "refused", "risky API calls: " + string.Join(", ", RuleIds(findings)), null);
+                SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "refused", "risky API calls: " + string.Join(", ", RuleIds(findings)), null);
                 throw new RpcException(ErrorCodes.ToolFailed, text);
             }
 
@@ -169,13 +190,13 @@ namespace BIMRadar.Mcp.Revit.Tools
             try { compiled = ScriptEngine.Compile(req.Source); }
             catch (InvalidOperationException ex)
             {
-                SafetyService.Audit(doc.Title, Name, audit, req.DryRun, "refused", "compiler unavailable: " + ex.Message, null);
+                SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "refused", "compiler unavailable: " + ex.Message, null);
                 throw new RpcException(ErrorCodes.ToolFailed, ex.Message);
             }
             if (!compiled.Success)
             {
-                SafetyService.Audit(doc.Title, Name, audit, req.DryRun, "refused", "compile failed: " + compiled.Errors.Count + " error(s)", null);
-                return CompileFailure(compiled);
+                SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "refused", "compile failed: " + compiled.Errors.Count + " error(s)", null);
+                return CompileFailure(compiled, tool);
             }
 
             Dictionary<string, object> result = req.Modifies && !req.DryRun
@@ -199,17 +220,22 @@ namespace BIMRadar.Mcp.Revit.Tools
             private readonly Dictionary<string, object> _parameters;
             private readonly IList<DangerFinding> _findings;
 
-            internal RunCodeOp(CompiledScript script, Dictionary<string, object> parameters, IList<DangerFinding> findings)
+            private readonly string _tool;
+            private readonly string _undoAction;
+
+            internal RunCodeOp(string tool, string undoAction, CompiledScript script, Dictionary<string, object> parameters, IList<DangerFinding> findings)
             {
+                _tool = tool;
+                _undoAction = undoAction;
                 _script = script;
                 _parameters = parameters;
                 _findings = findings;
             }
 
-            public string Name { get { return "run_code"; } }
+            public string Name { get { return _tool; } }
             public PermissionLevel Level { get { return PermissionLevel.RunCode; } }
             public bool Irreversible { get { return false; } }
-            public string ActionTitle { get { return UndoAction; } }
+            public string ActionTitle { get { return _undoAction; } }
 
             public Plan BuildPlan(UIApplication app, Dictionary<string, object> arguments)
             {
@@ -218,7 +244,7 @@ namespace BIMRadar.Mcp.Revit.Tools
                 plan.Items.Add(new PlanItem
                 {
                     UniqueId = _script.SourceHash,
-                    Label = "run_code script " + _script.SourceHash.Substring(0, 12),
+                    Label = _tool + " script " + _script.SourceHash.Substring(0, 12),
                     Before = "model as it is now",
                     After = "model after the script ran (see 'changes' in the result)"
                 });
@@ -250,13 +276,13 @@ namespace BIMRadar.Mcp.Revit.Tools
             {
                 new WriteStep<UIApplication>
                 {
-                    Op = new RunCodeOp(compiled.Script, req.Parameters, findings),
+                    Op = new RunCodeOp(req.ToolName, req.UndoAction, compiled.Script, req.Parameters, findings),
                     Arguments = new Dictionary<string, object>()
                 }
             };
 
             // The audit sees the hash and the first 200 characters, never the whole source (audit holds dry_run=false here).
-            Dictionary<string, object> result = SafetyService.Runner.Execute(app, scope, doc.Title, "run_code", audit, UndoAction, steps);
+            Dictionary<string, object> result = SafetyService.Runner.Execute(app, scope, doc.Title, req.ToolName, audit, req.UndoAction, steps);
 
             result["compile"] = CompileInfo(compiled);
             result["changes"] = scope.Changes.ToResult();
@@ -273,7 +299,7 @@ namespace BIMRadar.Mcp.Revit.Tools
         private static Dictionary<string, object> RunDiscarded(UIApplication app, Document doc, RunRequest req, CompileResult compiled,
             Dictionary<string, object> audit, IList<DangerFinding> findings, McpSettings settings)
         {
-            string undoName = WriteRunner<UIApplication>.UndoPrefix + UndoAction;
+            string undoName = WriteRunner<UIApplication>.UndoPrefix + req.UndoAction;
             RunResult run = null;
             TrackingUndoScope scope = null;
             string commitProblem = null;
@@ -317,7 +343,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             int changed = scope != null ? scope.Changes.Total : 0;
 
             var d = new Dictionary<string, object>();
-            d["tool"] = "run_code";
+            d["tool"] = req.ToolName;
             d["dryRun"] = req.DryRun;
             d["modifiesModel"] = req.Modifies;
             d["executed"] = run != null;
@@ -357,12 +383,12 @@ namespace BIMRadar.Mcp.Revit.Tools
                     d["applyEnabled"] = canApply;
                     d["canApply"] = ok;
                     note += canApply
-                        ? "To apply, call again with the same source, modifies_model=true and dry_run=false: one undo step '" + undoName + "'."
+                        ? (req.ApplyAdvice ?? "To apply, call again with the same source, modifies_model=true and dry_run=false: one undo step '" + undoName + "'.")
                         : "Applying is disabled: set allowWrites to true in " + settings.Path + ".";
                 }
                 else
                 {
-                    note += "The script was declared read-only (modifies_model=false); if it must change the model, call again with modifies_model=true.";
+                    note += req.ReadOnlyAdvice ?? "The script was declared read-only (modifies_model=false); if it must change the model, call again with modifies_model=true.";
                 }
             }
             else
@@ -381,7 +407,7 @@ namespace BIMRadar.Mcp.Revit.Tools
                 + (run != null ? ", " + run.Milliseconds + " ms" : "")
                 + (run != null && !run.Success ? ", " + run.ErrorType : "");
             string status = !ok ? "run_failed" : req.DryRun ? "preview" : "read_only_run";
-            string auditProblem = SafetyService.Audit(doc.Title, "run_code", audit, req.DryRun, status, summary, null);
+            string auditProblem = SafetyService.Audit(doc.Title, req.ToolName, audit, req.DryRun, status, summary, null);
             if (auditProblem != null) { d["auditWarning"] = auditProblem; }
             return d;
         }
@@ -402,7 +428,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             return d;
         }
 
-        private static Dictionary<string, object> CompileInfo(CompileResult c)
+        internal static Dictionary<string, object> CompileInfo(CompileResult c)
         {
             var d = new Dictionary<string, object>();
             d["from"] = c.Source == CacheSource.Compiled ? "compiled" : c.Source == CacheSource.Memory ? "memory cache" : "disk cache";
@@ -417,14 +443,14 @@ namespace BIMRadar.Mcp.Revit.Tools
             return d;
         }
 
-        private static Dictionary<string, object> CompileFailure(CompileResult c)
+        internal static Dictionary<string, object> CompileFailure(CompileResult c, string tool)
         {
             var errors = new List<object>();
             foreach (ScriptDiagnostic e in c.Errors) { errors.Add(e.ToDictionary()); }
             var warnings = new List<object>();
             foreach (ScriptDiagnostic w in c.Warnings) { warnings.Add(w.ToDictionary()); }
             var d = new Dictionary<string, object>();
-            d["tool"] = "run_code";
+            d["tool"] = tool;
             d["executed"] = false;
             d["ok"] = false;
             d["stage"] = "compile";
@@ -434,7 +460,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             return d;
         }
 
-        private static List<object> FindingTexts(IList<DangerFinding> findings)
+        internal static List<object> FindingTexts(IList<DangerFinding> findings)
         {
             var list = new List<object>();
             foreach (DangerFinding f in findings) { list.Add(f.ToString()); }

@@ -21,8 +21,25 @@ namespace BIMRadar.Mcp.Shared
 
         public string Path { get; private set; }
 
+        /// <summary>
+        /// Optional team routines folder (settings key "teamRoutinesFolder", environment variables such as %USERPROFILE% are expanded).
+        /// Null or empty = no team store. Not a gate: it never opens or closes a permission.
+        /// </summary>
+        public string TeamRoutinesFolder { get; private set; }
+
+        /// <summary>Non-null when "teamRoutinesFolder" was present but unusable (not a string). Only the team store is affected.</summary>
+        public string TeamFolderProblem { get; private set; }
+
         public McpSettings(bool writes, bool delete, bool runCode, bool exportOverwrite, string problem, string path)
+            : this(writes, delete, runCode, exportOverwrite, problem, path, null, null)
         {
+        }
+
+        public McpSettings(bool writes, bool delete, bool runCode, bool exportOverwrite, string problem, string path,
+            string teamRoutinesFolder, string teamFolderProblem)
+        {
+            TeamRoutinesFolder = string.IsNullOrWhiteSpace(teamRoutinesFolder) ? null : teamRoutinesFolder.Trim();
+            TeamFolderProblem = teamFolderProblem;
             AllowWrites = writes;
             AllowDelete = delete;
             AllowRunCode = runCode;
@@ -44,6 +61,8 @@ namespace BIMRadar.Mcp.Shared
             sb.AppendLine("  allowDelete: " + OnOff(AllowDelete));
             sb.AppendLine("  allowRunCode: " + OnOff(AllowRunCode));
             sb.AppendLine("  allowExportOverwrite: " + OnOff(AllowExportOverwrite));
+            sb.AppendLine("  teamRoutinesFolder: " + (TeamRoutinesFolder ?? "(none)"));
+            if (TeamFolderProblem != null) { sb.AppendLine("  PROBLEM: " + TeamFolderProblem); }
             if (Problem != null) { sb.AppendLine("  PROBLEM: " + Problem + " (all gates stay off until fixed)"); }
             return sb.ToString().TrimEnd();
         }
@@ -96,7 +115,17 @@ namespace BIMRadar.Mcp.Shared
                 bool rc = Flag(d, "allowRunCode", bad);
                 bool ex2 = Flag(d, "allowExportOverwrite", bad);
                 string problem = bad.Count == 0 ? null : "these settings must be true or false: " + string.Join(", ", bad);
-                return new McpSettings(w, del, rc, ex2, problem, _path);
+
+                // Optional, backward compatible: a settings file without the key behaves exactly as before.
+                string team = null, teamProblem = null;
+                object t;
+                if (d.TryGetValue("teamRoutinesFolder", out t) && t != null)
+                {
+                    string ts = t as string;
+                    if (ts == null) { teamProblem = "teamRoutinesFolder must be a text (a folder path); the team routines store is ignored"; }
+                    else { team = Environment.ExpandEnvironmentVariables(ts); }
+                }
+                return new McpSettings(w, del, rc, ex2, problem, _path, team, teamProblem);
             }
             catch (Exception ex)
             {

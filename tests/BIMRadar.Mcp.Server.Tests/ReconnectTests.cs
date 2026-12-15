@@ -80,7 +80,57 @@ namespace BIMRadar.Mcp.Server.Tests
                 h.RemoveRevit(10);
                 h.Factory.LastLink.Drop = DropMode.BeforeSend;
                 var r = h.Call("get_project_info")[0];
-                True(Harness.IsError(r) && Harness.Text(r).Contains("you were attached to is gone") && Harness.Text(r).Contains("attach_session"), "explains and lists");
+                True(Harness.IsError(r) && Harness.Text(r).Contains("you were attached to was closed") && Harness.Text(r).Contains("attach_session"), "explains and lists");
+            });
+
+            Add("reconnect: attached Revit still running but MCP stopped - clear message, no silent switch, Start reconnects", () =>
+            {
+                var h = new Harness();
+                h.AddRevit(10, "A");
+                h.AddRevit(20, "B");
+                h.Call("attach_session", new Dictionary<string, object> { { "pid", 10L } });
+
+                // Stop pressed in Revit 10: pipe and discovery entry gone, but the Revit process lives on.
+                var revit10 = h.Factory.Revits[10];
+                h.RemoveRevit(10);
+                h.RunningRevitPids.Add(10);
+                h.Factory.LastLink.Drop = DropMode.BeforeSend;
+
+                var r = h.Call("get_project_info")[0];
+                True(Harness.IsError(r), "error");
+                string text = Harness.Text(r);
+                True(text.Contains("BIMRadar MCP is stopped in this Revit session (pid 10)"), "stopped wording: " + text);
+                True(text.Contains("press Start"), "tells the user to press Start");
+                True(!text.Contains("closed") && !text.Contains("attach_session"), "not the closed wording");
+                Equal(10, h.Client.Attached.Pid, "still attached to the same session");
+                Equal(0, revit10.Executed, "nothing ran on the stopped session");
+                Equal(0, h.Factory.Revits[20].Connects, "did not connect to the other Revit");
+
+                // Start pressed again: same pid returns to discovery and the next call just works.
+                h.Catalog.Sessions.Add(revit10.ToSession("A"));
+                h.Factory.Revits[10] = revit10;
+                True(!Harness.IsError(h.Call("get_project_info")[0]), "reconnects to the same session");
+                Equal(10, h.Client.Attached.Pid, "same session");
+            });
+
+            Add("reconnect: a process that is not Revit (pid reused) counts as closed", () =>
+            {
+                var h = new Harness();
+                h.AddRevit(10);
+                h.AddRevit(20, "B");
+                h.Call("attach_session", new Dictionary<string, object> { { "pid", 10L } });
+                h.RemoveRevit(10);
+                h.Factory.LastLink.Drop = DropMode.BeforeSend;
+                // RunningRevitPids does not contain 10: the probe says it is not a running Revit.
+                var r = h.Call("get_project_info")[0];
+                True(!Harness.IsError(r), "falls back to the only live session");
+                Equal(20, h.Client.Attached.Pid, "attached to 20");
+            });
+
+            Add("reconnect: the real probe says no for a missing pid and for a non-Revit process", () =>
+            {
+                True(!RevitClient.IsRevitProcess(int.MaxValue - 1), "no such process");
+                True(!RevitClient.IsRevitProcess(Environment.ProcessId), "the test runner is not Revit");
             });
 
             Add("list_changed: sent after attach_session switches to a session with different tools, not otherwise", () =>

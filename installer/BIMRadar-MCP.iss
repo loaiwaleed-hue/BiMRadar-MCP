@@ -307,6 +307,7 @@ begin
         Exit;
       end;
     end;
+  Log('Tasks: addin2025=' + IntToStr(Ord(WizardIsTaskSelected('addin2025'))) + ' claude=' + IntToStr(Ord(WizardIsTaskSelected('claude'))) + ' pyrevit=' + IntToStr(Ord(WizardIsTaskSelected('pyrevit'))));
   ChooseServerDir;
 end;
 

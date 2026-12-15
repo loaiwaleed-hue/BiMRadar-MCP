@@ -29,7 +29,7 @@ function Backups { @(Get-ChildItem $cfgDir -Filter 'claude_desktop_config.json.b
 function Run-Setup([string]$tasks) {
     $log = Join-Path $env:TEMP ('setup-' + [guid]::NewGuid().ToString('N') + '.log')
     $p = Start-Process $setupPath -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/LOG=$log", "/TASKS=$tasks") -Wait -PassThru
-    if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60 | Write-Host }
+    if ($p.ExitCode -ne 0 -or $env:INSTALLER_TEST_VERBOSE) { Get-Content $log | Write-Host }
     return $p.ExitCode
 }
 

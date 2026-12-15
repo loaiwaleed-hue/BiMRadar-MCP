@@ -6,6 +6,7 @@ using BIMRadar.Mcp.Revit.Tools.CreateTools;
 using BIMRadar.Mcp.Revit.Tools.ExportTools;
 using BIMRadar.Mcp.Revit.Tools.Modify;
 using BIMRadar.Mcp.Revit.Tools.Read;
+using BIMRadar.Mcp.Revit.Tools.RoutineTools;
 using BIMRadar.Mcp.Revit.Tools.ViewTools;
 using BIMRadar.Mcp.Revit.Tools.Write;
 using BIMRadar.Mcp.Shared;
@@ -69,7 +70,12 @@ namespace BIMRadar.Mcp.Revit.Tools
             new ExportPdf(),
             new ExportIfc(),
             new Batch(),
-            new RunCode()
+            new RunCode(),
+            new ListRoutines(),
+            new GetRoutine(),
+            new SaveRoutine(),
+            new RunRoutine(),
+            new DeleteRoutine()
         };
 
         internal static ITool Find(string name)
@@ -88,12 +94,13 @@ namespace BIMRadar.Mcp.Revit.Tools
             {
                 var d = new Dictionary<string, object>();
                 d["name"] = t.Name;
-                d["description"] = ToolDescriptions.Decorate(t.Description, t.Level, t.Irreversible);
+                var custom = t as ICustomPermission;
+                d["description"] = custom != null ? t.Description + " " + custom.PermissionText : ToolDescriptions.Decorate(t.Description, t.Level, t.Irreversible);
                 d["inputSchema"] = t.InputSchema;
                 d["readOnly"] = t.ReadOnly;
                 d["permission"] = PermissionGate.Label(t.Level);
                 d["irreversible"] = t.Irreversible;
-                d["enabled"] = PermissionGate.IsOpen(t.Level, settings);
+                d["enabled"] = custom != null ? custom.IsEnabled(settings) : PermissionGate.IsOpen(t.Level, settings);
                 list.Add(d);
             }
             return list;

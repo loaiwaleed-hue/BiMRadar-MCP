@@ -85,8 +85,8 @@ namespace BIMRadar.Mcp.Shared
             {
                 return text + " (never changes the model).";
             }
-            text += " (disabled unless " + PermissionGate.SettingFor(level) + " is true in settings.json; "
-                + "a disabled call returns an error and touches nothing).";
+            text += " (preview allowed; applying requires " + PermissionGate.SettingFor(level) + " to be true in settings.json; "
+                + "a refused apply returns an error and touches nothing).";
             if (level != PermissionLevel.Export)
             {
                 text += " dry_run defaults to true: the call only returns a preview (count, UniqueId + ElementId, before and after) and changes nothing; "

@@ -95,16 +95,20 @@ namespace BIMRadar.Mcp.Shared
             bool dryRun = ParseDryRun(rawArguments);
             string undoName = UndoPrefix + undoAction;
 
-            // 1. Gates (settings re-read now). Before any model access.
+            // 1. Gates (settings re-read now). A preview never changes the model, so it is allowed even when the gate is off;
+            //    only applying (dry_run=false) is refused, before any planning or model access.
             McpSettings settings = _settings();
+            string applyBlockedBy = null;
             foreach (WriteStep<TCtx> step in steps)
             {
                 string denied = PermissionGate.Check(step.Op.Name, step.Op.Level, settings);
-                if (denied != null)
+                if (denied == null) { continue; }
+                if (!dryRun)
                 {
-                    Log(modelTitle, toolName, rawArguments, dryRun, "denied", denied, null);
+                    Log(modelTitle, toolName, rawArguments, false, "denied", denied, null);
                     throw new RpcException(ErrorCodes.Disabled, denied);
                 }
+                if (applyBlockedBy == null) { applyBlockedBy = denied; }
             }
 
             // 2. Plans for every step, computed before anything changes. A bad argument anywhere stops the whole call.
@@ -127,9 +131,18 @@ namespace BIMRadar.Mcp.Shared
             {
                 var preview = BuildResult(true, toolName, undoName, steps, plans, null);
                 preview["canApply"] = errors == 0;
+                preview["applyEnabled"] = applyBlockedBy == null;
                 preview["note"] = errors == 0
                     ? "Preview only: nothing was changed. Call again with dry_run=false to apply (one undo step '" + undoName + "')."
                     : "Preview only: nothing was changed. " + errors + " problem(s) block applying; fix or remove those elements first.";
+                if (applyBlockedBy != null && errors == 0)
+                {
+                    preview["note"] = "Preview only: nothing was changed. Applying is currently disabled: " + applyBlockedBy;
+                }
+                else if (applyBlockedBy != null)
+                {
+                    preview["note"] = preview["note"] + " Applying is also disabled: " + applyBlockedBy;
+                }
                 AddAuditWarning(preview, Log(modelTitle, toolName, rawArguments, true, "preview",
                     changes + " change(s), " + errors + " problem(s)", null));
                 return preview;

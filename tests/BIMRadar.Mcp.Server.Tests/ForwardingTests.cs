@@ -104,14 +104,17 @@ namespace BIMRadar.Mcp.Server.Tests
                 True(Harness.IsError(boom) && Harness.Text(boom).Contains("failed"), "tool failure");
             });
 
-            Add("errors: a disabled write tool gives the AI the setting to change, as a tool error", () =>
+            Add("errors: gate off - preview works, apply gives the AI the setting to change, as a tool error", () =>
             {
                 var h = new Harness();
                 h.AddRevit(10, "A", "gated");
-                var r = h.Call("gated")[0];
+                var preview = h.Call("gated")[0];
+                True(!Harness.IsError(preview) && Obj(Harness.Result(preview)["structuredContent"])["applyEnabled"].Equals(false), "preview allowed while the gate is off");
+                var apply = new Dictionary<string, object> { { "dry_run", false } };
+                var r = h.Call("gated", apply)[0];
                 True(Harness.IsError(r) && Harness.Text(r).Contains("allowWrites") && Harness.Text(r).Contains("Nothing was changed"), "names the setting");
                 True(!Harness.Text(r).Contains("Revit reported an error"), "no technical wrapper");
-                var via = h.Call("call_revit_tool", new Dictionary<string, object> { { "name", "gated" } })[0];
+                var via = h.Call("call_revit_tool", new Dictionary<string, object> { { "name", "gated" }, { "arguments", apply } })[0];
                 Equal(Harness.Text(r), Harness.Text(via), "same through call_revit_tool");
             });
 

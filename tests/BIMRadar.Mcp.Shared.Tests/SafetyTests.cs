@@ -166,7 +166,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                 string r = ToolDescriptions.Decorate("Reads.", PermissionLevel.Read, false);
                 True(r.Contains("Permission: read"), r);
                 string w = ToolDescriptions.Decorate("Writes.", PermissionLevel.Write, false);
-                True(w.Contains("Permission: write") && w.Contains("allowWrites") && w.Contains("dry_run defaults to true") && w.Contains("BIMRadar:"), w);
+                True(w.Contains("Permission: write") && w.Contains("allowWrites") && w.Contains("dry_run defaults to true") && w.Contains("BIMRadar:")
+                    && w.Contains("preview allowed; applying requires allowWrites"), w);
                 string i = ToolDescriptions.Decorate("Syncs.", PermissionLevel.Write, true);
                 True(i.Contains("IRREVERSIBLE") && i.Contains("confirm"), i);
             });
@@ -370,7 +371,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(2, ((List<object>)r["steps"]).Count, "steps"); Equal(0, a.Applied + b.Applied, "none applied"); Equal(0, rig.Scope.Calls.Count, "no scope");
             });
 
-            Add("runner: a gate that is off stops the call before planning or model access, with an error naming the setting", () =>
+            Add("runner: gate off - APPLY is refused before planning or model access, with an error naming the setting", () =>
             {
                 var rig = new Rig(); rig.Settings = McpSettings.Closed(null, "C:\\s.json");
                 var op = new FakeOp("set_parameter");
@@ -380,13 +381,41 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("denied", rig.Audit.Entries.Last().Status, "audited as denied");
             });
 
-            Add("runner: in a batch one gated step (delete) blocks the whole batch before anything runs", () =>
+            Add("runner: gate off - a PREVIEW is still allowed, changes nothing, says applying is disabled, and is audited as preview", () =>
+            {
+                foreach (var level in new[] { PermissionLevel.Write, PermissionLevel.Delete, PermissionLevel.RunCode })
+                {
+                    var rig = new Rig(); rig.Settings = McpSettings.Closed(null, "C:\\s.json");
+                    var op = new FakeOp("t") { Level = level };
+                    var r = rig.Run(DR(null), op); // default dry_run = true
+                    Equal(true, r["dryRun"], level + " dryRun"); Equal(2, r["count"], level + " count");
+                    Equal(false, r["applyEnabled"], level + " applyEnabled");
+                    True(((string)r["note"]).Contains("Applying is currently disabled") && ((string)r["note"]).Contains("C:\\s.json") && !((string)r["note"]).Contains("Call again"), (string)r["note"]);
+                    Equal(0, rig.Scope.Calls.Count, level + " scope untouched"); Equal(0, op.Applied, level + " not applied");
+                    Equal("preview", rig.Audit.Entries.Last().Status, level + " audit");
+                    var ex = Throws<RpcException>(() => rig.Run(DR(false), op));
+                    Equal(ErrorCodes.Disabled, ex.Code, level + " apply refused");
+                    Equal("denied", rig.Audit.Entries.Last().Status, level + " audited as denied");
+                    Equal(0, rig.Scope.Calls.Count, level + " still untouched");
+                }
+            });
+
+            Add("runner: gate on - preview reports applyEnabled=true", () =>
+            {
+                var rig = new Rig();
+                Equal(true, rig.Run(DR(true), new FakeOp("t"))["applyEnabled"], "applyEnabled");
+            });
+
+            Add("runner: in a batch one gated step (delete) blocks APPLY of the whole batch before anything runs; the preview is allowed", () =>
             {
                 var rig = new Rig(); // writes on, delete off
                 var a = new FakeOp("a"); var del = new FakeOp("del") { Level = PermissionLevel.Delete };
                 var ex = Throws<RpcException>(() => rig.Run(DR(false), a, del));
                 Equal(ErrorCodes.Disabled, ex.Code, "code"); True(ex.Message.Contains("allowDelete"), ex.Message);
                 Equal(0, a.Planned, "first step not planned either");
+                var p = rig.Run(DR(true), a, del);
+                Equal(2, ((List<object>)p["steps"]).Count, "preview has both steps");
+                Equal(false, p["applyEnabled"], "applyEnabled");
             });
 
             Add("runner: settings are re-read on every call", () =>
@@ -394,9 +423,10 @@ namespace BIMRadar.Mcp.Shared.Tests
                 var rig = new Rig(); var op = new FakeOp("t");
                 rig.Run(DR(true), op);
                 rig.Settings = McpSettings.Closed(null, "P");
-                Throws<RpcException>(() => rig.Run(DR(true), op));
+                Throws<RpcException>(() => rig.Run(DR(false), op));
+                Equal(false, rig.Run(DR(true), op)["applyEnabled"], "preview still works, apply not enabled");
                 rig.Settings = new McpSettings(true, false, false, false, null, "P");
-                rig.Run(DR(true), op);
+                Equal(true, rig.Run(DR(false), op)["applied"], "apply works after the flip");
             });
 
             Add("runner: plan problems show in the preview (canApply=false) and block apply with nothing changed", () =>

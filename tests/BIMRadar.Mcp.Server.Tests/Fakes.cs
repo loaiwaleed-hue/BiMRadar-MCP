@@ -51,7 +51,13 @@ namespace BIMRadar.Mcp.Server.Tests
                 case "busy": throw new RpcException(ErrorCodes.Busy, "Revit is busy (a modal dialog is open)");
                 case "nodoc": throw new RpcException(ErrorCodes.NoDocument, "No document is open in Revit.");
                 case "slow": throw new RpcException(ErrorCodes.Timeout, "Tool 'slow' started but did not finish within 30 s.");
-                case "gated": throw new RpcException(ErrorCodes.Disabled, "'gated' is a write tool and it is disabled. Nothing was changed. To enable it, set allowWrites to true in C:\\settings.json.");
+                case "gated":
+                    // Gate off: a preview (dry_run absent or true) is allowed, applying (dry_run=false) is refused.
+                    if (arguments.ContainsKey("dry_run") && arguments["dry_run"] is bool && !(bool)arguments["dry_run"])
+                    {
+                        throw new RpcException(ErrorCodes.Disabled, "'gated' is a write tool and it is disabled. Nothing was changed. To enable it, set allowWrites to true in C:\\settings.json.");
+                    }
+                    return new Dictionary<string, object> { { "dryRun", true }, { "count", 2L }, { "applyEnabled", false } };
                 case "boom": throw new RpcException(ErrorCodes.ToolFailed, "Tool 'boom' failed: InvalidOperationException");
             }
             return new Dictionary<string, object>

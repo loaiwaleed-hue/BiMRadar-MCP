@@ -6,10 +6,12 @@ All tool calls below can be typed to Claude in plain words; the tool names are o
 ## A. Read-only by default
 1. Click Status. It must list `Permission gates (...settings.json)` with every gate **off**. The file
    `%APPDATA%\BIMRadar\Mcp\settings.json` now exists (created on Start).
-2. Ask Claude: "Set the Comments parameter of element <ElementId of any wall> to 'test' (apply it)".
-   Expected: a clear error that `set_parameter` is disabled and that `allowWrites` must be set to true in that file.
+2. Ask Claude: "Preview setting the Comments parameter of element <ElementId of any wall> to 'test'".
+   Expected: a preview IS returned (writes off does not block previews), with `applyEnabled: false` and a note that applying needs `allowWrites`.
+   Nothing changes in the model.
+3. Now ask to apply it (dry_run false). Expected: a clear error that `set_parameter` is disabled and that `allowWrites` must be set to true in that file.
    Nothing changes in the model; Revit's Undo list is unchanged.
-3. `tools/list` text for write tools says "Permission: write", "dry_run defaults to true".
+   Also check: the `tools/list` text for write tools says "Permission: write", "dry_run defaults to true" and "preview allowed; applying requires allowWrites".
 
 ## B. Enable writes without restarting Revit
 4. Edit settings.json: `"allowWrites": true`, save. Do NOT restart Revit. Click Status: allowWrites shows ON.
@@ -44,7 +46,7 @@ All tool calls below can be typed to Claude in plain words; the tool names are o
     disabled call from step 2) with time, Windows user, model, tool, arguments, dryRun, status and the undo name.
 
 ## H. Switch back off
-18. Set `"allowWrites": false`: the next apply is refused again, previews are refused too (a write tool is gated as a whole).
+18. Set `"allowWrites": false`: the next apply is refused again; a preview still works (`applyEnabled: false`).
 
 ## I. Revit warnings and errors (no dialogs)
 19. Set **Mark** to a value that another element already has (same on two elements, apply). Expected: the change applies, NO Revit

@@ -68,7 +68,8 @@ namespace BIMRadar.Mcp.Revit.Tools
             new PlaceFamilyInstance(),
             new ExportPdf(),
             new ExportIfc(),
-            new Batch()
+            new Batch(),
+            new RunCode()
         };
 
         internal static ITool Find(string name)
@@ -81,6 +82,8 @@ namespace BIMRadar.Mcp.Revit.Tools
         {
             var list = new List<object>();
             McpSettings settings = SafetyService.Settings();
+            // Someone who turned run_code on will use it soon: load the compiler on a background thread now, so the first call is not slow.
+            if (settings.AllowRunCode) { BIMRadar.Mcp.Revit.CodeEngine.ScriptEngine.WarmUpInBackground(); }
             foreach (ITool t in Tools)
             {
                 var d = new Dictionary<string, object>();

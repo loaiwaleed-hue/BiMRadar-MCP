@@ -49,6 +49,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterQueryLogic();
             RegisterModifyLogic();
             RegisterCreateLogic();
+            RegisterCodeEngine();
 
             int failed = 0;
             foreach (var t in Tests)

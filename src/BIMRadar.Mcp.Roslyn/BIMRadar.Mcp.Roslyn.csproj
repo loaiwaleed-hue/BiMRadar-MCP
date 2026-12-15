@@ -1,0 +1,31 @@
+<Project>
+  <!-- The C# compiler of the code engine (T8), kept in its own assembly so Roslyn is loaded in isolation by
+       BIMRadar.Mcp.Revit (see docs/decisions/T8-code-engine.md). Same per-year targets as the add-in (../Revit.props):
+       net48 for R22-R24, net8.0-windows for R25-R26, net10.0-windows for R27. Output goes to dist\R<yy>\ next to the add-in DLL.
+       Only plain .NET types (string, byte[], string[]) are in its public surface, so nothing of Roslyn leaks into Revit. -->
+  <Import Project="..\Revit.props" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <AssemblyName>BIMRadar.Mcp.Roslyn</AssemblyName>
+    <RootNamespace>BIMRadar.Mcp.RoslynShim</RootNamespace>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.0.1</Version>
+    <DebugType>none</DebugType>
+    <!-- Roslyn and its dependencies are copied beside the DLL; English resources only (drops 13 language folders). -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 4.8.x targets netstandard2.0, so one version serves net48, .NET 8 and .NET 10; C# up to version 12 is available to scripts. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

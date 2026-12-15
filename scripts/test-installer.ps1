@@ -55,6 +55,21 @@ Assert ($j.mcpServers.bimradar.command -eq $plainExe) 'bimradar points at the in
 Assert ($j.mcpServers.other.command -eq 'npx' -and $j.mcpServers.other.env.A -eq '1' -and $j.theme -eq 'dark') 'other server and settings kept'
 Assert ((Backups) -eq 1) 'one backup made'
 
+# 1b. the code engine's files travel with the add-in (Roslyn is loaded from the add-in folder), and only Revit 2027 gets the isolation manifest
+$addinFolder2025 = Split-Path $addinDll
+foreach ($f in @('BIMRadar.Mcp.Roslyn.dll', 'Microsoft.CodeAnalysis.dll', 'Microsoft.CodeAnalysis.CSharp.dll')) {
+    Assert (Test-Path (Join-Path $addinFolder2025 $f)) "Revit 2025 add-in folder has $f"
+}
+Assert (-not (Select-String -Path $addinManifest -Pattern 'ManifestSettings' -Quiet)) 'Revit 2025 manifest has no ManifestSettings block'
+$fakeRevit2027 = Join-Path $env:ProgramFiles 'Autodesk\Revit 2027'
+New-Item -ItemType Directory -Force -Path $fakeRevit2027 | Out-Null
+New-Item -ItemType File -Force -Path (Join-Path $fakeRevit2027 'Revit.exe') | Out-Null
+$addinManifest2027 = Join-Path $env:APPDATA 'Autodesk\Revit\Addins\2027\BIMRadar.Mcp.addin'
+Assert ((Run-Setup 'addin2025,addin2027,claude') -eq 0) 'setup with Revit 2027 exits 0'
+Assert (Select-String -Path $addinManifest2027 -Pattern '<UseRevitContext>False</UseRevitContext>' -Quiet) 'Revit 2027 manifest has the isolation setting'
+Assert (Test-Path (Join-Path $env:APPDATA 'Autodesk\Revit\Addins\2027\BIMRadar.Mcp\Microsoft.CodeAnalysis.CSharp.dll')) 'Revit 2027 add-in folder has Roslyn'
+Assert (-not (Select-String -Path $addinManifest -Pattern 'ManifestSettings' -Quiet)) 'Revit 2025 manifest still has no ManifestSettings block'
+
 # 2. same install again: nothing duplicated, no new backup
 Assert ((Run-Setup 'addin2025,claude') -eq 0) 're-run exits 0'
 Assert ((Backups) -eq 1) 're-run made no new backup'
@@ -91,6 +106,7 @@ Start-Process $unins -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORES
 for ($i = 0; $i -lt 60 -and (Test-Path $addinManifest); $i++) { Start-Sleep -Seconds 1 }
 Assert (-not (Test-Path $addinManifest)) 'add-in manifest removed'
 Assert (-not (Test-Path $addinDll)) 'add-in DLL removed'
+Assert (-not (Test-Path (Join-Path $addinFolder2025 'Microsoft.CodeAnalysis.dll'))) 'Roslyn DLLs removed with the add-in'
 $j = Read-Cfg
 Assert (-not ($j.mcpServers.PSObject.Properties.Name -contains 'bimradar')) 'bimradar entry removed'
 Assert ($j.mcpServers.other.command -eq 'npx' -and $j.theme -eq 'dark') 'other server and settings still kept'
@@ -113,4 +129,5 @@ Assert ((Read-Cfg).mcpServers.other.command -eq 'npx') 'other server still kept'
 Assert (Test-Path $settings) 'settings kept without -RemoveData'
 
 Remove-Item $fakeRevit -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $fakeRevit2027 -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host 'Installer smoke test passed.'

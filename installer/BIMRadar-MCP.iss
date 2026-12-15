@@ -56,19 +56,20 @@ Name: "claude"; Description: "Connect BIMRadar to Claude (needs the Claude deskt
 ; Server: the destination is the plain server folder, or a versioned one when the exe is in use (see ServerDir).
 Source: "{#StageDir}\server\BIMRadar.Mcp.Server.exe"; DestDir: "{code:ServerDir}"; Flags: ignoreversion
 Source: "{#StageDir}\claude-desktop.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
-; Revit add-in: manifest + DLL of the matching year (same paths as a manual install)
+; Revit add-in: manifest + every DLL of the matching year (the add-in, the code engine's compiler and Roslyn: they must sit in the same folder).
+; Revit 2027 gets its own manifest (add-in dependency isolation), installed under the usual name.
 Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2022"; Flags: ignoreversion; Tasks: addin2022
-Source: "{#StageDir}\addin\R22\BIMRadar.Mcp.Revit.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2022\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2022
+Source: "{#StageDir}\addin\R22\*.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2022\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2022
 Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2023"; Flags: ignoreversion; Tasks: addin2023
-Source: "{#StageDir}\addin\R23\BIMRadar.Mcp.Revit.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2023\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2023
+Source: "{#StageDir}\addin\R23\*.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2023\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2023
 Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2024"; Flags: ignoreversion; Tasks: addin2024
-Source: "{#StageDir}\addin\R24\BIMRadar.Mcp.Revit.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2024\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2024
+Source: "{#StageDir}\addin\R24\*.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2024\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2024
 Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2025"; Flags: ignoreversion; Tasks: addin2025
-Source: "{#StageDir}\addin\R25\BIMRadar.Mcp.Revit.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2025\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2025
+Source: "{#StageDir}\addin\R25\*.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2025\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2025
 Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2026"; Flags: ignoreversion; Tasks: addin2026
-Source: "{#StageDir}\addin\R26\BIMRadar.Mcp.Revit.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2026\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2026
-Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2027"; Flags: ignoreversion; Tasks: addin2027
-Source: "{#StageDir}\addin\R27\BIMRadar.Mcp.Revit.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2027\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2027
+Source: "{#StageDir}\addin\R26\*.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2026\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2026
+Source: "{#StageDir}\addin\BIMRadar.Mcp.R27.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2027"; DestName: "BIMRadar.Mcp.addin"; Flags: ignoreversion; Tasks: addin2027
+Source: "{#StageDir}\addin\R27\*.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2027\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2027
 ; pyRevit extension (carries the DLLs of every year in bin\R<yy>)
 Source: "{#StageDir}\pyrevit\BIMRadar-MCP.extension\*"; DestDir: "{userappdata}\pyRevit\Extensions\BIMRadar-MCP.extension"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: pyrevit
 

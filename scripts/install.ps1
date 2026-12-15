@@ -192,8 +192,11 @@ foreach ($y in $selectedYears) {
     $dllDir = Join-Path $dir 'BIMRadar.Mcp'
     try {
         New-Item -ItemType Directory -Force -Path $dllDir | Out-Null
-        Copy-Item (Join-Path $Here "addin\R$yy\$DllName") (Join-Path $dllDir $DllName) -Force -ErrorAction Stop
-        Copy-Item (Join-Path $Here "addin\$AddinName") (Join-Path $dir $AddinName) -Force -ErrorAction Stop
+        # every DLL of that year (the add-in, the code engine's compiler and Roslyn sit in one folder)
+        Copy-Item (Join-Path $Here "addin\R$yy\*.dll") $dllDir -Force -ErrorAction Stop
+        # Revit 2027 has its own manifest (add-in dependency isolation); it is installed under the same name
+        $manifestSrc = if ($y -ge 2027) { "addin\BIMRadar.Mcp.R27.addin" } else { "addin\$AddinName" }
+        Copy-Item (Join-Path $Here $manifestSrc) (Join-Path $dir $AddinName) -Force -ErrorAction Stop
         Say "Revit $y add-in installed"
     } catch {
         Say "Revit $y add-in NOT installed ($($_.Exception.Message)). Close Revit and run again."

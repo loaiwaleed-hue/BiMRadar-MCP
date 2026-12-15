@@ -31,6 +31,12 @@
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitVersion).*" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- The code engine's compiler (Roslyn) is a separate assembly that is loaded in isolation at run time, so it is only a build
+       dependency here: its DLLs land in the same dist\R<yy>\ folder and must be shipped beside this DLL. -->
+  <ItemGroup>
+    <ProjectReference Include="..\BIMRadar.Mcp.Roslyn\BIMRadar.Mcp.Roslyn.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>

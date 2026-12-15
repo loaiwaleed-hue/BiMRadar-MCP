@@ -14,6 +14,8 @@ namespace BIMRadar.Mcp.Revit.Ribbon
         internal const string TabName = "BIMRadar";
         internal const string PanelName = "MCP";
         internal const string StatusButtonName = "BIMRadar.Mcp.Status";
+        internal const string StartButtonName = "BIMRadar.Mcp.Start";
+        internal const string StopButtonName = "BIMRadar.Mcp.Stop";
 
         internal static void EnsureMcpPanel(UIControlledApplication app, string dllPath)
         {
@@ -49,21 +51,33 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 Logger.Info(Host.RouteAddin, "Ribbon panel '" + PanelName + "' already exists; reusing it.");
             }
 
-            bool hasStatus = panel.GetItems().Any(i => i.Name == StatusButtonName || i.ItemText == "Status");
-            if (hasStatus)
+            // Order: Start, Stop, Status. Each button is only added when the panel does not have one yet.
+            AddButton(panel, StartButtonName, "Start", typeof(StartCommand), dllPath,
+                "Starts the BIMRadar MCP listener (pipe + discovery file).", "plug32.png", "plug16.png");
+            AddButton(panel, StopButtonName, "Stop", typeof(StopCommand), dllPath,
+                "Stops the BIMRadar MCP listener and removes its discovery file.", "stop32.png", "stop16.png");
+            AddButton(panel, StatusButtonName, "Status", typeof(StatusCommand), dllPath,
+                "Shows how BIMRadar MCP was loaded, the pipe name and request counters.", "plug32.png", "plug16.png");
+        }
+
+        private static void AddButton(RibbonPanel panel, string id, string text, Type command, string dllPath,
+            string tooltip, string largeIcon, string smallIcon)
+        {
+            bool exists = panel.GetItems().Any(i => i.Name == id || i.ItemText == text);
+            if (exists)
             {
-                Logger.Info(Host.RouteAddin, "Status button already present; not adding a duplicate.");
+                Logger.Info(Host.RouteAddin, text + " button already present; not adding a duplicate.");
                 return;
             }
 
-            var data = new PushButtonData(StatusButtonName, "Status", dllPath, typeof(StatusCommand).FullName);
-            data.ToolTip = "Shows how BIMRadar MCP was loaded and whether its ExternalEvent works.";
-            var large = LoadIcon("plug32.png");
-            var small = LoadIcon("plug16.png");
+            var data = new PushButtonData(id, text, dllPath, command.FullName);
+            data.ToolTip = tooltip;
+            var large = LoadIcon(largeIcon);
+            var small = LoadIcon(smallIcon);
             if (large != null) { data.LargeImage = large; }
             if (small != null) { data.Image = small; }
             panel.AddItem(data);
-            Logger.Info(Host.RouteAddin, "Status button added.");
+            Logger.Info(Host.RouteAddin, text + " button added.");
         }
 
         /// <summary>Loads an embedded PNG as a frozen BitmapImage; returns null (and logs) if it cannot be read.</summary>

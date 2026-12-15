@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
+- **run_code** tool and the shared **code engine** (T8): compiles C# with Roslyn against the running Revit's API and runs it inside Revit (`doc`, `uidoc`, `uiapp`, `app`, `parameters`, `Output`), cached by the SHA-256 of the source plus Revit year (memory and `%LOCALAPPDATA%\BIMRadar\Mcp\cache\code`).
+  Needs `allowRunCode` for every call (a preview executes the code too) and `allowWrites` to apply. Scripts declared read-only (`modifies_model=false`) and previews run inside a transaction group that is always rolled back; applying is one undo step "BIMRadar: Run code".
+  Compile errors and run-time errors carry the line (and column) of the script text. A best-effort scan refuses obvious dangerous calls (Process.Start, network, File.Delete outside temp ...); it is not a sandbox, the code runs with the user's full rights.
+  Roslyn (about 9 MB per Revit year, 14 MB on 2022-2024) ships beside the add-in DLL in its own assembly, loaded in isolation; the Revit 2027 manifest enables add-in dependency isolation. The same engine will run saved routines with no AI (T9/T10).
 - **Setup wizard** `BIMRadar-MCP-Setup-<version>.exe` (Inno Setup): per user, no admin, installs under
   `%LOCALAPPDATA%\BIMRadar\Mcp\`. Tasks page with a Revit add-in option for each Revit year found (2022-2027),
   a pyRevit extension option (only when pyRevit is found) and "Connect BIMRadar to Claude (needs the Claude desktop app)".

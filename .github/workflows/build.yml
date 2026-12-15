@@ -48,6 +48,9 @@ jobs:
       - name: Run BIMRadar.Mcp.Server tests
         run: dotnet run --project tests/BIMRadar.Mcp.Server.Tests -c Release
 
+      - name: Run code engine tests (real Roslyn compile, needs NuGet)
+        run: dotnet run --project tests/BIMRadar.Mcp.CodeEngine.Tests -c Release
+
   server:
     name: server exe (win-x64)
     needs: version
@@ -123,6 +126,16 @@ jobs:
 
       - name: Build ${{ matrix.config }}
         run: dotnet build src/BIMRadar.Mcp.sln -c ${{ matrix.config }} --nologo
+
+      - name: List the DLLs that ship for ${{ matrix.config }}
+        shell: pwsh
+        run: |
+          Get-ChildItem dist/${{ matrix.config }} -Filter *.dll | Sort-Object Length -Descending | Format-Table Name, @{n='KB';e={[int]($_.Length/1KB)}}
+          $sum = (Get-ChildItem dist/${{ matrix.config }} -Filter *.dll | Measure-Object Length -Sum).Sum
+          "Total: {0:N1} MB" -f ($sum / 1MB)
+          foreach ($n in 'BIMRadar.Mcp.Revit.dll','BIMRadar.Mcp.Roslyn.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll') {
+            if (-not (Test-Path "dist/${{ matrix.config }}/$n")) { throw "missing $n" }
+          }
 
       - name: Upload ${{ matrix.config }} output
         uses: actions/upload-artifact@v6

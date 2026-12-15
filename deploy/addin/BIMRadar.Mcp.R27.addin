@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Revit 2027 manifest: same add-in as BIMRadar.Mcp.addin plus add-in dependency isolation.
+     Installed as BIMRadar.Mcp.addin in the 2027 Addins folder (the installers choose this file for 2027 only; Revit 2022-2026
+     use BIMRadar.Mcp.addin, which has no ManifestSettings block). See docs/decisions/T8-code-engine.md.
+     To go back to the default (shared) load context, install BIMRadar.Mcp.addin instead. -->
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>BIMRadar MCP</Name>
+    <!-- Relative to this manifest's folder. If Revit reports it cannot find the file, replace with the full path. -->
+    <Assembly>BIMRadar.Mcp\BIMRadar.Mcp.Revit.dll</Assembly>
+    <AddInId>5E3B8C1A-6D47-4F0B-A2C9-1B7E94D03F68</AddInId>
+    <FullClassName>BIMRadar.Mcp.Revit.App</FullClassName>
+    <VendorId>BIMRADAR</VendorId>
+    <VendorDescription>BIMRadar</VendorDescription>
+  </AddIn>
+  <ManifestSettings>
+    <!-- False: load the add-in and everything beside it (Roslyn, the compiler) in its own isolated context, so another add-in's
+         Roslyn / System.Collections.Immutable can never be picked up instead of ours, and ours is never picked up by theirs. -->
+    <UseRevitContext>False</UseRevitContext>
+    <ContextName>BIMRadar.Mcp</ContextName>
+  </ManifestSettings>
+</RevitAddIns>

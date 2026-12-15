@@ -4,7 +4,8 @@
 
 .DESCRIPTION
   Inputs (already built):
-    dist\R22 ... dist\R27\BIMRadar.Mcp.Revit.dll   (dotnet build src\BIMRadar.Mcp.sln -c R<yy>)
+    dist\R22 ... dist\R27\*.dll   BIMRadar.Mcp.Revit.dll plus the code engine's compiler: BIMRadar.Mcp.Roslyn.dll, Microsoft.CodeAnalysis*.dll
+                                  and, on net48, the netstandard support DLLs (dotnet build src\BIMRadar.Mcp.sln -c R<yy>)
     publish\server\BIMRadar.Mcp.Server.exe          (dotnet publish, win-x64 self-contained single file)
   Output:
     <StageDir>\                  the layout both the Setup wizard and install.ps1 read
@@ -13,7 +14,8 @@
   Layout:
     install.ps1  version.txt
     server\BIMRadar.Mcp.Server.exe
-    addin\BIMRadar.Mcp.addin   addin\R22\BIMRadar.Mcp.Revit.dll ... addin\R27\...
+    addin\BIMRadar.Mcp.addin   addin\BIMRadar.Mcp.R27.addin (Revit 2027 only: add-in dependency isolation, installed as BIMRadar.Mcp.addin)
+    addin\R22\*.dll ... addin\R27\*.dll   (every DLL beside BIMRadar.Mcp.Revit.dll: Roslyn must sit in the same folder)
     pyrevit\BIMRadar-MCP.extension\...   (with bin\R22 ... bin\R27 holding the same DLLs)
 #>
 param(
@@ -30,6 +32,8 @@ Set-Location $repo
 
 $years = 22..27
 $dll = 'BIMRadar.Mcp.Revit.dll'
+# Files that must be in every year's folder next to the add-in (the code engine loads Roslyn from there).
+$required = @('BIMRadar.Mcp.Revit.dll', 'BIMRadar.Mcp.Roslyn.dll', 'Microsoft.CodeAnalysis.dll', 'Microsoft.CodeAnalysis.CSharp.dll')
 
 if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $StageDir, $OutDir | Out-Null
@@ -43,6 +47,7 @@ Copy-Item $ServerExe (Join-Path $StageDir 'server\BIMRadar.Mcp.Server.exe')
 $addin = Join-Path $StageDir 'addin'
 New-Item -ItemType Directory -Force -Path $addin | Out-Null
 Copy-Item 'deploy\addin\BIMRadar.Mcp.addin' $addin
+Copy-Item 'deploy\addin\BIMRadar.Mcp.R27.addin' $addin
 
 # pyRevit extension
 $ext = Join-Path $StageDir 'pyrevit\BIMRadar-MCP.extension'
@@ -50,11 +55,18 @@ New-Item -ItemType Directory -Force -Path $ext | Out-Null
 Copy-Item 'deploy\pyrevit\BIMRadar-MCP.extension\*' $ext -Recurse -Force
 
 foreach ($yy in $years) {
-    $src = Join-Path $DistRoot "R$yy\$dll"
-    if (-not (Test-Path $src)) { throw "Missing build output: $src" }
+    $srcDir = Join-Path $DistRoot "R$yy"
+    foreach ($name in $required) {
+        if (-not (Test-Path (Join-Path $srcDir $name))) { throw "Missing build output: $srcDir\$name" }
+    }
     New-Item -ItemType Directory -Force -Path (Join-Path $addin "R$yy"), (Join-Path $ext "bin\R$yy") | Out-Null
-    Copy-Item $src (Join-Path $addin "R$yy\$dll")
-    Copy-Item $src (Join-Path $ext "bin\R$yy\$dll")
+    # every DLL of the build (add-in, compiler, Roslyn, support libraries); no pdb, xml or json
+    foreach ($f in @(Get-ChildItem $srcDir -Filter '*.dll' -File)) {
+        Copy-Item $f.FullName (Join-Path $addin "R$yy\$($f.Name)")
+        Copy-Item $f.FullName (Join-Path $ext "bin\R$yy\$($f.Name)")
+    }
+    $mb = (Get-ChildItem (Join-Path $addin "R$yy") -Filter '*.dll' | Measure-Object Length -Sum).Sum / 1MB
+    "R${yy}: {0} DLLs, {1:N1} MB" -f @(Get-ChildItem (Join-Path $addin "R$yy") -Filter '*.dll').Count, $mb
 }
 
 Copy-Item 'scripts\install.ps1' $StageDir

@@ -11,5 +11,7 @@
   <ItemGroup>
     <!-- Same source files that are compiled into the Revit DLL and the future server. -->
     <Compile Include="..\..\src\Shared\**\*.cs" LinkBase="Shared" />
+    <!-- The Revit-free part of the code engine (T8): template, line mapping, cache key, danger scan, result shaping. -->
+    <Compile Include="..\..\src\BIMRadar.Mcp.Revit\CodeEngine\Pure\*.cs" LinkBase="CodeEngine" />
   </ItemGroup>
 </Project>

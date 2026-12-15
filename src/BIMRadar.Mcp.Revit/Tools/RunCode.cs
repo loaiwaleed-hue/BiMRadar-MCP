@@ -1,0 +1,450 @@
+using System;
+using System.Collections.Generic;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using BIMRadar.Mcp.Revit.CodeEngine;
+using BIMRadar.Mcp.Revit.Dispatch;
+using BIMRadar.Mcp.Revit.Safety;
+using BIMRadar.Mcp.Revit.Tools.Read;
+using BIMRadar.Mcp.Revit.Tools.Write;
+using BIMRadar.Mcp.Shared;
+
+namespace BIMRadar.Mcp.Revit.Tools
+{
+    /// <summary>
+    /// run_code: compiles and runs C# inside Revit through the shared code engine (CodeEngine/ScriptEngine).
+    /// Three ways to run, chosen by two flags:
+    ///  - modifies_model=false (default): the script runs inside a transaction group that is ALWAYS rolled back.
+    ///  - dry_run=true (default): same, and the result lists what the script would have added, changed and deleted.
+    ///  - modifies_model=true and dry_run=false: applied through the WriteRunner as ONE undo step "BIMRadar: Run code".
+    /// Every run needs allowRunCode, because even a preview executes the code; applying also needs allowWrites.
+    /// </summary>
+    internal sealed class RunCode : ITool
+    {
+        private const string UndoAction = "Run code";
+        private static readonly string[] Allowed = { "source", "modifies_model", "dry_run", "parameters", "acknowledge_risks" };
+
+        public string Name { get { return "run_code"; } }
+        public bool ReadOnly { get { return false; } }
+        public PermissionLevel Level { get { return PermissionLevel.RunCode; } }
+        public bool Irreversible { get { return false; } }
+
+        public string Description
+        {
+            get
+            {
+                return "Compiles and runs C# code inside the open Revit session, for anything the fixed tools do not cover. "
+                     + "SAFETY: the code runs with the user's full rights inside Revit (files, network, the Revit process); this tool is NOT a sandbox. "
+                     + "A best-effort scan refuses obvious calls (Process.Start, File.Delete outside the temp folder, network, registry, native code, loading assemblies) unless acknowledge_risks=true; it can be bypassed, so only run code you have read. "
+                     + "Every call needs allowRunCode in settings.json (even a preview, because a preview executes the code); applying model changes also needs allowWrites. Every call is audited with the source hash and the first 200 characters. "
+                     + "SCRIPT SHAPE: 'source' is the BODY of a method that returns object: write statements, optionally 'return <value>;'. Available names: doc (Document), uidoc (UIDocument), uiapp (UIApplication), app (Revit Application), "
+                     + "parameters (IDictionary<string, object> from the 'parameters' argument), Param<T>(\"name\", fallback), Id(long) (ElementId on every Revit year), Output.WriteLine(...) and Output.Json(value). "
+                     + "Usings in place: System, System.Collections.Generic, System.Linq, System.Text, Autodesk.Revit.DB, Autodesk.Revit.UI; extra 'using X;' lines at the very top are allowed. Use local functions for helpers; async/await is not supported. "
+                     + "The returned value is converted to JSON (numbers, text, lists, dictionaries; ElementId, Element and XYZ are converted; at most about 100000 characters). Revit lengths are in feet. "
+                     + "TRANSACTIONS: the engine opens the transaction; the script must NOT start its own Transaction or TransactionGroup (SubTransaction is fine). "
+                     + "MODES: modifies_model=false (default) runs inside a transaction group that is always rolled back, so a script that tries to write leaves no change and the result says its changes were discarded. "
+                     + "dry_run=true (default) runs the code, rolls everything back and returns the output plus a summary of added, modified and deleted elements. "
+                     + "Only modifies_model=true together with dry_run=false applies the changes, as ONE undo step 'BIMRadar: Run code' (one Ctrl+Z); a script error rolls everything back. "
+                     + "ERRORS: compile errors come back with line and column of YOUR source; run-time exceptions with the line in your source. "
+                     + "TIME LIMIT: the call runs on Revit's thread under the 30 s request limit, and the first compile after starting Revit takes a few seconds (later calls use the cache, keyed by the source hash); keep scripts short and bounded, and process large models in several calls. "
+                     + "Example: {\"source\":\"var n = new FilteredElementCollector(doc).OfClass(typeof(Wall)).GetElementCount();\\nOutput.WriteLine(\\\"walls: \\\" + n);\\nreturn n;\"}.";
+            }
+        }
+
+        public Dictionary<string, object> InputSchema
+        {
+            get
+            {
+                var props = new Dictionary<string, object>();
+                props["source"] = Schema.Str("C# statements: the body of a method returning object. See the tool description for the available names. Line numbers in errors refer to this text.");
+                props["modifies_model"] = Schema.Bool("Declare true only when the script is meant to change the model. false (default): the script always runs inside a transaction group that is rolled back, so nothing it writes stays.", false);
+                props["dry_run"] = Schema.Bool("true (default): run the code, roll everything back and report what it would have changed. false: with modifies_model=true, apply as one undo step.", true);
+                props["parameters"] = new Dictionary<string, object>
+                {
+                    { "type", "object" },
+                    { "description", "Values the script reads through 'parameters' or Param<T>(name, fallback): strings, numbers, booleans, lists, objects." }
+                };
+                props["acknowledge_risks"] = Schema.Bool("Set true only after the user has seen the refusal listing risky calls (Process.Start, File.Delete, network ...) and agreed.", false);
+                return new Dictionary<string, object>
+                {
+                    { "type", "object" },
+                    { "properties", props },
+                    { "required", new List<object> { "source" } },
+                    { "additionalProperties", false }
+                };
+            }
+        }
+
+        // ------------------------------------------------------------------ request
+
+        private sealed class RunRequest
+        {
+            internal string Source;
+            internal bool Modifies;
+            internal bool DryRun;
+            internal Dictionary<string, object> Parameters;
+            internal bool Acknowledge;
+        }
+
+        private static RunRequest Parse(Dictionary<string, object> args)
+        {
+            Arg.Only(args, Allowed);
+            var r = new RunRequest();
+            object src = Arg.Get(args, "source");
+            r.Source = src as string;
+            if (r.Source == null || r.Source.Trim().Length == 0)
+            {
+                throw new RpcException(ErrorCodes.InvalidParams, "'source' is required: the C# statements to run (the body of a method).");
+            }
+            if (r.Source.Length > ScriptEngine.MaxSourceChars)
+            {
+                throw new RpcException(ErrorCodes.InvalidParams, "'source' is " + r.Source.Length + " characters; the limit is " + ScriptEngine.MaxSourceChars + ".");
+            }
+            r.Modifies = Arg.Flag(args, "modifies_model", false);
+            r.DryRun = WriteRunner<UIApplication>.ParseDryRun(args);
+            r.Acknowledge = Arg.Flag(args, "acknowledge_risks", false);
+            object p = Arg.Get(args, "parameters");
+            if (p != null)
+            {
+                r.Parameters = p as Dictionary<string, object>;
+                if (r.Parameters == null) { throw new RpcException(ErrorCodes.InvalidParams, "'parameters' must be an object (name to value)."); }
+            }
+            return r;
+        }
+
+        /// <summary>What the audit log keeps: the hash and the first 200 characters, never the whole source.</summary>
+        private static Dictionary<string, object> AuditArguments(RunRequest r, string hash)
+        {
+            string head = r.Source.Length <= 200 ? r.Source : r.Source.Substring(0, 200);
+            var names = new List<object>();
+            if (r.Parameters != null) { foreach (string k in r.Parameters.Keys) { names.Add(k); } }
+            var d = new Dictionary<string, object>();
+            d["source_sha256"] = hash;
+            d["source_chars"] = r.Source.Length;
+            d["source_head"] = head;
+            d["modifies_model"] = r.Modifies;
+            d["dry_run"] = r.DryRun;
+            d["parameter_names"] = names;
+            d["acknowledge_risks"] = r.Acknowledge;
+            return d;
+        }
+
+        // ------------------------------------------------------------------ run
+
+        public object Run(UIApplication app, Dictionary<string, object> arguments)
+        {
+            RunRequest req = Parse(arguments);
+            UIDocument uidoc = app.ActiveUIDocument;
+            if (uidoc == null)
+            {
+                throw new ToolException(ErrorCodes.NoDocument, "No document is open in Revit. Open a project and try again.");
+            }
+            Document doc = uidoc.Document;
+            string hash = CodeCacheKey.SourceHash(req.Source);
+            Dictionary<string, object> audit = AuditArguments(req, hash);
+
+            // 1. gate: any execution needs allowRunCode (a preview executes the code too)
+            McpSettings settings = SafetyService.Settings();
+            if (!settings.AllowRunCode)
+            {
+                string text = "'run_code' is disabled. Nothing was run and nothing was changed. run_code executes C# with the user's full rights, so even dry_run (a preview) is refused until allowRunCode is true in "
+                    + settings.Path + " (applying changes also needs allowWrites). Changes apply on the next call, no Revit restart needed."
+                    + (settings.Problem != null ? " Note: " + settings.Problem + "." : "");
+                SafetyService.Audit(doc.Title, Name, audit, req.DryRun, "denied", text, null);
+                throw new RpcException(ErrorCodes.Disabled, text);
+            }
+
+            // 2. best-effort scan for calls that reach outside Revit (not a sandbox)
+            IList<DangerFinding> findings = DangerScan.Scan(req.Source);
+            if (findings.Count > 0 && !req.Acknowledge)
+            {
+                string text = "Not run. The script calls APIs that reach outside Revit:\n" + DangerScan.Describe(findings)
+                    + "\nThis check is best-effort and is not a sandbox. Show these lines to the user; only if they agree, call again with acknowledge_risks=true. Nothing was run and nothing was changed.";
+                SafetyService.Audit(doc.Title, Name, audit, req.DryRun, "refused", "risky API calls: " + string.Join(", ", RuleIds(findings)), null);
+                throw new RpcException(ErrorCodes.ToolFailed, text);
+            }
+
+            // 3. compile (cached by the source hash)
+            CompileResult compiled;
+            try { compiled = ScriptEngine.Compile(req.Source); }
+            catch (InvalidOperationException ex)
+            {
+                SafetyService.Audit(doc.Title, Name, audit, req.DryRun, "refused", "compiler unavailable: " + ex.Message, null);
+                throw new RpcException(ErrorCodes.ToolFailed, ex.Message);
+            }
+            if (!compiled.Success)
+            {
+                SafetyService.Audit(doc.Title, Name, audit, req.DryRun, "refused", "compile failed: " + compiled.Errors.Count + " error(s)", null);
+                return CompileFailure(compiled);
+            }
+
+            Dictionary<string, object> result = req.Modifies && !req.DryRun
+                ? Apply(app, doc, req, compiled, audit, findings)
+                : RunDiscarded(app, doc, req, compiled, audit, findings, settings);
+            return result;
+        }
+
+        private static List<string> RuleIds(IList<DangerFinding> findings)
+        {
+            var ids = new List<string>();
+            foreach (DangerFinding f in findings) { if (!ids.Contains(f.Rule)) { ids.Add(f.Rule); } }
+            return ids;
+        }
+
+        // ------------------------------------------------------------------ apply: through the WriteRunner, one undo step
+
+        private sealed class RunCodeOp : IWriteOp<UIApplication>
+        {
+            private readonly CompiledScript _script;
+            private readonly Dictionary<string, object> _parameters;
+            private readonly IList<DangerFinding> _findings;
+
+            internal RunCodeOp(CompiledScript script, Dictionary<string, object> parameters, IList<DangerFinding> findings)
+            {
+                _script = script;
+                _parameters = parameters;
+                _findings = findings;
+            }
+
+            public string Name { get { return "run_code"; } }
+            public PermissionLevel Level { get { return PermissionLevel.RunCode; } }
+            public bool Irreversible { get { return false; } }
+            public string ActionTitle { get { return UndoAction; } }
+
+            public Plan BuildPlan(UIApplication app, Dictionary<string, object> arguments)
+            {
+                // The exact changes are only known after the script has run; the plan just states what will happen.
+                var plan = new Plan();
+                plan.Items.Add(new PlanItem
+                {
+                    UniqueId = _script.SourceHash,
+                    Label = "run_code script " + _script.SourceHash.Substring(0, 12),
+                    Before = "model as it is now",
+                    After = "model after the script ran (see 'changes' in the result)"
+                });
+                foreach (DangerFinding f in _findings) { plan.Warnings.Add("Risk acknowledged: " + f); }
+                plan.State = _script;
+                return plan;
+            }
+
+            public Dictionary<string, object> Apply(UIApplication app, Plan plan)
+            {
+                RunResult run = ScriptEngine.Run(_script, app, _parameters);
+                if (!run.Success)
+                {
+                    string msg = "Script failed: " + run.DescribeError() + ".";
+                    if (!string.IsNullOrEmpty(run.Output)) { msg += " Output before the failure: " + Shorten(run.Output, 500) + "."; }
+                    if (!string.IsNullOrEmpty(run.StackSummary)) { msg += " Stack: " + run.StackSummary + "."; }
+                    throw new RpcException(ErrorCodes.ToolFailed, msg);
+                }
+                return RunFields(run);
+            }
+        }
+
+        private static Dictionary<string, object> Apply(UIApplication app, Document doc, RunRequest req, CompileResult compiled,
+            Dictionary<string, object> audit, IList<DangerFinding> findings)
+        {
+            WriteTool.RequireDocument(app);   // a read-only document cannot be changed
+            var scope = new TrackingUndoScope(doc);
+            var steps = new List<WriteStep<UIApplication>>
+            {
+                new WriteStep<UIApplication>
+                {
+                    Op = new RunCodeOp(compiled.Script, req.Parameters, findings),
+                    Arguments = new Dictionary<string, object>()
+                }
+            };
+
+            // The audit sees the hash and the first 200 characters, never the whole source (audit holds dry_run=false here).
+            Dictionary<string, object> result = SafetyService.Runner.Execute(app, scope, doc.Title, "run_code", audit, UndoAction, steps);
+
+            result["compile"] = CompileInfo(compiled);
+            result["changes"] = scope.Changes.ToResult();
+            if (scope.Changes.Total == 0)
+            {
+                result["note"] = result["note"] + " The script made no model changes that Revit reported, so there is nothing to undo.";
+            }
+            if (findings.Count > 0) { result["acknowledgedRisks"] = FindingTexts(findings); }
+            return result;
+        }
+
+        // ------------------------------------------------------------------ preview and read-only: always rolled back
+
+        private static Dictionary<string, object> RunDiscarded(UIApplication app, Document doc, RunRequest req, CompileResult compiled,
+            Dictionary<string, object> audit, IList<DangerFinding> findings, McpSettings settings)
+        {
+            string undoName = WriteRunner<UIApplication>.UndoPrefix + UndoAction;
+            RunResult run = null;
+            TrackingUndoScope scope = null;
+            string commitProblem = null;
+            string rollbackProblem = null;
+
+            if (doc.IsReadOnly)
+            {
+                // Nothing can be written to a read-only document, so no transaction is needed.
+                run = ScriptEngine.Run(compiled.Script, app, req.Parameters);
+            }
+            else
+            {
+                scope = new TrackingUndoScope(doc);
+                bool stepOpen = false;
+                try
+                {
+                    scope.BeginGroup(undoName + " (discarded)");
+                    scope.BeginStep(undoName);
+                    stepOpen = true;
+                    run = ScriptEngine.Run(compiled.Script, app, req.Parameters);
+                    if (run.Success)
+                    {
+                        // Committed so Revit validates the change like a real apply and reports it; the group rollback below removes it.
+                        scope.CommitStep();
+                        stepOpen = false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    commitProblem = ex.Message;
+                    if (scope.Errors.Count > 0) { commitProblem += " Revit reported: " + FailureCollector.JoinTexts(scope.Errors) + "."; }
+                }
+                finally
+                {
+                    try { if (stepOpen) { scope.RollbackStep(); } } catch (Exception rex) { rollbackProblem = rex.Message; }
+                    try { scope.RollbackGroup(); } catch (Exception rex) { rollbackProblem = rex.Message; }
+                }
+            }
+
+            bool ok = run != null && run.Success && commitProblem == null && rollbackProblem == null;
+            int changed = scope != null ? scope.Changes.Total : 0;
+
+            var d = new Dictionary<string, object>();
+            d["tool"] = "run_code";
+            d["dryRun"] = req.DryRun;
+            d["modifiesModel"] = req.Modifies;
+            d["executed"] = run != null;
+            d["ok"] = ok;
+            d["discarded"] = true;
+            d["compile"] = CompileInfo(compiled);
+            if (run != null)
+            {
+                foreach (KeyValuePair<string, object> kv in RunFields(run)) { d[kv.Key] = kv.Value; }
+                if (!run.Success) { d["error"] = run.ErrorDictionary(); }
+            }
+            if (scope != null) { d["changes"] = scope.Changes.ToResult(); }
+            if (scope != null && scope.Warnings.Count > 0) { d["revitWarnings"] = FailureCollector.ToObjects(scope.Warnings); }
+            if (commitProblem != null) { d["commitProblem"] = commitProblem; }
+            if (findings.Count > 0) { d["acknowledgedRisks"] = FindingTexts(findings); }
+            if (!req.Modifies && changed > 0) { d["declaredReadOnlyButChanged"] = changed; }
+
+            string note;
+            if (rollbackProblem != null)
+            {
+                note = "ROLLBACK PROBLEM (" + rollbackProblem + "): check the model and use the Undo list entry '" + undoName + "' if present.";
+            }
+            else if (run != null && !run.Success)
+            {
+                note = "The script failed; everything was rolled back, the model is as before.";
+            }
+            else if (commitProblem != null)
+            {
+                note = "Revit refused the script's changes (see commitProblem); everything was rolled back, the model is as before.";
+            }
+            else if (req.DryRun)
+            {
+                note = "Preview only: the script ran and ALL its changes were rolled back, the model is as before (" + changed + " element(s) would be affected: see 'changes'). ";
+                if (req.Modifies)
+                {
+                    bool canApply = settings.AllowWrites;
+                    d["applyEnabled"] = canApply;
+                    d["canApply"] = ok;
+                    note += canApply
+                        ? "To apply, call again with the same source, modifies_model=true and dry_run=false: one undo step '" + undoName + "'."
+                        : "Applying is disabled: set allowWrites to true in " + settings.Path + ".";
+                }
+                else
+                {
+                    note += "The script was declared read-only (modifies_model=false); if it must change the model, call again with modifies_model=true.";
+                }
+            }
+            else
+            {
+                note = changed > 0
+                    ? "Read-only run (modifies_model=false): the script tried to change " + changed + " element(s); those changes were DISCARDED, the model is as before. If the changes are wanted, call again with modifies_model=true (preview first, then dry_run=false)."
+                    : "Read-only run (modifies_model=false): the model was not changed.";
+            }
+            if (run != null && run.Milliseconds > 15000)
+            {
+                note += " The script took " + (run.Milliseconds / 1000) + " s; the request limit is 30 s, so split the work.";
+            }
+            d["note"] = note;
+
+            string summary = (ok ? "ok" : "failed") + ", " + changed + " change(s) discarded"
+                + (run != null ? ", " + run.Milliseconds + " ms" : "")
+                + (run != null && !run.Success ? ", " + run.ErrorType : "");
+            string status = !ok ? "run_failed" : req.DryRun ? "preview" : "read_only_run";
+            string auditProblem = SafetyService.Audit(doc.Title, "run_code", audit, req.DryRun, status, summary, null);
+            if (auditProblem != null) { d["auditWarning"] = auditProblem; }
+            return d;
+        }
+
+        // ------------------------------------------------------------------ result pieces
+
+        private static Dictionary<string, object> RunFields(RunResult run)
+        {
+            var d = new Dictionary<string, object>();
+            if (run.Success)
+            {
+                d["value"] = run.Value;
+                if (run.ValueTruncated) { d["valueTruncated"] = true; }
+            }
+            d["output"] = run.Output;
+            if (run.OutputTruncated) { d["outputTruncated"] = true; }
+            d["elapsedMs"] = run.Milliseconds;
+            return d;
+        }
+
+        private static Dictionary<string, object> CompileInfo(CompileResult c)
+        {
+            var d = new Dictionary<string, object>();
+            d["from"] = c.Source == CacheSource.Compiled ? "compiled" : c.Source == CacheSource.Memory ? "memory cache" : "disk cache";
+            d["ms"] = c.Milliseconds;
+            d["sourceSha256"] = c.Script.SourceHash;
+            if (c.Warnings.Count > 0)
+            {
+                var w = new List<object>();
+                foreach (ScriptDiagnostic x in c.Warnings) { w.Add(x.ToDictionary()); }
+                d["warnings"] = w;
+            }
+            return d;
+        }
+
+        private static Dictionary<string, object> CompileFailure(CompileResult c)
+        {
+            var errors = new List<object>();
+            foreach (ScriptDiagnostic e in c.Errors) { errors.Add(e.ToDictionary()); }
+            var warnings = new List<object>();
+            foreach (ScriptDiagnostic w in c.Warnings) { warnings.Add(w.ToDictionary()); }
+            var d = new Dictionary<string, object>();
+            d["tool"] = "run_code";
+            d["executed"] = false;
+            d["ok"] = false;
+            d["stage"] = "compile";
+            d["errors"] = errors;
+            if (warnings.Count > 0) { d["warnings"] = warnings; }
+            d["note"] = "The script did not compile, so nothing ran and nothing was changed. Line and column refer to your 'source' text; line 0 means the message is not about a line of your code.";
+            return d;
+        }
+
+        private static List<object> FindingTexts(IList<DangerFinding> findings)
+        {
+            var list = new List<object>();
+            foreach (DangerFinding f in findings) { list.Add(f.ToString()); }
+            return list;
+        }
+
+        private static string Shorten(string s, int max)
+        {
+            string t = s.Replace('\n', ' ').Trim();
+            return t.Length <= max ? t : t.Substring(0, max) + "...";
+        }
+    }
+}

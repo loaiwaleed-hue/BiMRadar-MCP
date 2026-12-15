@@ -85,6 +85,12 @@ namespace BIMRadar.Mcp.Shared
             {
                 return text + " (never changes the model).";
             }
+            if (level == PermissionLevel.RunCode)
+            {
+                // run_code executes the code even in a preview, so its gate is not "preview allowed" like the other write levels.
+                return text + " (every call, even dry_run, needs allowRunCode to be true in settings.json because the code is executed; "
+                    + "applying model changes also needs allowWrites; a refused call returns an error and runs nothing).";
+            }
             text += " (preview allowed; applying requires " + PermissionGate.SettingFor(level) + " to be true in settings.json; "
                 + "a refused apply returns an error and touches nothing).";
             if (level != PermissionLevel.Export)

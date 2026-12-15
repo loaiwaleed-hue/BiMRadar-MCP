@@ -43,3 +43,14 @@ def load_host(revit_app):
         clr.AddReference(dll)
     from BIMRadar.Mcp.Revit import Host
     return Host
+
+
+def attach_routines(uiapp):
+    """Ask the core DLL to add the Routines dropdown to the BIMRadar / MCP panel (pyRevit route).
+
+    Single implementation: the DLL does everything (layout, rows, clicks, Manage window); this is only the call.
+    Safe to call again after a pyRevit Reload: the DLL adds the dropdown again if pyRevit's rebuild removed it.
+    """
+    load_host(uiapp.Application)  # makes sure the DLL is loaded (same assembly as startup.py's Host)
+    from BIMRadar.Mcp.Revit.Ribbon import RoutinesRibbon
+    RoutinesRibbon.AttachPyRevit(uiapp)

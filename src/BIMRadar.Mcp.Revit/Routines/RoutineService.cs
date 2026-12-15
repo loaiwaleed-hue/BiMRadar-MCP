@@ -10,6 +10,18 @@ using BIMRadar.Mcp.Shared.Routines;
 
 namespace BIMRadar.Mcp.Revit.Routines
 {
+    /// <summary>Who asked for the run. It decides which settings gates apply and what the audit log records as the source.</summary>
+    public enum RoutineRunSource
+    {
+        /// <summary>Code calling <see cref="RoutineService"/> directly: the settings gates apply like for the MCP tool.</summary>
+        Api,
+        /// <summary>The run_routine MCP tool (an AI): the gates apply (allowRunCode always, allowWrites to apply).</summary>
+        Mcp,
+        /// <summary>A person using the Routines dropdown or the Manage window. allowRunCode and allowWrites limit what an AI may do, so they are NOT checked;
+        /// the person is asked first (the ribbon code shows the confirm box), the danger scan still refuses without acknowledgement, and the run is one undo step.</summary>
+        Ribbon
+    }
+
     /// <summary>How a routine run is started. The defaults suit a person clicking Run in Revit.</summary>
     public sealed class RoutineRunOptions
     {
@@ -26,8 +38,14 @@ namespace BIMRadar.Mcp.Revit.Routines
         /// <summary>True only after the user has seen the list of risky calls (Process.Start, network ...) and agreed.</summary>
         public bool AcknowledgeRisks;
 
-        /// <summary>Written to the audit log: "mcp", "ribbon" ...</summary>
-        public string Origin = "api";
+        /// <summary>Who asked. Default <see cref="RoutineRunSource.Api"/> (gates apply). Only <see cref="RoutineRunSource.Ribbon"/> skips the settings gates.</summary>
+        public RoutineRunSource Source = RoutineRunSource.Api;
+
+        /// <summary>The source as written to the audit log ("api", "mcp", "ribbon").</summary>
+        public string Origin
+        {
+            get { return Source == RoutineRunSource.Ribbon ? "ribbon" : Source == RoutineRunSource.Mcp ? "mcp" : "api"; }
+        }
     }
 
     /// <summary>What a routine run gave back. Never an exception: a refusal or failure is described here.</summary>
@@ -180,8 +198,10 @@ namespace BIMRadar.Mcp.Revit.Routines
                 {
                     { "routine_id", def.Id },
                     { "routine_store", found.Store },
-                    { "origin", options.Origin ?? "api" }
+                    { "origin", options.Origin },
+                    { "source", options.Origin }
                 },
+                SkipSettingsGates = options.Source == RoutineRunSource.Ribbon,
                 ApplyAdvice = "To apply, call run_routine again with the same id and parameters and dry_run=false: one undo step 'BIMRadar: " + def.Name + "'.",
                 ReadOnlyAdvice = "This routine is declared read-only (modifies_model=false in its routine.json), so it never changes the model."
             };

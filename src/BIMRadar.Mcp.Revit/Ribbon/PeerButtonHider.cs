@@ -125,7 +125,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
             return Hidden.Count >= PeerTitles.Length;
         }
 
-        private static void Flatten(IEnumerable<Autodesk.Windows.RibbonItem> source, List<Autodesk.Windows.RibbonItem> into)
+        internal static void Flatten(IEnumerable<Autodesk.Windows.RibbonItem> source, List<Autodesk.Windows.RibbonItem> into)
         {
             foreach (Autodesk.Windows.RibbonItem item in source)
             {

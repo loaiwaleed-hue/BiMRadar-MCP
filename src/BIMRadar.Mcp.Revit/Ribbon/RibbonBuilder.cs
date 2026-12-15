@@ -58,6 +58,9 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 "Stops the BIMRadar MCP listener and removes its discovery file.", "stop32.png", "stop16.png");
             AddButton(panel, StatusButtonName, "Status", typeof(StatusCommand), dllPath,
                 "Shows how BIMRadar MCP was loaded, the pipe name and request counters.", "plug32.png", "plug16.png");
+
+            // The single Routines dropdown (T10): created last so it sits after Start, Stop and Status. It works without the listener, so it is not tied to the buttons above.
+            RoutinesRibbon.AttachAddin(app, panel, dllPath);
         }
 
         private static void AddButton(RibbonPanel panel, string id, string text, Type command, string dllPath,
@@ -81,7 +84,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
         }
 
         /// <summary>Loads an embedded PNG as a frozen BitmapImage; returns null (and logs) if it cannot be read.</summary>
-        private static BitmapImage LoadIcon(string fileName)
+        internal static BitmapImage LoadIcon(string fileName)
         {
             try
             {

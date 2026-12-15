@@ -479,7 +479,7 @@ namespace BIMRadar.Mcp.Revit.Tools.RoutineTools
                 Store = RoutineToolSupport.StoreName(arguments, false),
                 DryRun = WriteRunner<UIApplication>.ParseDryRun(arguments),
                 AcknowledgeRisks = Arg.Flag(arguments, "acknowledge_risks", false),
-                Origin = "mcp"
+                Source = RoutineRunSource.Mcp
             };
             Dictionary<string, object> values = null;
             object p = Arg.Get(arguments, "parameters");

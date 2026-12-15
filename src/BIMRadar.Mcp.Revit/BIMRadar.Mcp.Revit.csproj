@@ -11,8 +11,10 @@
     <Version>0.0.1</Version>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <DebugType>portable</DebugType>
-    <!-- WPF only for BitmapImage (ribbon icons); builds for net48, net8.0-windows and net10.0-windows. -->
+    <!-- WPF for the ribbon icons and the routine dialogs (code-built, no XAML); builds for net48, net8.0-windows and net10.0-windows.
+         WinForms only for the folder picker of the team-folder dialog (FolderBrowserDialog); both ship with the runtime Revit already uses. -->
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,6 +22,10 @@
     <EmbeddedResource Include="Resources\plug32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.plug32.png" />
     <EmbeddedResource Include="Resources\stop16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.stop16.png" />
     <EmbeddedResource Include="Resources\stop32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.stop32.png" />
+    <EmbeddedResource Include="Resources\routines16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.routines16.png" />
+    <EmbeddedResource Include="Resources\routines32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.routines32.png" />
+    <EmbeddedResource Include="Resources\manage16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.manage16.png" />
+    <EmbeddedResource Include="Resources\manage32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.manage32.png" />
     <!-- Wire contract shared with the future server: compiled into both sides from src/Shared. -->
     <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
   </ItemGroup>

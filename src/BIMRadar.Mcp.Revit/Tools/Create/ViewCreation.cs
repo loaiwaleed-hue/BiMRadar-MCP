@@ -249,30 +249,78 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
             Plan plan = CreateHelp.NewPlan("NEW View (section)" + (name != null ? ": " + name : ""),
                 CreateHelp.Dict("placed", how, "section", spec.ToDict(), "viewType", type.Name, "name", name), new State { Spec = spec, TypeId = type.Id, Name = name });
             if (name != null) { CreateHelp.CheckNameFree(plan, plan.Items[0], CreateHelp.ViewNames(doc, ViewType.Section), name, "view"); }
-            plan.Warnings.Add("The view looks " + SectionSpec.Compass(spec.LookDirection) + ". The placement convention is verified only in a live Revit session; check the new view and undo if it looks the wrong way.");
+            plan.Warnings.Add("The view will look " + SectionSpec.Compass(spec.LookDirection) + ". After creating it the tool checks the direction Revit really gave the view and, if it is the other way round, recreates it flipped; the result reports looksToward.");
             return plan;
+        }
+
+        /// <summary>
+        /// Builds the section box and creates the view. Revit's reference says BasisZ of the box is the view direction (up = BasisY) and the far clip
+        /// is Max.Z - Min.Z, which is the first convention below (BasisZ = the direction the view looks, depth from Min.Z = 0 to Max.Z = depth).
+        /// A forum answer says a created view's BasisZ points away from the viewer while an existing view reports the opposite, so the result is
+        /// always checked and, if the view looks the wrong way, the second convention is tried (see Apply).
+        /// </summary>
+        private static ViewSection Make(Document doc, State s, bool basisZIsLookDirection)
+        {
+            Pt d = s.Spec.Direction;           // the view's right
+            Pt look = s.Spec.LookDirection;    // left normal of the line
+            Pt mid = s.Spec.Midpoint;
+            double depth = CreateHelp.Ft(s.Spec.Depth);
+
+            var t = Transform.Identity;
+            t.Origin = new XYZ(CreateHelp.Ft(mid.X), CreateHelp.Ft(mid.Y), CreateHelp.Ft(s.Spec.BaseZ));
+            t.BasisX = new XYZ(d.X, d.Y, 0);
+            t.BasisY = XYZ.BasisZ;
+            var box = new BoundingBoxXYZ();
+            double half = CreateHelp.Ft(s.Spec.Width) / 2.0;
+            double height = CreateHelp.Ft(s.Spec.Height);
+            if (basisZIsLookDirection)
+            {
+                t.BasisZ = new XYZ(look.X, look.Y, 0);
+                box.Transform = t;
+                box.Min = new XYZ(-half, 0, 0);
+                box.Max = new XYZ(half, height, depth);
+            }
+            else
+            {
+                t.BasisZ = new XYZ(-look.X, -look.Y, 0);   // right x up: toward the viewer
+                box.Transform = t;
+                box.Min = new XYZ(-half, 0, -depth);
+                box.Max = new XYZ(half, height, 0);
+            }
+            ViewSection view = ViewSection.CreateSection(doc, s.TypeId, box);
+            if (s.Name != null) { view.Name = s.Name; }
+            return view;
+        }
+
+        private static bool LooksAsIntended(ViewSection view, SectionSpec spec)
+        {
+            XYZ vd = view.ViewDirection;     // points toward the viewer, so the view looks along -vd
+            Pt look = spec.LookDirection;
+            return (-vd.X) * look.X + (-vd.Y) * look.Y > 0.5;
         }
 
         public override Dictionary<string, object> Apply(UIApplication app, Plan plan)
         {
             var s = (State)plan.State;
             Document doc = app.ActiveUIDocument.Document;
-            Pt dir = s.Spec.Direction;
-            Pt mid = s.Spec.Midpoint;
 
-            var t = Transform.Identity;
-            t.Origin = new XYZ(CreateHelp.Ft(mid.X), CreateHelp.Ft(mid.Y), CreateHelp.Ft(s.Spec.BaseZ));
-            t.BasisX = new XYZ(dir.X, dir.Y, 0);          // right
-            t.BasisY = XYZ.BasisZ;                         // up
-            t.BasisZ = new XYZ(dir.Y, -dir.X, 0);          // toward the viewer = right x up; the view looks along -BasisZ
-            var box = new BoundingBoxXYZ();
-            box.Transform = t;
-            double half = CreateHelp.Ft(s.Spec.Width) / 2.0;
-            box.Min = new XYZ(-half, 0, -CreateHelp.Ft(s.Spec.Depth));
-            box.Max = new XYZ(half, CreateHelp.Ft(s.Spec.Height), 0);
-
-            ViewSection view = ViewSection.CreateSection(doc, s.TypeId, box);
-            if (s.Name != null) { view.Name = s.Name; }
+            ViewSection view = null;
+            string firstProblem = null;
+            foreach (bool basisZIsLook in new[] { true, false })
+            {
+                ViewSection candidate = null;
+                try { candidate = Make(doc, s, basisZIsLook); }
+                catch (Autodesk.Revit.Exceptions.ArgumentException ex) { if (firstProblem == null) { firstProblem = ex.Message; } }
+                catch (Autodesk.Revit.Exceptions.InvalidOperationException ex) { if (firstProblem == null) { firstProblem = ex.Message; } }
+                if (candidate == null) { continue; }
+                if (LooksAsIntended(candidate, s.Spec)) { view = candidate; break; }
+                doc.Delete(candidate.Id);   // wrong way round: remove it and try the other convention
+                if (firstProblem == null) { firstProblem = "Revit oriented the new section the other way round."; }
+            }
+            if (view == null)
+            {
+                throw new RpcException(ErrorCodes.ToolFailed, "Revit could not create the section as asked: " + (firstProblem ?? "unknown reason") + " Nothing was kept.");
+            }
             XYZ vd = view.ViewDirection;
             return CreateHelp.Result(new List<Element> { view }, CreateHelp.Dict("view", ViewTools.ViewTarget.Describe(view),
                 "looksToward", SectionSpec.Compass(new Pt(-vd.X, -vd.Y)), "section", s.Spec.ToDict()));

@@ -307,9 +307,7 @@ begin
         Exit;
       end;
     end;
-  Log('Selected tasks: [' + WizardSelectedTasks(False) + '] list items: ' + IntToStr(WizardForm.TasksList.Items.Count));
-  for Y := 0 to WizardForm.TasksList.Items.Count - 1 do
-    Log('  item ' + IntToStr(Y) + ' [' + WizardForm.TasksList.ItemCaption[Y] + '] checked=' + IntToStr(Ord(WizardForm.TasksList.Checked[Y])) + ' enabled=' + IntToStr(Ord(WizardForm.TasksList.ItemEnabled[Y])));
+  Log('Selected tasks: [' + WizardSelectedTasks(False) + ']');
   ChooseServerDir;
 end;
 

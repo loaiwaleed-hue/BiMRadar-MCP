@@ -33,14 +33,21 @@ function Run-Setup([string]$tasks) {
     return $p.ExitCode
 }
 
+# pretend Revit 2025 is installed (the wizard detects Revit.exe in Program Files); 2024 stays "not installed"
+$fakeRevit = Join-Path $env:ProgramFiles 'Autodesk\Revit 2025'
+New-Item -ItemType Directory -Force -Path $fakeRevit | Out-Null
+New-Item -ItemType File -Force -Path (Join-Path $fakeRevit 'Revit.exe') | Out-Null
+$addin2024 = Join-Path $env:APPDATA 'Autodesk\Revit\Addins\2024\BIMRadar.Mcp.addin'
+
 # a Claude config that already holds another server and settings
 New-Item -ItemType Directory -Force -Path $cfgDir, (Split-Path $settings) | Out-Null
 '{"theme":"dark","mcpServers":{"other":{"command":"npx","args":["-y","x"],"env":{"A":"1"}}}}' | Set-Content $cfg -Encoding UTF8
 '{"allowWrites":true}' | Set-Content $settings -Encoding UTF8
 
 # 1. fresh install
-Assert ((Run-Setup 'addin2025,claude') -eq 0) 'setup exits 0'
+Assert ((Run-Setup 'addin2024,addin2025,claude') -eq 0) 'setup exits 0'
 Assert (Test-Path $plainExe) 'server exe installed'
+Assert (-not (Test-Path $addin2024)) 'Revit 2024 (not installed) is greyed out and was not installed even though requested'
 Assert ((Test-Path $addinManifest) -and (Test-Path $addinDll)) 'Revit 2025 add-in files installed'
 $j = Read-Cfg
 Assert ($j.mcpServers.bimradar.command -eq $plainExe) 'bimradar points at the installed exe'
@@ -87,4 +94,5 @@ $j = Read-Cfg
 Assert (-not ($j.mcpServers.PSObject.Properties.Name -contains 'bimradar')) 'bimradar entry removed'
 Assert ($j.mcpServers.other.command -eq 'npx' -and $j.theme -eq 'dark') 'other server and settings still kept'
 Assert (Test-Path $settings) 'user settings kept'
+Remove-Item $fakeRevit -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host 'Installer smoke test passed.'

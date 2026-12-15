@@ -140,7 +140,7 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
                 }
                 min = new Vec3(min.X - padMm, min.Y - padMm, min.Z - padMm);
                 max = new Vec3(max.X + padMm, max.Y + padMm, max.Z + padMm);
-                state.Box = new BoundingBoxXYZ { Min = Units.ToXyz(min), Max = Units.ToXyz(max) };
+                state.Box = new BoundingBoxXYZ { Min = Modify.Units.ToXyz(min), Max = Modify.Units.ToXyz(max) };
                 state.BoxMm = CreateHelp.Dict("min", min.ToDict(), "max", max.ToDict());
                 after["sectionBoxMm"] = state.BoxMm;
             }

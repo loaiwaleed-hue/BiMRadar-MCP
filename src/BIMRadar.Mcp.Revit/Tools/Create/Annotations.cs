@@ -247,7 +247,7 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
             XYZ point;
             if (Arg.Get(args, "point_mm") != null)
             {
-                point = Units.ToXyz(MmArgs.Parse(Arg.Get(args, "point_mm"), "point_mm", false));
+                point = Modify.Units.ToXyz(MmArgs.Parse(Arg.Get(args, "point_mm"), "point_mm", false));
             }
             else
             {
@@ -263,7 +263,7 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
                 ViewId = view.Id, ElementId = target.Id, TagTypeId = tagType.Id, Point = point, Leader = Arg.Flag(args, "add_leader", false), Vertical = orient == "vertical"
             };
             return CreateHelp.NewPlan("NEW Tag: " + ElementResolver.LabelOf(target), CreateHelp.Dict(
-                "view", view.Name, "element", Ids.Of(target.Id), "tagType", CreateHelp.TypeLabel(tagType), "point_mm", Units.ToVec(point).ToDict(), "leader", state.Leader, "orientation", orient), state);
+                "view", view.Name, "element", Ids.Of(target.Id), "tagType", CreateHelp.TypeLabel(tagType), "point_mm", Modify.Units.ToVec(point).ToDict(), "leader", state.Leader, "orientation", orient), state);
         }
 
         public override Dictionary<string, object> Apply(UIApplication app, Plan plan)
@@ -329,7 +329,7 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
             TextNoteType type = CreateHelp.Optional<TextNoteType>(doc, args, "text_type_id", "a text note type") ?? CreateHelp.DefaultType<TextNoteType>(doc, ElementTypeGroup.TextNoteType);
             if (type == null) { throw new RpcException(ErrorCodes.InvalidParams, "The model has no text note type. Pass 'text_type_id'."); }
 
-            var state = new State { ViewId = view.Id, TypeId = type.Id, Point = Units.ToXyz(p), Text = text };
+            var state = new State { ViewId = view.Id, TypeId = type.Id, Point = Modify.Units.ToXyz(p), Text = text };
             return CreateHelp.NewPlan("NEW Text note", CreateHelp.Dict("view", view.Name, "point_mm", p.ToDict(), "type", type.Name,
                 "text", text.Length > 200 ? text.Substring(0, 200) + "..." : text), state);
         }

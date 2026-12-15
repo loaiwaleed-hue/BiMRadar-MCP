@@ -117,9 +117,15 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
                 var id = new ElementId(bic);
                 if (seenCats.Add(Ids.Of(id))) { catIds.Add(id); catNames.Add(display); }
             }
-            if (!ParameterFilterElement.AllCategoriesFilterable(catIds))
+            ISet<ElementId> filterableCategories = ParameterFilterUtilities.GetAllFilterableCategories();
+            var filterableValues = new HashSet<long>();
+            foreach (ElementId fc in filterableCategories) { filterableValues.Add(Ids.Of(fc)); }
+            for (int i = 0; i < catIds.Count; i++)
             {
-                throw new RpcException(ErrorCodes.InvalidParams, "At least one of the categories cannot be used in a view filter.");
+                if (!filterableValues.Contains(Ids.Of(catIds[i])))
+                {
+                    throw new RpcException(ErrorCodes.InvalidParams, "The category '" + catNames[i] + "' cannot be used in a view filter.");
+                }
             }
 
             var rule = Arg.Get(args, "rule") as Dictionary<string, object>;
@@ -230,11 +236,11 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
             if (s.ViewId != null)
             {
                 var view = (View)doc.GetElement(s.ViewId);
-                if (!view.IsFilterApplicable(filter.Id))
+                try { view.AddFilter(filter.Id); }
+                catch (Autodesk.Revit.Exceptions.ArgumentException ex)
                 {
-                    throw new RpcException(ErrorCodes.ToolFailed, "The filter's categories are not all visible in view '" + view.Name + "', so the filter cannot be applied to it.");
+                    throw new RpcException(ErrorCodes.ToolFailed, "Revit would not add the filter to view '" + view.Name + "' (its categories may not be shown in that view, or a view template controls its filters): " + ex.Message);
                 }
-                view.AddFilter(filter.Id);
                 view.SetFilterVisibility(filter.Id, s.Visible);
                 if (s.Color.HasValue)
                 {
@@ -263,10 +269,18 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
                     string v = (string)s.Value;
                     switch (s.Operator)
                     {
+#if R23_OR_GREATER
                         case RuleOperator.Equals: return ParameterFilterRuleFactory.CreateEqualsRule(p, v);
                         case RuleOperator.Contains: return ParameterFilterRuleFactory.CreateContainsRule(p, v);
                         case RuleOperator.Greater: return ParameterFilterRuleFactory.CreateGreaterRule(p, v);
                         default: return ParameterFilterRuleFactory.CreateLessRule(p, v);
+#else
+                        // Revit 2022 still has the overloads with a case-sensitivity flag; view filter text comparison ignores case, so false matches later years.
+                        case RuleOperator.Equals: return ParameterFilterRuleFactory.CreateEqualsRule(p, v, false);
+                        case RuleOperator.Contains: return ParameterFilterRuleFactory.CreateContainsRule(p, v, false);
+                        case RuleOperator.Greater: return ParameterFilterRuleFactory.CreateGreaterRule(p, v, false);
+                        default: return ParameterFilterRuleFactory.CreateLessRule(p, v, false);
+#endif
                     }
                 }
                 case StorageType.Integer:

@@ -205,7 +205,7 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
         {
             BoundingBoxXYZ bb = e.get_BoundingBox(null);
             if (bb == null) { return null; }
-            return new KeyValuePair<Vec3, Vec3>(Units.ToVec(bb.Min), Units.ToVec(bb.Max));
+            return new KeyValuePair<Vec3, Vec3>(Modify.Units.ToVec(bb.Min), Modify.Units.ToVec(bb.Max));
         }
 
         /// <summary>The view family types of one family, by name.</summary>

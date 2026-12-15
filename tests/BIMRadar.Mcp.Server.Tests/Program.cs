@@ -30,6 +30,7 @@ namespace BIMRadar.Mcp.Server.Tests
             RegisterReconnect();
             RegisterMetaTools();
             RegisterStdio();
+            RegisterClaudeConfig();
 
             int failed = 0;
             foreach (var t in Tests)

@@ -9,6 +9,7 @@ using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Events;
 using BIMRadar.Mcp.Revit.Dispatch;
 using BIMRadar.Mcp.Revit.Ribbon;
+using BIMRadar.Mcp.Revit.Safety;
 using BIMRadar.Mcp.Revit.Transport;
 using BIMRadar.Mcp.Shared;
 
@@ -225,6 +226,7 @@ namespace BIMRadar.Mcp.Revit
             try
             {
                 EnsureSessionsDir();
+                try { SafetyService.Settings(); } catch (Exception) { } // creates settings.json with safe defaults when missing
                 SessionStore.ReadAll(SessionsDir, null, true); // clean files of dead processes
 
                 string token = Auth.NewToken();
@@ -447,6 +449,9 @@ namespace BIMRadar.Mcp.Revit
                     sb.AppendLine("Pipe: \\\\.\\pipe\\" + _pipe.PipeName);
                     sb.AppendLine("Clients connected: " + _pipe.ClientCount + " (max " + PipeServer.MaxClients + ")");
                     sb.AppendLine("Pipe messages handled: " + _pipe.RequestsHandled);
+                    sb.AppendLine("Permission gates (" + SafetyService.SettingsPath + "):");
+                    sb.AppendLine(SafetyService.Settings().Describe());
+                    sb.AppendLine("Audit log folder: " + SafetyService.AuditDirectory);
                 }
                 else
                 {

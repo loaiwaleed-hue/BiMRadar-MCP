@@ -23,6 +23,8 @@ namespace BIMRadar.Mcp.Revit.Tools.Read
         }
 
         public bool ReadOnly { get { return true; } }
+        public PermissionLevel Level { get { return PermissionLevel.Read; } }
+        public bool Irreversible { get { return false; } }
 
         public Dictionary<string, object> InputSchema
         {

@@ -575,7 +575,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                                 e2.Name = "Changed";
                                 Throws<RoutineException>(() => RoutineEditing.SaveEdited(team, t, e2));
                                 Throws<RoutineException>(() => team.MoveToTrash("shared"));
-                                Equal("Number doors", team.Read("shared").Definition.Name, "read-only routine unchanged");
+                                Equal("Renumber doors", team.Read("shared").Definition.Name, "read-only routine unchanged");
                             }
                         }
                         finally { File.SetUnixFileMode(teamDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }

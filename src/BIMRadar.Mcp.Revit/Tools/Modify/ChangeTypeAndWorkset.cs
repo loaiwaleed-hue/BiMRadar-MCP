@@ -24,7 +24,7 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
             {
                 return "Changes the type of up to " + ModifyLimits.MaxElements + " elements to ONE target type (type_id, from list_element_types). "
                      + "The type must be valid for EVERY element (same category / family rules as Revit's Type Selector); elements it does not fit are listed in the preview and block the apply. "
-                     + "An inactive family type is activated first. Revit can give an element a NEW id when its type changes: the result lists old and new ids. "
+                     + "An inactive family type is activated first. Rarely (for example a wall type applied to a curtain panel) Revit creates a NEW element for the changed one: the result lists old and new ids. "
                      + "Example: {\"elements\":[12345,12346],\"type_id\":4321}.";
             }
         }
@@ -81,7 +81,7 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
                 state.Ids.Add(e.Id);
             }
             plan.State = state;
-            plan.Warnings.Add("Revit may give an element a new id when its type changes; the result lists old and new ids. Later steps of a batch refer to the ids as they are NOW.");
+            plan.Warnings.Add("In rare cases Revit replaces the element by a new one (new id); the result lists old and new ids. Later steps of a batch refer to the ids as they are NOW.");
             return plan;
         }
 
@@ -114,7 +114,7 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
                 changes.Add(new Dictionary<string, object>
                 {
                     { "from", ElementResolver.ValueOf(id) },
-                    { "to", after != null ? ElementResolver.ValueOf(after) : ElementResolver.ValueOf(id) }
+                    { "to", Ids.IsSet(after) ? Ids.Of(after) : ElementResolver.ValueOf(id) }
                 });
             }
             return new Dictionary<string, object> { { "changed", changes.Count }, { "ids", changes } };

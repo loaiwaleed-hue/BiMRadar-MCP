@@ -96,6 +96,10 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
                     });
                 }
 
+                int pinned = 0;
+                foreach (ElementId rid in state.Requested) { Element re = doc.GetElement(rid); if (re != null && re.Pinned) { pinned++; } }
+                if (pinned > 0) { plan.Warnings.Add(pinned + " of the requested element(s) are PINNED; Revit deletes pinned elements without any warning."); }
+
                 int requested = state.Requested.Count;
                 string head = "WARNING, DELETE: " + requested + " requested element(s) and " + extra.Count + " EXTRA dependent element(s) will be deleted, " + (requested + extra.Count) + " in total.";
                 if (extra.Count > 0) { head += " Extra: " + DeleteSummary.ByCategory(categories, 8) + "."; }

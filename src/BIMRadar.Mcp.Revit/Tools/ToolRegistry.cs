@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using BIMRadar.Mcp.Revit.Safety;
 using BIMRadar.Mcp.Revit.Tools.Read;
+using BIMRadar.Mcp.Revit.Tools.Write;
+using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Revit.Tools
 {
@@ -10,7 +13,9 @@ namespace BIMRadar.Mcp.Revit.Tools
     {
         private static readonly List<ITool> Tools = new List<ITool>
         {
-            new GetProjectInfo()
+            new GetProjectInfo(),
+            new SetParameter(),
+            new Batch()
         };
 
         internal static ITool Find(string name)
@@ -22,13 +27,17 @@ namespace BIMRadar.Mcp.Revit.Tools
         internal static IList<object> Describe()
         {
             var list = new List<object>();
+            McpSettings settings = SafetyService.Settings();
             foreach (ITool t in Tools)
             {
                 var d = new Dictionary<string, object>();
                 d["name"] = t.Name;
-                d["description"] = t.Description;
+                d["description"] = ToolDescriptions.Decorate(t.Description, t.Level, t.Irreversible);
                 d["inputSchema"] = t.InputSchema;
                 d["readOnly"] = t.ReadOnly;
+                d["permission"] = PermissionGate.Label(t.Level);
+                d["irreversible"] = t.Irreversible;
+                d["enabled"] = PermissionGate.IsOpen(t.Level, settings);
                 list.Add(d);
             }
             return list;

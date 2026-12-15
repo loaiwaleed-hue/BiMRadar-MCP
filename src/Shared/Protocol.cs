@@ -17,6 +17,7 @@ namespace BIMRadar.Mcp.Shared
         public const int NoDocument = -32003; // no document open in Revit
         public const int Timeout = -32004;    // tool started but did not finish in time
         public const int ToolFailed = -32005; // tool threw
+        public const int Disabled = -32006;   // permission gate is off in settings.json (no model access happened)
     }
 
     /// <summary>An error that maps 1:1 to the error object of a response.</summary>

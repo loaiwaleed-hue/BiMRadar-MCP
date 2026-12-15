@@ -45,6 +45,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterSession();
             RegisterBoundedReader();
             RegisterSerialQueue();
+            RegisterSafety();
 
             int failed = 0;
             foreach (var t in Tests)

@@ -1,0 +1,102 @@
+using System;
+
+namespace BIMRadar.Mcp.Shared
+{
+    /// <summary>What a tool is allowed to do to the model or the machine.</summary>
+    public enum PermissionLevel { Read, Write, Delete, Export, RunCode }
+
+    public static class PermissionGate
+    {
+        public static string Label(PermissionLevel level)
+        {
+            switch (level)
+            {
+                case PermissionLevel.Read: return "read";
+                case PermissionLevel.Write: return "write";
+                case PermissionLevel.Delete: return "delete";
+                case PermissionLevel.Export: return "export";
+                default: return "run_code";
+            }
+        }
+
+        /// <summary>The settings.json key that opens this level; null for read (always allowed).</summary>
+        public static string SettingFor(PermissionLevel level)
+        {
+            switch (level)
+            {
+                case PermissionLevel.Write: return "allowWrites";
+                case PermissionLevel.Delete: return "allowDelete";
+                case PermissionLevel.Export: return "allowExportOverwrite";
+                case PermissionLevel.RunCode: return "allowRunCode";
+                default: return null;
+            }
+        }
+
+        public static bool IsOpen(PermissionLevel level, McpSettings s)
+        {
+            switch (level)
+            {
+                case PermissionLevel.Read: return true;
+                // Delete is a kind of write: it needs both flags, so turning writes off always freezes the model.
+                case PermissionLevel.Write: return s.AllowWrites;
+                case PermissionLevel.Delete: return s.AllowWrites && s.AllowDelete;
+                case PermissionLevel.Export: return s.AllowExportOverwrite;
+                case PermissionLevel.RunCode: return s.AllowRunCode && s.AllowWrites;
+                default: return false;
+            }
+        }
+
+        /// <summary>Null when allowed; otherwise a message that names the setting to change. No model access happens before this.</summary>
+        public static string Check(string toolName, PermissionLevel level, McpSettings s)
+        {
+            if (IsOpen(level, s)) { return null; }
+
+            var missing = new System.Collections.Generic.List<string>();
+            if (level != PermissionLevel.Export && !s.AllowWrites) { missing.Add("allowWrites"); }
+            string own = SettingFor(level);
+            if (own != null && own != "allowWrites" && !IsFlagOn(own, s)) { missing.Add(own); }
+
+            string text = "'" + toolName + "' is a " + Label(level) + " tool and it is disabled. Nothing was changed. "
+                + "To enable it, set " + string.Join(" and ", missing.ToArray()) + " to true in " + s.Path
+                + " (changes apply on the next call, no Revit restart needed).";
+            if (s.Problem != null) { text += " Note: " + s.Problem + "."; }
+            return text;
+        }
+
+        private static bool IsFlagOn(string key, McpSettings s)
+        {
+            switch (key)
+            {
+                case "allowDelete": return s.AllowDelete;
+                case "allowRunCode": return s.AllowRunCode;
+                case "allowExportOverwrite": return s.AllowExportOverwrite;
+                default: return s.AllowWrites;
+            }
+        }
+    }
+
+    /// <summary>Adds the permission level to the text the AI reads in tools/list.</summary>
+    public static class ToolDescriptions
+    {
+        public static string Decorate(string description, PermissionLevel level, bool irreversible)
+        {
+            string text = description + " Permission: " + PermissionGate.Label(level);
+            if (level == PermissionLevel.Read)
+            {
+                return text + " (never changes the model).";
+            }
+            text += " (disabled unless " + PermissionGate.SettingFor(level) + " is true in settings.json; "
+                + "a disabled call returns an error and touches nothing).";
+            if (level != PermissionLevel.Export)
+            {
+                text += " dry_run defaults to true: the call only returns a preview (count, UniqueId + ElementId, before and after) and changes nothing; "
+                    + "pass dry_run=false to apply it as ONE undo step named 'BIMRadar: <action>'.";
+            }
+            if (irreversible)
+            {
+                text += " IRREVERSIBLE: cannot be undone with Ctrl+Z; Revit asks the user to confirm first.";
+            }
+            return text;
+        }
+    }
+}

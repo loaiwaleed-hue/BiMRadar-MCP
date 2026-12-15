@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using BIMRadar.Mcp.Revit.Safety;
 using BIMRadar.Mcp.Revit.Tools;
+using BIMRadar.Mcp.Revit.Tools.Write;
 using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Revit.Dispatch
@@ -30,6 +32,13 @@ namespace BIMRadar.Mcp.Revit.Dispatch
             if (tool == null)
             {
                 throw new RpcException(ErrorCodes.InvalidParams, "Unknown tool '" + name + "'. Use tools/list to see the available tools.");
+            }
+            // Write tools are gated (and audited) by the WriteRunner itself. Any other tool above 'read' is gated here,
+            // before it is even queued, so a disabled tool never reaches Revit's API thread.
+            if (!(tool is IWriteTool))
+            {
+                string denied = PermissionGate.Check(tool.Name, tool.Level, SafetyService.Settings());
+                if (denied != null) { throw new RpcException(ErrorCodes.Disabled, denied); }
             }
             return _dispatcher.Execute(tool, arguments, _timeoutMs());
         }

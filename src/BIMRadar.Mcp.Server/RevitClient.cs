@@ -247,6 +247,7 @@ namespace BIMRadar.Mcp.Server
                 case ErrorCodes.Busy:
                     return message + " (Revit is busy)";
                 case ErrorCodes.NoDocument:
+                case ErrorCodes.Disabled:
                     return message;
                 case ErrorCodes.Timeout:
                     return message + " The tool may still be running in Revit.";

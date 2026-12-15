@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using BIMRadar.Mcp.Shared;
 
@@ -21,16 +22,34 @@ namespace BIMRadar.Mcp.Server
         private readonly ISessionCatalog _catalog;
         private readonly ILinkFactory _factory;
         private readonly ILog _log;
+        private readonly Func<int, bool> _isRevitRunning;
 
         private IRevitLink _link;
         private long _nextId = 1;
         private List<object> _tools = new List<object>();
 
-        internal RevitClient(ISessionCatalog catalog, ILinkFactory factory, ILog log)
+        /// <param name="isRevitRunning">True when the given pid is a running Revit process. Injectable for tests.</param>
+        internal RevitClient(ISessionCatalog catalog, ILinkFactory factory, ILog log, Func<int, bool> isRevitRunning = null)
         {
             _catalog = catalog;
             _factory = factory;
             _log = log;
+            _isRevitRunning = isRevitRunning ?? IsRevitProcess;
+        }
+
+        /// <summary>True when the pid is a live process whose name contains "Revit".</summary>
+        internal static bool IsRevitProcess(int pid)
+        {
+            try
+            {
+                using (Process p = Process.GetProcessById(pid))
+                {
+                    return !p.HasExited && p.ProcessName.IndexOf("Revit", StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (System.ComponentModel.Win32Exception) { return false; }
         }
 
         internal SessionInfo Attached { get; private set; }
@@ -89,11 +108,19 @@ namespace BIMRadar.Mcp.Server
             {
                 int pid = Attached.Pid;
                 target = live.FirstOrDefault(s => s.Pid == pid);
+                if (target == null && _isRevitRunning(pid))
+                {
+                    // Revit is still open but its MCP listener is stopped (discovery entry removed). Do not
+                    // switch to another Revit silently; keep Attached so Start reconnects to the same session.
+                    _log.Info("Attached Revit session pid " + pid + " is running but MCP is stopped.");
+                    throw new ServerToolException("BIMRadar MCP is stopped in this Revit session (pid " + pid
+                        + ") \u2014 press Start on the BIMRadar MCP button in Revit, then try again.");
+                }
                 if (target == null)
                 {
                     _log.Info("Attached Revit session pid " + pid + " is gone.");
                     Attached = null;
-                    prefix = "The Revit session (pid " + pid + ") you were attached to is gone. ";
+                    prefix = "The Revit session (pid " + pid + ") you were attached to was closed. ";
                 }
                 else
                 {

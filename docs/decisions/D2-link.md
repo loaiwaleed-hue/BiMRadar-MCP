@@ -27,8 +27,9 @@ time (up to 8, each with its own hello/token handshake); their tool calls share 
 - **Drop = detach, reconnect on the next call.** If the pipe breaks (Revit closed, Stop pressed, Revit restarted),
   the server marks itself detached and on the **next tool call** re-reads the discovery files and reconnects
   (fresh token and pipe name) without the AI having to do anything.
-  - If the session it was attached to is gone and exactly one other session is live, it attaches to that one;
+  - If the session it was attached to was closed (its process is gone, or the pid is no longer a Revit) and exactly one other session is live, it attaches to that one;
     if several are live it returns an error asking the AI to choose with `attach_session`.
+  - If that Revit is still running but its MCP was stopped (discovery entry gone), the error says so and tells the user to press Start. The server does **not** switch to another Revit, and stays attached to the same session so Start reconnects.
   - A call is re-sent on a new connection **only if it provably never left the server** (the write failed).
     If the connection dies after the request was sent, the result is unknown, so the AI gets an error that says so
     and the call is **not** retried (important once write tools exist: no double execution).

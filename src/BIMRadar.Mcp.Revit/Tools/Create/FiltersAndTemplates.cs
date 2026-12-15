@@ -117,7 +117,7 @@ namespace BIMRadar.Mcp.Revit.Tools.CreateTools
                 var id = new ElementId(bic);
                 if (seenCats.Add(Ids.Of(id))) { catIds.Add(id); catNames.Add(display); }
             }
-            ISet<ElementId> filterableCategories = ParameterFilterUtilities.GetAllFilterableCategories();
+            ICollection<ElementId> filterableCategories = ParameterFilterUtilities.GetAllFilterableCategories();
             var filterableValues = new HashSet<long>();
             foreach (ElementId fc in filterableCategories) { filterableValues.Add(Ids.Of(fc)); }
             for (int i = 0; i < catIds.Count; i++)

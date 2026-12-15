@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BIMRadar.Mcp.Revit.Safety;
+using BIMRadar.Mcp.Revit.Tools.CreateTools;
+using BIMRadar.Mcp.Revit.Tools.ExportTools;
 using BIMRadar.Mcp.Revit.Tools.Modify;
 using BIMRadar.Mcp.Revit.Tools.Read;
 using BIMRadar.Mcp.Revit.Tools.ViewTools;
@@ -43,6 +45,29 @@ namespace BIMRadar.Mcp.Revit.Tools
             new HideElements(),
             new UnhideElements(),
             new OverrideColor(),
+            new CreateWall(),
+            new CreateFloor(),
+            new CreateCeiling(),
+            new CreateColumn(),
+            new CreateBeam(),
+            new CreateLevel(),
+            new CreateGrid(),
+            new CreateRoom(),
+            new CreateFloorPlan(),
+            new Create3dView(),
+            new CreateSection(),
+            new CreateElevation(),
+            new CreateSheet(),
+            new PlaceViewOnSheet(),
+            new CreateSchedule(),
+            new CreateViewFilter(),
+            new CreateViewTemplate(),
+            new CreateDimension(),
+            new CreateTag(),
+            new CreateTextNote(),
+            new PlaceFamilyInstance(),
+            new ExportPdf(),
+            new ExportIfc(),
             new Batch()
         };
 

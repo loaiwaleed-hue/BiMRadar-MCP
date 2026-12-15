@@ -98,6 +98,11 @@ namespace BIMRadar.Mcp.Revit.Tools
             internal string ApplyAdvice;
             /// <summary>Sentence for a preview of a script declared read-only; null = the run_code wording.</summary>
             internal string ReadOnlyAdvice;
+            /// <summary>
+            /// True only for a person using the ribbon (T10): the allowRunCode and allowWrites gates, which limit what an AI may do, are not checked.
+            /// Nothing else is skipped: the danger scan, the compile, the single undo step and the audit log all run, and the audit line says source=ribbon.
+            /// </summary>
+            internal bool SkipSettingsGates;
         }
 
         private static RunRequest Parse(Dictionary<string, object> args)
@@ -166,7 +171,7 @@ namespace BIMRadar.Mcp.Revit.Tools
 
             // 1. gate: any execution needs allowRunCode (a preview executes the code too)
             McpSettings settings = SafetyService.Settings();
-            if (!settings.AllowRunCode)
+            if (!req.SkipSettingsGates && !settings.AllowRunCode)
             {
                 string text = "'" + tool + "' is disabled. Nothing was run and nothing was changed. " + tool + " executes C# with the user's full rights, so even dry_run (a preview) is refused until allowRunCode is true in "
                     + settings.Path + " (applying changes also needs allowWrites). Changes apply on the next call, no Revit restart needed."
@@ -222,9 +227,11 @@ namespace BIMRadar.Mcp.Revit.Tools
 
             private readonly string _tool;
             private readonly string _undoAction;
+            private readonly bool _skipGates;
 
-            internal RunCodeOp(string tool, string undoAction, CompiledScript script, Dictionary<string, object> parameters, IList<DangerFinding> findings)
+            internal RunCodeOp(string tool, string undoAction, CompiledScript script, Dictionary<string, object> parameters, IList<DangerFinding> findings, bool skipGates)
             {
+                _skipGates = skipGates;
                 _tool = tool;
                 _undoAction = undoAction;
                 _script = script;
@@ -233,7 +240,8 @@ namespace BIMRadar.Mcp.Revit.Tools
             }
 
             public string Name { get { return _tool; } }
-            public PermissionLevel Level { get { return PermissionLevel.RunCode; } }
+            // A ribbon run is a person's own action: the write runner's gate is told this step needs no permission (Read always passes). Every other rule of the runner still applies.
+            public PermissionLevel Level { get { return _skipGates ? PermissionLevel.Read : PermissionLevel.RunCode; } }
             public bool Irreversible { get { return false; } }
             public string ActionTitle { get { return _undoAction; } }
 
@@ -276,7 +284,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             {
                 new WriteStep<UIApplication>
                 {
-                    Op = new RunCodeOp(req.ToolName, req.UndoAction, compiled.Script, req.Parameters, findings),
+                    Op = new RunCodeOp(req.ToolName, req.UndoAction, compiled.Script, req.Parameters, findings, req.SkipSettingsGates),
                     Arguments = new Dictionary<string, object>()
                 }
             };

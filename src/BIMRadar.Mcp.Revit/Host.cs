@@ -461,6 +461,7 @@ namespace BIMRadar.Mcp.Revit
                 {
                     sb.AppendLine("Tool requests served on the API thread: " + _dispatcher.RequestsServed);
                 }
+                sb.AppendLine("Routines dropdown: " + RoutinesRibbon.StatusLine + " (it works without the listener)");
                 sb.AppendLine("Discovery file: " + (_session != null ? SessionStore.FilePath(SessionsDir, _session.Pid) : "(none)"));
                 sb.AppendLine("Log: " + Logger.CurrentLogFile);
                 return sb.ToString();

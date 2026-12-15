@@ -171,6 +171,27 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(MenuSlotKind.Empty, m.At(2).Kind, "inside is an empty slot");
             });
 
+            Add("menu: the generated command file has exactly one class per slot, numbered 00..N-1, each running its own slot", () =>
+            {
+                string dir = AppContext.BaseDirectory;
+                string root = null;
+                for (int i = 0; i < 12 && dir != null; i++, dir = Path.GetDirectoryName(dir))
+                {
+                    if (File.Exists(Path.Combine(dir, "CONTEXT.md"))) { root = dir; break; }
+                }
+                True(root != null, "repository root found from the test folder");
+                string text = File.ReadAllText(Path.Combine(root, "src", "BIMRadar.Mcp.Revit", "UI", "Routines", "RoutineSlotCommands.cs"));
+                var classes = System.Text.RegularExpressions.Regex.Matches(text, @"public sealed class RoutineSlot(\d\d) : IExternalCommand");
+                Equal(RoutineMenu.DefaultSlots, classes.Count, "one command class per slot (run tools/gen_routine_slots.py after changing DefaultSlots)");
+                for (int i = 0; i < classes.Count; i++)
+                {
+                    Equal(i.ToString("00"), classes[i].Groups[1].Value, "class " + i + " is numbered in order");
+                    True(text.Contains("RoutineLauncher.RunSlot(commandData.Application, " + i + ");"), "class " + i + " runs slot " + i);
+                    True(text.Contains("typeof(RoutineSlot" + i.ToString("00") + ")"), "class " + i + " is in the type pool");
+                }
+                True(text.Contains("[Transaction(TransactionMode.Manual)]"), "slot commands may open transactions");
+            });
+
             // ---------------------------------------------------------------- manage: search
 
             Add("search: every word must match name, id, group, description, author, store or error, ignoring case", () =>

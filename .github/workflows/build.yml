@@ -172,6 +172,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
           Get-ChildItem out | Format-Table Name, Length
 
+      - name: DEBUG task switches
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          foreach ($t in @('/TASKS=claude,addin2025', '/TASKS=addin2025', '/MERGETASKS=addin2025', '/TASKS=addin2024,addin2025,addin2026', '/TASKS="addin2025,claude"', '/TASKS=!claude')) {
+            $log = Join-Path $env:TEMP ('dbg-' + [guid]::NewGuid().ToString('N') + '.log')
+            $p = Start-Process "out/BIMRadar-MCP-Setup-$env:VERSION.exe" -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$log",$t) -Wait -PassThru
+            "$t -> exit $($p.ExitCode): " + ((Get-Content $log | Select-String 'Selected tasks') -join '')
+          }
+
       - name: Smoke test the wizard (silent install, re-run, locked exe, uninstall)
         shell: pwsh
         env:

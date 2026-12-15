@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BIMRadar.Mcp.Revit.Safety;
 using BIMRadar.Mcp.Revit.Tools.Read;
+using BIMRadar.Mcp.Revit.Tools.ViewTools;
 using BIMRadar.Mcp.Revit.Tools.Write;
 using BIMRadar.Mcp.Shared;
 
@@ -14,7 +15,24 @@ namespace BIMRadar.Mcp.Revit.Tools
         private static readonly List<ITool> Tools = new List<ITool>
         {
             new GetProjectInfo(),
+            new ListCategories(),
+            new ListLevels(),
+            new ListViews(),
+            new ListSheets(),
+            new ListRooms(),
+            new ListElementTypes(),
+            new QueryElements(),
+            new GetElement(),
+            new GetSelection(),
+            new GetModelWarnings(),
+            new SelectElements(),
+            new ExportViewImage(),
             new SetParameter(),
+            new IsolateElements(),
+            new ResetIsolate(),
+            new HideElements(),
+            new UnhideElements(),
+            new OverrideColor(),
             new Batch()
         };
 

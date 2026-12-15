@@ -9,7 +9,8 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
-    [Parameter(Mandatory = $true)][string]$Version
+    [Parameter(Mandatory = $true)][string]$Version,
+    [string]$Stage = 'stage'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -94,5 +95,22 @@ $j = Read-Cfg
 Assert (-not ($j.mcpServers.PSObject.Properties.Name -contains 'bimradar')) 'bimradar entry removed'
 Assert ($j.mcpServers.other.command -eq 'npx' -and $j.theme -eq 'dark') 'other server and settings still kept'
 Assert (Test-Path $settings) 'user settings kept'
+# 6. the silent script route (install.ps1 from the release zip layout)
+$script = (Resolve-Path (Join-Path $Stage 'install.ps1')).Path
+& $script -Silent -NoPyRevit
+Assert ($LASTEXITCODE -eq 0) 'install.ps1 -Silent exits 0'
+Assert ((Test-Path $addinManifest) -and (Test-Path $addinDll)) 'install.ps1 installed the Revit 2025 add-in'
+Assert (-not (Test-Path $addin2024)) 'install.ps1 skipped Revit 2024 (not found)'
+Assert ((Read-Cfg).mcpServers.bimradar.command -eq $plainExe) 'install.ps1 connected Claude'
+Assert ((Read-Cfg).mcpServers.other.command -eq 'npx') 'install.ps1 kept the other server'
+& $script -Silent
+Assert (@((Read-Cfg).mcpServers.PSObject.Properties).Count -eq 2) 'install.ps1 re-run: still two servers'
+& $script -Uninstall -Silent
+Assert ($LASTEXITCODE -eq 0) 'install.ps1 -Uninstall exits 0'
+Assert (-not (Test-Path $addinManifest)) 'install.ps1 -Uninstall removed the add-in'
+Assert (-not ((Read-Cfg).mcpServers.PSObject.Properties.Name -contains 'bimradar')) 'install.ps1 -Uninstall removed only bimradar'
+Assert ((Read-Cfg).mcpServers.other.command -eq 'npx') 'other server still kept'
+Assert (Test-Path $settings) 'settings kept without -RemoveData'
+
 Remove-Item $fakeRevit -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host 'Installer smoke test passed.'

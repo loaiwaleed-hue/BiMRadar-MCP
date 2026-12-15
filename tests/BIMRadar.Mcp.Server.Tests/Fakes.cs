@@ -146,9 +146,12 @@ namespace BIMRadar.Mcp.Server.Tests
         public readonly McpServer Server;
         private long _id;
 
+        /// <summary>Pids the fake process probe reports as a running Revit (default: none, so a missing session means closed).</summary>
+        public readonly HashSet<int> RunningRevitPids = new HashSet<int>();
+
         public Harness()
         {
-            Client = new RevitClient(Catalog, Factory, Log);
+            Client = new RevitClient(Catalog, Factory, Log, pid => RunningRevitPids.Contains(pid));
             Server = new McpServer(Client, "9.9.9", Log);
         }
 

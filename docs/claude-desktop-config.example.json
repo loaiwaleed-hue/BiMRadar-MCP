@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bimradar": {
+      "command": "C:\\Users\\YOUR_USER_NAME\\AppData\\Local\\BIMRadar\\Mcp\\server\\BIMRadar.Mcp.Server.exe",
+      "args": []
+    }
+  }
+}

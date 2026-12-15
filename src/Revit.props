@@ -43,6 +43,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>$(MSBuildThisFileDirectory)..\dist\$(RevitShort)\</OutputPath>
   </PropertyGroup>

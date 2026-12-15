@@ -20,6 +20,42 @@ jobs:
       - name: Run BIMRadar.Mcp.Shared tests
         run: dotnet run --project tests/BIMRadar.Mcp.Shared.Tests -c Release
 
+      - name: Run BIMRadar.Mcp.Server tests
+        run: dotnet run --project tests/BIMRadar.Mcp.Server.Tests -c Release
+
+  server:
+    name: server exe (win-x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish BIMRadar.Mcp.Server (self-contained single file)
+        run: >
+          dotnet publish src/BIMRadar.Mcp.Server/BIMRadar.Mcp.Server.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o publish/server
+
+      - name: Smoke test the exe (initialize over stdio, size)
+        shell: pwsh
+        run: |
+          $exe = 'publish/server/BIMRadar.Mcp.Server.exe'
+          "Size: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB)
+          $msg = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+          $out = $msg | & $exe 2>$null
+          "stdout: $out"
+          if (-not ($out -match '"name":"bimradar-mcp"')) { throw 'initialize reply missing serverInfo' }
+          if (($out | Measure-Object -Line).Lines -ne 1) { throw 'unexpected extra stdout output' }
+
+      - name: Upload BIMRadar.Mcp.Server-win-x64
+        uses: actions/upload-artifact@v6
+        with:
+          name: BIMRadar.Mcp.Server-win-x64
+          path: publish/server/BIMRadar.Mcp.Server.exe
+          if-no-files-found: error
+
   build:
     runs-on: windows-latest
     strategy:

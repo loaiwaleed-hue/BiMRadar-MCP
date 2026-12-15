@@ -133,6 +133,55 @@ namespace BIMRadar.Mcp.Shared
             }
         }
 
+        /// <summary>
+        /// Sets (or, with an empty text, removes) only the "teamRoutinesFolder" key and leaves every other key, its value and the key order as they are
+        /// (the permission gates are never touched). The Manage window uses this; saving a path is a person's action, so it needs no gate.
+        /// The path is stored as typed (environment variables such as %USERPROFILE% stay unexpanded). Returns null when done, otherwise a message and nothing changed.
+        /// A file that is not valid JSON is never overwritten. The write is atomic (temp file in the same folder, then replace) and keeps the previous version as settings.json.bak.
+        /// </summary>
+        public string SetTeamRoutinesFolder(string folder)
+        {
+            try
+            {
+                string value = string.IsNullOrWhiteSpace(folder) ? null : folder.Trim();
+                if (value != null && value.IndexOfAny(new[] { '\0', '\r', '\n', '"' }) >= 0) { return "the folder path contains characters that are not allowed"; }
+
+                if (!File.Exists(_path)) { Load(); }   // creates the file with the safe defaults
+                Dictionary<string, object> current;
+                try { current = Json.Parse(File.ReadAllText(_path, Encoding.UTF8)) as Dictionary<string, object>; }
+                catch (JsonParseException ex) { return "settings.json is not valid JSON (" + ex.Message + "), so it was not changed. Fix the file first."; }
+                if (current == null) { return "settings.json must contain a JSON object, so it was not changed."; }
+
+                const string key = "teamRoutinesFolder";
+                var updated = new Dictionary<string, object>();
+                bool placed = false;
+                foreach (KeyValuePair<string, object> kv in current)
+                {
+                    if (kv.Key != key) { updated[kv.Key] = kv.Value; continue; }
+                    if (value != null) { updated[key] = value; }
+                    placed = true;
+                }
+                if (!placed && value != null) { updated[key] = value; }
+
+                string text = Routines.RoutineJson.WriteIndented(updated);
+                string temp = _path + ".tmp-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.WriteAllText(temp, text, new UTF8Encoding(false));
+                    File.Replace(temp, _path, _path + ".bak");
+                }
+                finally
+                {
+                    try { if (File.Exists(temp)) { File.Delete(temp); } } catch (Exception) { }
+                }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return "settings.json could not be changed (" + ex.GetType().Name + ": " + ex.Message + ")";
+            }
+        }
+
         private static bool Flag(Dictionary<string, object> d, string key, List<string> bad)
         {
             object v;

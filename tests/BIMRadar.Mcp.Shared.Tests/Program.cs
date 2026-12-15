@@ -51,6 +51,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterCreateLogic();
             RegisterCodeEngine();
             RegisterRoutines();
+            RegisterRoutineUi();
 
             int failed = 0;
             foreach (var t in Tests)

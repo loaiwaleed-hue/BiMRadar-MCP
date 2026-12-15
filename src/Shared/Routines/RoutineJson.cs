@@ -38,8 +38,14 @@ namespace BIMRadar.Mcp.Shared.Routines
 
         public static string ToJson(RoutineDefinition d)
         {
+            return WriteIndented(ToDictionary(d));
+        }
+
+        /// <summary>Any JSON value (dictionary, list, scalar) as indented text with a trailing newline, in the same style as routine.json. Key order is the dictionary's order.</summary>
+        public static string WriteIndented(object value)
+        {
             var sb = new StringBuilder();
-            Write(sb, ToDictionary(d), 0);
+            Write(sb, value, 0);
             sb.Append('\n');
             return sb.ToString();
         }

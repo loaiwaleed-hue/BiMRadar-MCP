@@ -176,10 +176,13 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          foreach ($t in @('/TASKS=claude,addin2025', '/TASKS=addin2025', '/MERGETASKS=addin2025', '/TASKS=addin2024,addin2025,addin2026', '/TASKS="addin2025,claude"', '/TASKS=!claude')) {
+          foreach ($t in @('/TASKS=addin2025,claude', '/TASKS=claude', '/TASKS=claude,addin2025', '/TASKS=addin2025,addin2024', '/TASKS=*addin2025')) {
             $log = Join-Path $env:TEMP ('dbg-' + [guid]::NewGuid().ToString('N') + '.log')
             $p = Start-Process "out/BIMRadar-MCP-Setup-$env:VERSION.exe" -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$log",$t) -Wait -PassThru
-            "$t -> exit $($p.ExitCode): " + ((Get-Content $log | Select-String 'Selected tasks') -join '')
+            "=== $t -> exit $($p.ExitCode)"
+            Get-Content $log | Select-String 'Selected tasks|  item ' | ForEach-Object { $_.Line.Substring(24) }
+            Start-Process "$env:LOCALAPPDATA\BIMRadar\Mcp\unins000.exe" -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait
+            Start-Sleep -Seconds 4
           }
 
       - name: Smoke test the wizard (silent install, re-run, locked exe, uninstall)

@@ -37,7 +37,7 @@ If the server exe is somehow still in use, the installer puts the new version in
 
 ### Permissions
 All four switches in `%APPDATA%\BIMRadar\Mcp\settings.json` are **on** by default (a missing file or a missing key means on); `dry_run` previews, the delete preview and one Ctrl+Z per action still protect you.
-Setup creates the file with every switch on only when it does not exist yet and never changes an existing one. A switch is turned off by setting it to `false`.
+Setup creates the file with every switch on only when it does not exist yet and never changes an existing one, with one exception: the all-off file that earlier builds generated automatically (untouched by you) is upgraded to all on, by Setup and by the add-in at Revit start-up. A switch is turned off by setting it to `false`.
 
 Other MCP clients, for example Claude Code: `claude mcp add bimradar -- "%LOCALAPPDATA%\BIMRadar\Mcp\server\BIMRadar.Mcp.Server.exe"`.
 

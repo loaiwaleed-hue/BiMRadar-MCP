@@ -32,6 +32,7 @@ namespace BIMRadar.Mcp.Revit
         {
             try
             {
+                UpgradeOldSettings(route);
                 Thread.Sleep(5000); // let Revit finish starting first
                 HealReport report = ClaudeSelfHeal.Run(
                     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -48,6 +49,24 @@ namespace BIMRadar.Mcp.Revit
             catch (Exception ex)
             {
                 Logger.Error(route, "Claude self-heal failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// A settings.json that is exactly the old automatic default (every switch false) becomes all on; a file the user changed is left alone.
+        /// Same safe write as the Setup (src/Shared/Settings.cs). Logged to the BIMRadar log.
+        /// </summary>
+        private static void UpgradeOldSettings(string route)
+        {
+            try
+            {
+                string note;
+                if (new SettingsStore(SettingsStore.DefaultPath()).UpgradeOldDefault(out note)) { Logger.Info(route, "Settings: " + note); }
+                else if (note != null) { Logger.Error(route, "Settings: " + note); }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(route, "Settings upgrade failed: " + ex.GetType().Name + ": " + ex.Message);
             }
         }
 

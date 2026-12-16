@@ -216,7 +216,13 @@ namespace BIMRadar.Mcp.Shared
                 bool usable;
                 try { usable = Json.Parse(File.ReadAllText(_path, Encoding.UTF8)) is Dictionary<string, object>; }
                 catch (JsonParseException) { usable = false; }
-                if (usable) { note = "kept your existing " + _path + " unchanged"; return true; }
+                if (usable)
+                {
+                    string up;
+                    if (UpgradeOldDefault(out up)) { note = up; return true; }
+                    note = up ?? "kept your existing " + _path + " unchanged";
+                    return true;
+                }
                 string copy = _path + ".invalid-" + now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
                 File.Copy(_path, copy, true);
                 WriteDefaults();
@@ -230,11 +236,67 @@ namespace BIMRadar.Mcp.Shared
             }
         }
 
-        private void WriteDefaults()
+        /// <summary>The _note of the file that earlier builds generated (all four switches false).</summary>
+        internal const string OldDefaultNote = "BIMRadar MCP permission gates. Set a value to true to allow it. Changes apply on the next tool call, no Revit restart needed.";
+
+        /// <summary>
+        /// True when the file is exactly what the earlier builds generated on their own: the four allow* keys all false, the generated _note,
+        /// an absent or empty teamRoutinesFolder and no other key. Anything the user changed or added makes it false.
+        /// </summary>
+        internal static bool IsOldGeneratedDefault(Dictionary<string, object> d)
         {
-            string dir = System.IO.Path.GetDirectoryName(_path);
-            if (!string.IsNullOrEmpty(dir)) { Directory.CreateDirectory(dir); }
-            const string text =
+            if (d == null) { return false; }
+            foreach (string k in Keys)
+            {
+                object v;
+                if (!d.TryGetValue(k, out v) || !(v is bool) || (bool)v) { return false; }
+            }
+            foreach (KeyValuePair<string, object> kv in d)
+            {
+                if (Array.IndexOf(Keys, kv.Key) >= 0) { continue; }
+                if (kv.Key == "_note") { if (!string.Equals(kv.Value as string, OldDefaultNote, StringComparison.Ordinal)) { return false; } continue; }
+                if (kv.Key == "teamRoutinesFolder") { if (kv.Value == null || (kv.Value is string && ((string)kv.Value).Trim().Length == 0)) { continue; } return false; }
+                return false;
+            }
+            return d.ContainsKey("_note");
+        }
+
+        /// <summary>
+        /// Upgrades a settings file that is exactly the old generated default (all switches false) to all ON, with the same safe write as the other edits
+        /// (temp file in the same folder, atomic replace, the previous version kept as settings.json.bak). Any file the user changed is left alone.
+        /// Never throws. Returns true when the file was upgraded; note says what happened (null when there was nothing to do).
+        /// </summary>
+        public bool UpgradeOldDefault(out string note)
+        {
+            note = null;
+            try
+            {
+                if (!File.Exists(_path)) { return false; }
+                Dictionary<string, object> d;
+                try { d = Json.Parse(File.ReadAllText(_path, Encoding.UTF8)) as Dictionary<string, object>; }
+                catch (JsonParseException) { return false; }
+                if (!IsOldGeneratedDefault(d)) { return false; }
+                string temp = _path + ".tmp-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.WriteAllText(temp, DefaultText, new UTF8Encoding(false));
+                    File.Replace(temp, _path, _path + ".bak");
+                }
+                finally
+                {
+                    try { if (File.Exists(temp)) { File.Delete(temp); } } catch (Exception) { }
+                }
+                note = "upgraded " + _path + " from the old automatic default (every switch off) to every switch on (previous file: settings.json.bak)";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                note = "could not upgrade " + _path + " (" + ex.GetType().Name + ": " + ex.Message + ")";
+                return false;
+            }
+        }
+
+        private const string DefaultText =
                 "{\n"
                 + "  \"_note\": \"BIMRadar MCP permission switches. All are on by default; set one to false to turn it off. A missing key means on. Changes apply on the next tool call, no Revit restart needed.\",\n"
                 + "  \"allowWrites\": true,\n"
@@ -242,6 +304,12 @@ namespace BIMRadar.Mcp.Shared
                 + "  \"allowRunCode\": true,\n"
                 + "  \"allowExportOverwrite\": true\n"
                 + "}\n";
+
+        private void WriteDefaults()
+        {
+            string dir = System.IO.Path.GetDirectoryName(_path);
+            if (!string.IsNullOrEmpty(dir)) { Directory.CreateDirectory(dir); }
+            string text = DefaultText;
             File.WriteAllText(_path, text, new UTF8Encoding(false));
         }
     }

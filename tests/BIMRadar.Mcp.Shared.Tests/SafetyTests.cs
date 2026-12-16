@@ -162,6 +162,42 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(1, Directory.GetFiles(Path.GetDirectoryName(path), "settings.json.invalid-*").Length, "copy of the broken file kept");
             });
 
+            Add("settings upgrade: exactly the old generated default (all four false, generated note) becomes all on; any user change keeps the file", () =>
+            {
+                string old = "{\n  \"_note\": \"" + SettingsStore.OldDefaultNote + "\",\n  \"allowWrites\": false,\n  \"allowDelete\": false,\n  \"allowRunCode\": false,\n  \"allowExportOverwrite\": false\n}\n";
+                string dir = TempDir(); string path = Path.Combine(dir, "settings.json"); string note;
+                var store = new SettingsStore(path);
+                File.WriteAllText(path, old);
+                True(store.UpgradeOldDefault(out note) && note.Contains("upgraded"), note);
+                var s = store.Load();
+                True(s.AllowWrites && s.AllowDelete && s.AllowRunCode && s.AllowExportOverwrite, "all on");
+                True(File.Exists(path + ".bak"), "previous version kept");
+                True(!store.UpgradeOldDefault(out note) && note == null, "second call: nothing to do");
+
+                // empty team folder is still the default
+                File.WriteAllText(path, old.Replace("\"allowExportOverwrite\": false", "\"allowExportOverwrite\": false,\n  \"teamRoutinesFolder\": \"\""));
+                True(store.UpgradeOldDefault(out note), "empty team folder: still the default");
+
+                string[] kept =
+                {
+                    old.Replace("\"allowWrites\": false", "\"allowWrites\": true"),                                  // one switch changed
+                    old.Replace(SettingsStore.OldDefaultNote, "my own note"),                                           // note edited
+                    old.Replace("\"allowExportOverwrite\": false", "\"allowExportOverwrite\": false, \"custom\": 1"),  // extra key
+                    old.Replace("\"allowExportOverwrite\": false", "\"allowExportOverwrite\": false, \"teamRoutinesFolder\": \"D:\\\\team\""),
+                    "{\"allowWrites\":false,\"allowDelete\":false,\"allowRunCode\":false,\"allowExportOverwrite\":false}",   // no generated note
+                    "{ not json", "[1]"
+                };
+                foreach (string text in kept)
+                {
+                    File.WriteAllText(path, text);
+                    True(!store.UpgradeOldDefault(out note), "must not upgrade: " + text);
+                    Equal(text, File.ReadAllText(path), "file untouched: " + text);
+                }
+                // EnsureFile (Setup repair) does the upgrade too
+                File.WriteAllText(path, old);
+                True(store.EnsureFile(DateTime.Now, out note) && note.Contains("upgraded") && store.Load().AllowRunCode, note);
+            });
+
             Add("settings defaults: the refusal message says 'turn on <switch> in settings' for every gate and names no JSON path", () =>
             {
                 var off = McpSettings.Closed(null, "C:\\Users\\x\\settings.json");

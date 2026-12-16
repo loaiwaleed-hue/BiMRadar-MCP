@@ -176,6 +176,23 @@ Assert ($st.allowWrites -eq $true -and $st.allowDelete -eq $true -and $st.allowR
 Assert ((Run-Setup 'addin2025,claude') -eq 0) 'repair run with a settings file exits 0'
 Assert ((Get-Content $settings -Raw).Trim() -eq '{"allowWrites":false,"allowDelete":false}') 'an existing settings.json is never changed by Setup'
 
+# 4f. an old automatically generated settings.json (every switch false) is upgraded to all on; a file the user changed is kept
+$oldDefault = "{`n  `"_note`": `"BIMRadar MCP permission gates. Set a value to true to allow it. Changes apply on the next tool call, no Revit restart needed.`",`n  `"allowWrites`": false,`n  `"allowDelete`": false,`n  `"allowRunCode`": false,`n  `"allowExportOverwrite`": false`n}`n"
+[System.IO.File]::WriteAllText($settings, $oldDefault)
+Assert ((Run-Setup 'addin2025,claude') -eq 0) 'setup over the old default settings exits 0'
+$st = Get-Content $settings -Raw | ConvertFrom-Json
+Assert ($st.allowWrites -eq $true -and $st.allowDelete -eq $true -and $st.allowRunCode -eq $true -and $st.allowExportOverwrite -eq $true) 'the old all-off default settings.json became all on'
+Assert ((LogText) -match 'upgraded .*settings.json') 'install.log says the settings file was upgraded'
+$edited = $oldDefault -replace '"allowDelete": false', '"allowDelete": true'
+[System.IO.File]::WriteAllText($settings, $edited)
+Assert ((Run-Setup 'addin2025,claude') -eq 0) 'setup over a user-edited settings file exits 0'
+Assert ([System.IO.File]::ReadAllText($settings) -eq $edited) 'a user-edited settings.json is kept exactly as it is'
+$editedOff = $oldDefault.Replace('"_note": "BIMRadar MCP permission gates. Set a value to true to allow it. Changes apply on the next tool call, no Revit restart needed."', '"_note": "mine"')
+[System.IO.File]::WriteAllText($settings, $editedOff)
+Assert ((Run-Setup 'addin2025,claude') -eq 0) 'setup over an all-off file with a changed note exits 0'
+Assert ([System.IO.File]::ReadAllText($settings) -eq $editedOff) 'an all-off file the user touched is kept (all off)'
+Remove-Item "$settings.bak" -Force -ErrorAction SilentlyContinue
+
 # 5. uninstall
 $unins = Join-Path $app 'unins000.exe'
 Assert (Test-Path $unins) 'uninstaller present'

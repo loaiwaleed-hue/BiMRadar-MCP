@@ -493,6 +493,17 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(!RoutineEditing.TryParseParameters("[ {\"name\":\"a\",\"type\":\"nope\"} ]", out back, out error) && error.Contains("unknown type"), "unknown type: " + error);
             });
 
+            Add("editing: Duplicate to my routines is only for a valid team routine", () =>
+            {
+                var team = new RoutineEntry { Store = RoutineStore.Team, Id = "a", Definition = new RoutineDefinition { Name = "A" } };
+                var mine = new RoutineEntry { Store = RoutineStore.Personal, Id = "b", Definition = new RoutineDefinition { Name = "B" } };
+                var broken = new RoutineEntry { Store = RoutineStore.Team, Id = "c", Error = "bad" };
+                True(RoutineEditing.CanDuplicateToPersonal(team), "team: yes");
+                True(!RoutineEditing.CanDuplicateToPersonal(mine), "personal: no");
+                True(!RoutineEditing.CanDuplicateToPersonal(broken), "invalid team routine: no");
+                True(!RoutineEditing.CanDuplicateToPersonal(null), "nothing selected: no");
+            });
+
             Add("editing: duplicate team to personal keeps the id when free, else adds -copy; the original is untouched", () =>
             {
                 string dir = TempDir();
@@ -637,7 +648,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     string fresh = Path.Combine(dir, "new", "settings.json");
                     True(new SettingsStore(fresh).SetTeamRoutinesFolder("D:\\\\x") == null, "missing file: created");
                     McpSettings s = new SettingsStore(fresh).Load();
-                    True(!s.AllowWrites && !s.AllowRunCode && s.TeamRoutinesFolder == "D:\\\\x", "defaults closed, folder set");
+                    True(s.AllowWrites && s.AllowRunCode && s.TeamRoutinesFolder == "D:\\\\x", "defaults all on, folder set");
 
                     True(new SettingsStore(fresh).SetTeamRoutinesFolder("D:\\\\a\"b") != null, "a quote in the path is refused");
                     Equal("D:\\\\x", new SettingsStore(fresh).Load().TeamRoutinesFolder, "refused change left the old value");

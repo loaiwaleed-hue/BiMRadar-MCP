@@ -6,7 +6,8 @@ using System.Text;
 namespace BIMRadar.Mcp.Shared
 {
     /// <summary>
-    /// The permission gates from settings.json. Everything is off by default (read-only server).
+    /// The permission gates from settings.json. Everything is ON by default (decision of the owner, 2026-12-16, amends the T4 default): a missing file or a missing key means on; only an explicit false turns a gate off.
+    /// The safety nets stay: dry_run previews, one Ctrl+Z per action, the delete preview, the danger scan and the audit log.
     /// Immutable snapshot: the file is read again at every call, so the user can flip a gate without restarting Revit.
     /// </summary>
     public sealed class McpSettings
@@ -46,6 +47,12 @@ namespace BIMRadar.Mcp.Shared
             AllowExportOverwrite = exportOverwrite;
             Problem = problem;
             Path = path;
+        }
+
+        /// <summary>Every switch on (the default of a new install and of a missing file).</summary>
+        public static McpSettings AllOn(string path)
+        {
+            return new McpSettings(true, true, true, true, null, path);
         }
 
         public static McpSettings Closed(string problem, string path)
@@ -88,7 +95,7 @@ namespace BIMRadar.Mcp.Shared
             return System.IO.Path.Combine(appData, "BIMRadar", "Mcp", "settings.json");
         }
 
-        /// <summary>Never throws. A missing file is created with safe defaults; an unusable file closes every gate.</summary>
+        /// <summary>Never throws. A missing file is created with every switch on; a missing key means on; an unusable file closes every gate.</summary>
         public McpSettings Load()
         {
             try
@@ -96,7 +103,7 @@ namespace BIMRadar.Mcp.Shared
                 if (!File.Exists(_path))
                 {
                     WriteDefaults();
-                    return McpSettings.Closed(null, _path);
+                    return McpSettings.AllOn(_path);
                 }
 
                 object parsed;
@@ -185,10 +192,42 @@ namespace BIMRadar.Mcp.Shared
         private static bool Flag(Dictionary<string, object> d, string key, List<string> bad)
         {
             object v;
-            if (!d.TryGetValue(key, out v) || v == null) { return false; }
+            if (!d.TryGetValue(key, out v) || v == null) { return true; } // a missing key means on (the default)
             if (v is bool) { return (bool)v; }
             bad.Add(key);
             return false; // anything unclear means closed
+        }
+
+        /// <summary>
+        /// Used by the Setup (also when it is run again as a repair). A missing file is created with every switch on. A file that exists and parses is never
+        /// changed. A file that cannot be used (not valid JSON, not an object) is copied to settings.json.invalid-&lt;time&gt; and replaced by the defaults,
+        /// because BIMRadar keeps every gate closed while the file is unusable. Returns false only when nothing could be written.
+        /// </summary>
+        public bool EnsureFile(DateTime now, out string note)
+        {
+            try
+            {
+                if (!File.Exists(_path))
+                {
+                    WriteDefaults();
+                    note = "created " + _path + " with every switch on";
+                    return true;
+                }
+                bool usable;
+                try { usable = Json.Parse(File.ReadAllText(_path, Encoding.UTF8)) is Dictionary<string, object>; }
+                catch (JsonParseException) { usable = false; }
+                if (usable) { note = "kept your existing " + _path + " unchanged"; return true; }
+                string copy = _path + ".invalid-" + now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                File.Copy(_path, copy, true);
+                WriteDefaults();
+                note = _path + " was not usable; a copy is at " + copy + " and the file was recreated with every switch on";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                note = "could not write " + _path + " (" + ex.GetType().Name + ": " + ex.Message + ")";
+                return false;
+            }
         }
 
         private void WriteDefaults()
@@ -197,11 +236,11 @@ namespace BIMRadar.Mcp.Shared
             if (!string.IsNullOrEmpty(dir)) { Directory.CreateDirectory(dir); }
             const string text =
                 "{\n"
-                + "  \"_note\": \"BIMRadar MCP permission gates. Set a value to true to allow it. Changes apply on the next tool call, no Revit restart needed.\",\n"
-                + "  \"allowWrites\": false,\n"
-                + "  \"allowDelete\": false,\n"
-                + "  \"allowRunCode\": false,\n"
-                + "  \"allowExportOverwrite\": false\n"
+                + "  \"_note\": \"BIMRadar MCP permission switches. All are on by default; set one to false to turn it off. A missing key means on. Changes apply on the next tool call, no Revit restart needed.\",\n"
+                + "  \"allowWrites\": true,\n"
+                + "  \"allowDelete\": true,\n"
+                + "  \"allowRunCode\": true,\n"
+                + "  \"allowExportOverwrite\": true\n"
                 + "}\n";
             File.WriteAllText(_path, text, new UTF8Encoding(false));
         }

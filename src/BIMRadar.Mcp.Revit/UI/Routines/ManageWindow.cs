@@ -426,7 +426,8 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             _save.IsEnabled = valid && _editable && _dirty;
             _run.IsEnabled = valid && !_dirty;
             _run.ToolTip = _dirty ? "Save your changes first: Run uses the saved routine" : "Run this routine now (asks for parameters and confirmation like the dropdown does)";
-            _duplicate.IsEnabled = valid && !_dirty;
+            _duplicate.IsEnabled = RoutineEditing.CanDuplicateToPersonal(_current) && !_dirty;
+            _duplicate.ToolTip = _current != null && _current.Store == RoutineStore.Team ? "Copy this team routine into your own routines" : "Only team routines can be duplicated; this one is already yours";
             _delete.IsEnabled = _current != null && _current.StoreWritable;
             _delete.ToolTip = "Move the routine's folder to .trash (it is never erased)";
         }
@@ -559,7 +560,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
 
         private void OnDuplicate()
         {
-            if (_current == null || !_current.IsValid) { return; }
+            if (!RoutineEditing.CanDuplicateToPersonal(_current)) { return; }
             try
             {
                 RoutineEntry copy = RoutineEditing.Duplicate(_current, _service.Catalog.Personal);

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Server
 {
@@ -59,7 +60,12 @@ namespace BIMRadar.Mcp.Server
                 text.WriteLine("Unexpected error: " + ex.Message);
                 rc = 1;
             }
-            Console.Out.Write(text.ToString());
+            string outFile = ClaudeCli.OutFile(args);
+            if (outFile != null)
+            {
+                try { File.WriteAllText(outFile, text.ToString(), new UTF8Encoding(false)); } catch (Exception) { }
+            }
+            if (!ClaudeCli.Quiet(args)) { Console.Out.Write(text.ToString()); }
             try
             {
                 Directory.CreateDirectory(FileStderrLog.LogDir);

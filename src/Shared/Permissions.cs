@@ -57,7 +57,7 @@ namespace BIMRadar.Mcp.Shared
             if (own != null && own != "allowWrites" && !IsFlagOn(own, s)) { missing.Add(own); }
 
             string text = "'" + toolName + "' is a " + Label(level) + " tool and it is disabled. Nothing was changed. "
-                + "To enable it, set " + string.Join(" and ", missing.ToArray()) + " to true in " + s.Path
+                + "To enable it, turn on " + string.Join(" and ", missing.ToArray()) + " in settings"
                 + " (changes apply on the next call, no Revit restart needed).";
             if (s.Problem != null) { text += " Note: " + s.Problem + "."; }
             return text;

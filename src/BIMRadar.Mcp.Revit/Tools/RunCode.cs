@@ -173,8 +173,8 @@ namespace BIMRadar.Mcp.Revit.Tools
             McpSettings settings = SafetyService.Settings();
             if (!req.SkipSettingsGates && !settings.AllowRunCode)
             {
-                string text = "'" + tool + "' is disabled. Nothing was run and nothing was changed. " + tool + " executes C# with the user's full rights, so even dry_run (a preview) is refused until allowRunCode is true in "
-                    + settings.Path + " (applying changes also needs allowWrites). Changes apply on the next call, no Revit restart needed."
+                string text = "'" + tool + "' is disabled. Nothing was run and nothing was changed. " + tool + " executes C# with the user's full rights, so even dry_run (a preview) is refused until you turn on allowRunCode in settings"
+                    + " (applying changes also needs allowWrites). Changes apply on the next call, no Revit restart needed."
                     + (settings.Problem != null ? " Note: " + settings.Problem + "." : "");
                 SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "denied", text, null);
                 throw new RpcException(ErrorCodes.Disabled, text);
@@ -392,7 +392,7 @@ namespace BIMRadar.Mcp.Revit.Tools
                     d["canApply"] = ok;
                     note += canApply
                         ? (req.ApplyAdvice ?? "To apply, call again with the same source, modifies_model=true and dry_run=false: one undo step '" + undoName + "'.")
-                        : "Applying is disabled: set allowWrites to true in " + settings.Path + ".";
+                        : "Applying is disabled: turn on allowWrites in settings.";
                 }
                 else
                 {

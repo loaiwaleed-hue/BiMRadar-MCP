@@ -37,6 +37,9 @@ WizardStyle=modern
 UninstallDisplayName=BIMRadar MCP
 SetupLogging=yes
 CloseApplications=no
+; Every run starts from the defaults (all tasks ticked where they apply), so running Setup again repairs everything and a task that was
+; unticked or greyed out once is never remembered as "off".
+UsePreviousTasks=no
 RestartApplications=no
 
 [Languages]
@@ -50,12 +53,14 @@ Name: "addin2025"; Description: "Revit 2025 add-in"; GroupDescription: "Revit ad
 Name: "addin2026"; Description: "Revit 2026 add-in"; GroupDescription: "Revit add-in (one for each Revit year found):"
 Name: "addin2027"; Description: "Revit 2027 add-in"; GroupDescription: "Revit add-in (one for each Revit year found):"
 Name: "pyrevit"; Description: "pyRevit extension"; GroupDescription: "pyRevit:"; Flags: unchecked; Check: PyRevitFound
-Name: "claude"; Description: "Connect BIMRadar to Claude (needs the Claude desktop app)"; GroupDescription: "Claude:"
+Name: "claude"; Description: "Connect BIMRadar to Claude (also when Claude Desktop is not installed yet)"; GroupDescription: "Claude:"
 
 [Files]
 ; Server: the destination is the plain server folder, or a versioned one when the exe is in use (see ServerDir).
 Source: "{#StageDir}\server\BIMRadar.Mcp.Server.exe"; DestDir: "{code:ServerDir}"; Flags: ignoreversion
 Source: "{#StageDir}\claude-desktop.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+; The same helper, extracted to {tmp} before anything is installed: it detects a running Claude Desktop in InitializeSetup.
+Source: "{#StageDir}\claude-desktop.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 ; Revit add-in: manifest + every DLL of the matching year (the add-in, the code engine's compiler and Roslyn: they must sit in the same folder).
 ; Revit 2027 gets its own manifest (add-in dependency isolation), installed under the usual name.
 Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2022"; Flags: ignoreversion; Tasks: addin2022
@@ -83,18 +88,48 @@ Type: filesandordirs; Name: "{app}\server"
 Type: filesandordirs; Name: "{app}\tools"
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\claude-desktop.ps1"" -Action Restart"; Description: "Close and reopen Claude Desktop now"; Flags: postinstall runhidden skipifsilent unchecked; Check: OfferClaudeRestart
+; Ticked by default: after Setup, start Claude Desktop so it loads the new connection. Setup never closes Claude itself.
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\claude-desktop.ps1"" -Action Open"; Description: "Open Claude Desktop now"; Flags: postinstall nowait runhidden skipifsilent; Check: OfferOpenClaude
 
 [Code]
 const
   ServerExeName = 'BIMRadar.Mcp.Server.exe';
+
+function WinTicks: Cardinal;
+external 'GetTickCount@kernel32.dll stdcall';
 
 var
   TasksPrepared: Boolean;
   ServerDirCache: String;
   ClaudeConnected: Boolean;
   ClaudeFailed: Boolean;
-  ClaudeRunning: Boolean;
+  ClaudeReport: String;
+  SettingsNote: String;
+  ClaudeErrorPage: TOutputMsgWizardPage;
+
+// ------------------------------------------------------------------ install log (%LOCALAPPDATA%\BIMRadar\Mcp\install.log)
+
+function InstallLogPath: String;
+begin
+  Result := ExpandConstant('{localappdata}\BIMRadar\Mcp\install.log');
+end;
+
+procedure InstallLog(const Msg: String);
+begin
+  ForceDirectories(ExtractFileDir(InstallLogPath));
+  SaveStringToFile(InstallLogPath, GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':') + '  ' + Msg + #13#10, True);
+  Log(Msg);
+end;
+
+procedure LogFileLines(const FileName, Prefix: String);
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  if LoadStringsFromFile(FileName, Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      if Trim(Lines[I]) <> '' then InstallLog(Prefix + Lines[I]);
+end;
 
 // ------------------------------------------------------------------ detection
 
@@ -127,7 +162,8 @@ var
   Rec: TFindRec;
 begin
   Result := DirExists(ExpandConstant('{userappdata}\Claude')) or
-            DirExists(ExpandConstant('{localappdata}\AnthropicClaude'));
+            DirExists(ExpandConstant('{localappdata}\AnthropicClaude')) or
+            DirExists(ExpandConstant('{localappdata}\Programs\Claude'));
   if not Result then
     if FindFirst(ExpandConstant('{localappdata}\Packages\Claude_*'), Rec) then
     begin
@@ -144,13 +180,92 @@ begin
                  '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
-function ClaudeDesktopRunning: Boolean;
+
+// Claude Desktop runs as several "claude" processes (main, GPU, renderer, tray), so the helper script matches them by install folder or
+// by the Electron "--type=" switch. The script is extracted to {tmp} for Setup and installed under {app}\tools for the uninstaller.
+function ClaudeDesktopRunning(const Script: String): Boolean;
 var
   Code: Integer;
 begin
-  Result := FileExists(ExpandConstant('{app}\tools\claude-desktop.ps1')) and
-            Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\tools\claude-desktop.ps1') + '" -Action Running',
-                 '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  Result := False;
+  if (Script <> '') and FileExists(Script) then
+    Result := Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Script + '" -Action Running',
+                   '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+function OfferOpenClaude: Boolean;
+begin
+  Result := ClaudeDesktopFound;
+end;
+
+// ------------------------------------------------------------------ "close Revit and Claude Desktop first"
+
+function RunningNames(RevitOn, ClaudeOn: Boolean): String;
+begin
+  Result := '';
+  if RevitOn then Result := 'Revit';
+  if ClaudeOn then
+  begin
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + 'Claude Desktop';
+  end;
+end;
+
+function BlockMessage(RevitOn, ClaudeOn: Boolean; const Verb: String): String;
+var
+  Who: String;
+begin
+  if RevitOn and ClaudeOn then Who := 'Revit and Claude Desktop'
+  else if RevitOn then Who := 'Revit'
+  else Who := 'Claude Desktop';
+  Result := 'Please close ' + Who + ' before ' + Verb + '. Running now: ' + RunningNames(RevitOn, ClaudeOn) + '.';
+  if RevitOn then
+    Result := Result + #13#10#13#10 + 'Save your work and close Revit, then click Retry.';
+  if ClaudeOn then
+    Result := Result + #13#10#13#10 + 'Claude Desktop is still running in the background. Closing its window is not enough. To close it fully:' + #13#10
+      + '  1. Right-click the Claude icon next to the clock (taskbar, bottom right; click ^ if you don''t see it) and choose Quit / Exit.' + #13#10
+      + '  ' + #$2014 + ' or ' + #$2014 + #13#10
+      + '  2. Press Ctrl+Shift+Esc to open Task Manager, select Claude, and click End task.' + #13#10
+      + 'Then click Retry.';
+end;
+
+// True when Setup may go on. Silent: never waits, logs and refuses. Interactive: Retry / Cancel until both are closed.
+function AppsClosed(const Script, Verb: String; Silent: Boolean): Boolean;
+var
+  RevitOn, ClaudeOn: Boolean;
+  Started: Cardinal;
+  Quick: Integer;
+begin
+  Result := True;
+  Quick := 0;
+  while True do
+  begin
+    RevitOn := ProcessRunning('Revit.exe');
+    ClaudeOn := ClaudeDesktopRunning(Script);
+    if (not RevitOn) and (not ClaudeOn) then Exit;
+
+    InstallLog('Cannot continue: ' + RunningNames(RevitOn, ClaudeOn) + ' running. Close it and run Setup again.');
+    if Silent then
+    begin
+      InstallLog('Silent mode: stopping with exit code 1 (Revit/Claude running).');
+      Result := False;
+      Exit;
+    end;
+    Started := WinTicks;
+    if MsgBox(BlockMessage(RevitOn, ClaudeOn, Verb), mbError, MB_RETRYCANCEL) <> IDRETRY then
+    begin
+      Result := False;
+      Exit;
+    end;
+    // message boxes suppressed (/SUPPRESSMSGBOXES without /SILENT): Retry would come back at once, forever
+    if WinTicks - Started < 300 then Quick := Quick + 1 else Quick := 0;
+    if Quick >= 3 then
+    begin
+      InstallLog('Message boxes are suppressed: stopping (Revit/Claude running).');
+      Result := False;
+      Exit;
+    end;
+  end;
 end;
 
 // ------------------------------------------------------------------ server folder (locked exe -> versioned folder)
@@ -242,6 +357,8 @@ begin
   WizardForm.TasksList.ItemCaption[Idx] := Caption + Note;
 end;
 
+// Only Revit years are greyed out. "Connect BIMRadar to Claude" is NEVER greyed out or skipped: the config is written to the standard
+// location (and every Store package location found) even when Claude Desktop is not installed yet.
 procedure PrepareTasksPage;
 var
   Y: Integer;
@@ -249,14 +366,36 @@ begin
   for Y := 2022 to 2027 do
     if not RevitFound(Y) then
       GreyOut('Revit ' + IntToStr(Y) + ' add-in', '  (Revit ' + IntToStr(Y) + ' not found)');
-  if not ClaudeDesktopFound then
-    GreyOut('Connect BIMRadar to Claude (needs the Claude desktop app)', '  - Claude Desktop not found');
+end;
+
+procedure InitializeWizard;
+begin
+  ClaudeErrorPage := CreateOutputMsgPage(wpInfoAfter, 'BIMRadar could not connect to Claude',
+    'The files are installed, but the connection to Claude is not working yet.', 'x');
+  if FileExists(ExpandConstant('{localappdata}\BIMRadar\Mcp\unins000.exe')) then
+    WizardForm.WelcomeLabel2.Caption := 'BIMRadar MCP is already installed on this PC. Running Setup again repairs it: the files, the Revit add-in, the Claude connection and the settings file (a settings file that already exists is kept as it is).'
+      + #13#10#13#10 + WizardForm.WelcomeLabel2.Caption;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (ClaudeErrorPage <> nil) and (PageID = ClaudeErrorPage.ID) and (not ClaudeFailed);
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := MemoTasksInfo + NewLine + NewLine + 'Before you click Install: Revit and Claude Desktop must be closed. Setup checks this and never closes them for you.';
+  if WizardIsTaskSelected('claude') then
+    Result := Result + NewLine + NewLine + 'BIMRadar will be added to the Claude Desktop configuration, then Setup reads it back to check it. You can open Claude Desktop from the last page.';
+  Result := Result + NewLine + NewLine + 'Log of this Setup: ' + InstallLogPath;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 var
   Note: String;
   OldH: Integer;
+  Y: Integer;
+  AnyAddin: Boolean;
 begin
   if (CurPageID = wpSelectTasks) and (not TasksPrepared) then
   begin
@@ -264,79 +403,169 @@ begin
     PrepareTasksPage;
   end;
 
+  if (ClaudeErrorPage <> nil) and (CurPageID = ClaudeErrorPage.ID) then
+    ClaudeErrorPage.MsgLabel.Caption := ClaudeReport + #13#10#13#10 + 'Log file: ' + InstallLogPath + #13#10#13#10
+      + 'What to do: close Claude Desktop completely and run this Setup again. If it still fails, send the log file above to Loay.';
+
   if CurPageID = wpFinished then
   begin
     Note := '';
     if WizardIsTaskSelected('claude') then
     begin
       if ClaudeConnected then
-        Note := Note + #13#10#13#10 + 'Restart Claude Desktop to finish connecting: quit it fully (also from the tray icon), then start it again.'
+        Note := Note + #13#10#13#10 + 'BIMRadar is connected to Claude (checked after writing). Open Claude Desktop with the box below.'
       else if ClaudeFailed then
-        Note := Note + #13#10#13#10 + 'BIMRadar could not be connected to Claude automatically. Your Claude settings were not changed. See the README for the manual step.';
+        Note := Note + #13#10#13#10 + 'BIMRadar could NOT be connected to Claude. Log file: ' + InstallLogPath + #13#10 + 'Run this Setup again after closing Claude Desktop completely.';
     end;
-    if ProcessRunning('Revit.exe') then
-      Note := Note + #13#10#13#10 + 'Revit is running: restart Revit to load the add-in.';
-    if Note <> '' then
-    begin
-      WizardForm.FinishedLabel.AutoSize := True;
-      OldH := WizardForm.FinishedLabel.Height;
-      WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + Note;
-      WizardForm.RunList.Top := WizardForm.RunList.Top + (WizardForm.FinishedLabel.Height - OldH);
-    end;
+    AnyAddin := False;
+    for Y := 2022 to 2027 do
+      if WizardIsTaskSelected('addin' + IntToStr(Y)) then AnyAddin := True;
+    if AnyAddin then
+      Note := Note + #13#10#13#10 + 'Revit asks once about an unsigned add-in: choose Always Load.';
+    if SettingsNote <> '' then
+      Note := Note + #13#10#13#10 + 'Settings: ' + SettingsNote;
+    Note := Note + #13#10#13#10 + 'If BIMRadar does not appear in Claude, run this Setup again.';
+    WizardForm.FinishedLabel.AutoSize := True;
+    OldH := WizardForm.FinishedLabel.Height;
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + Note;
+    WizardForm.RunList.Top := WizardForm.RunList.Top + (WizardForm.FinishedLabel.Height - OldH);
   end;
 end;
 
-function OfferClaudeRestart: Boolean;
+function InitializeSetup: Boolean;
+var
+  Script: String;
+  Size: Integer;
+  Y: Integer;
+  Found: String;
 begin
-  Result := ClaudeConnected and ClaudeRunning;
+  if FileSize(InstallLogPath, Size) and (Size > 524288) then DeleteFile(InstallLogPath);
+  InstallLog('---- BIMRadar MCP Setup {#AppVersion} started' + #13#10 + '     silent=' + IntToStr(Ord(WizardSilent)) + ' cmdline: ' + GetCmdTail);
+  Found := '';
+  for Y := 2022 to 2027 do
+    if RevitFound(Y) then Found := Found + IntToStr(Y) + ' ';
+  InstallLog('Revit years found: ' + Found);
+  InstallLog('pyRevit found: ' + IntToStr(Ord(PyRevitFound)) + '; Claude Desktop folders found: ' + IntToStr(Ord(ClaudeDesktopFound)));
+  Script := '';
+  try
+    ExtractTemporaryFile('claude-desktop.ps1');
+    Script := ExpandConstant('{tmp}\claude-desktop.ps1');
+  except
+    InstallLog('Could not prepare the Claude Desktop check: ' + GetExceptionMessage);
+  end;
+  Result := AppsClosed(Script, 'installing', WizardSilent);
+  if not Result then InstallLog('Setup did not start.');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Y: Integer;
-  Dll: String;
+  Script: String;
+  RevitOn, ClaudeOn: Boolean;
 begin
   Result := '';
-  // Revit keeps the add-in DLL loaded; replacing it while Revit runs fails. A first install is fine.
-  if ProcessRunning('Revit.exe') then
-    for Y := 2022 to 2027 do
-    begin
-      Dll := ExpandConstant('{userappdata}\Autodesk\Revit\Addins\') + IntToStr(Y) + '\BIMRadar.Mcp\BIMRadar.Mcp.Revit.dll';
-      if WizardIsTaskSelected('addin' + IntToStr(Y)) and FileExists(Dll) then
-      begin
-        Result := 'Revit is running and has the BIMRadar add-in loaded. Close Revit, then click Next again.';
-        Exit;
-      end;
-    end;
-  Log('Selected tasks: [' + WizardSelectedTasks(False) + ']');
+  // Checked again here: Revit or Claude may have been opened while the wizard was open (also covers re-running a repair).
+  Script := ExpandConstant('{tmp}\claude-desktop.ps1');
+  RevitOn := ProcessRunning('Revit.exe');
+  ClaudeOn := ClaudeDesktopRunning(Script);
+  if RevitOn or ClaudeOn then
+  begin
+    InstallLog('Install blocked: ' + RunningNames(RevitOn, ClaudeOn) + ' running.');
+    Result := BlockMessage(RevitOn, ClaudeOn, 'installing') + #13#10#13#10 + '(Then click Next again.)';
+    Exit;
+  end;
+  InstallLog('Selected tasks: [' + WizardSelectedTasks(False) + ']');
   ChooseServerDir;
+  InstallLog('Server folder: ' + ServerDir(''));
 end;
 
 procedure ConnectClaude;
 var
   Code: Integer;
+  Report: String;
+  Lines: TArrayOfString;
+  I: Integer;
+  Started: Boolean;
 begin
   ClaudeConnected := False;
   ClaudeFailed := False;
-  if Exec(ServerExe(''), '--register-claude --exe "' + ServerExe('') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+  ClaudeReport := '';
+  Report := ExpandConstant('{tmp}\claude-register.txt');
+  DeleteFile(Report);
+  Started := Exec(ServerExe(''), '--register-claude --quiet --exe "' + ServerExe('') + '" --out "' + Report + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  InstallLog('--register-claude: started=' + IntToStr(Ord(Started)) + ' exit code ' + IntToStr(Code));
+  LogFileLines(Report, '    ');
+  if LoadStringsFromFile(Report, Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      if Pos('FAILED', Lines[I]) > 0 then ClaudeReport := ClaudeReport + Lines[I] + #13#10;
+  if Started and (Code = 0) then
     ClaudeConnected := True
   else
   begin
     ClaudeFailed := True;
-    Log('--register-claude failed, exit code ' + IntToStr(Code));
+    if ClaudeReport = '' then
+      ClaudeReport := 'The BIMRadar server program could not write the Claude configuration (exit code ' + IntToStr(Code) + ').';
   end;
+end;
+
+// Second, independent read-back after everything else is done (server folders tidied): the entry is there and points to an existing exe.
+procedure VerifyClaude;
+var
+  Code: Integer;
+  Report: String;
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Report := ExpandConstant('{tmp}\claude-verify.txt');
+  DeleteFile(Report);
+  if Exec(ServerExe(''), '--verify-claude --quiet --exe "' + ServerExe('') + '" --out "' + Report + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    InstallLog('--verify-claude: OK, BIMRadar is in the Claude configuration.')
+  else
+  begin
+    InstallLog('--verify-claude: FAILED, exit code ' + IntToStr(Code));
+    LogFileLines(Report, '    ');
+    ClaudeConnected := False;
+    ClaudeFailed := True;
+    if LoadStringsFromFile(Report, Lines) then
+      for I := 0 to GetArrayLength(Lines) - 1 do
+        if Pos('FAILED', Lines[I]) > 0 then ClaudeReport := ClaudeReport + Lines[I] + #13#10;
+    if ClaudeReport = '' then ClaudeReport := 'The Claude configuration was written but BIMRadar is not in it when it is read back.';
+  end;
+end;
+
+// settings.json: created with every switch on when missing (an existing file stays as it is; an unusable one is copied aside and recreated).
+procedure EnsureSettings;
+var
+  Code: Integer;
+  Report: String;
+  Lines: TArrayOfString;
+begin
+  Report := ExpandConstant('{tmp}\settings-result.txt');
+  DeleteFile(Report);
+  if Exec(ServerExe(''), '--ensure-settings --quiet --out "' + Report + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    InstallLog('--ensure-settings: exit code ' + IntToStr(Code))
+  else
+    InstallLog('--ensure-settings: could not start');
+  LogFileLines(Report, '    ');
+  SettingsNote := '';
+  if LoadStringsFromFile(Report, Lines) and (GetArrayLength(Lines) > 0) then
+    SettingsNote := Lines[0];
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    if WizardIsTaskSelected('claude') then
-    begin
-      ConnectClaude;
-      if ClaudeConnected then ClaudeRunning := ClaudeDesktopRunning;
-    end;
+    InstallLog('Files installed. Server: ' + ServerExe(''));
+    EnsureSettings;
+    if WizardIsTaskSelected('claude') then ConnectClaude;
     RemoveOldServerFolders;
+    if ClaudeConnected then VerifyClaude;
+    if ClaudeFailed then
+      InstallLog('RESULT: installed, but the Claude connection FAILED. ' + ClaudeReport)
+    else if ClaudeConnected then
+      InstallLog('RESULT: installed and connected to Claude (verified).')
+    else
+      InstallLog('RESULT: installed (Claude connection was not selected).');
   end;
 end;
 
@@ -349,6 +578,12 @@ begin
   Result := False;
   for I := 1 to ParamCount do
     if CompareText(ParamStr(I), Name) = 0 then Result := True;
+end;
+
+// Uninstall follows the same rule as Setup: Revit and Claude Desktop must be closed (Retry / Cancel; silent: stops with a log line).
+function InitializeUninstall: Boolean;
+begin
+  Result := AppsClosed(ExpandConstant('{app}\tools\claude-desktop.ps1'), 'uninstalling', UninstallSilent);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

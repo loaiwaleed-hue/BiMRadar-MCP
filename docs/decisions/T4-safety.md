@@ -15,3 +15,11 @@
 - Delete and run_code need `allowWrites` plus their own flag; export needs only `allowExportOverwrite`.
 - Revit warnings raised in our transactions are dismissed without a dialog and reported as `revitWarnings`; Revit errors roll the whole call back.
 - Irreversible-action confirmation must be moved before queueing (or the timeout paused) before the first irreversible tool is added: see issue #16.
+
+## Amendment: all permission switches ON by default (Loay, 2026-12-16, issue #38 / #39)
+
+- **Replaces** the original default (all four switches off). A new install, a missing `settings.json` and a missing key all mean **on**. Only an explicit `false` turns a switch off.
+- Why: on a colleague's PC the AI had to ask the user to edit `settings.json` by hand before it could do anything; the owner wants one install that just works. The safety nets are unchanged and still do the protecting: `dry_run` defaults to a preview, the delete preview, one Ctrl+Z per action, the danger scan for `run_code`, and the audit log.
+- `McpSettings`/`SettingsStore`: missing file -> created with `allowWrites`, `allowDelete`, `allowRunCode`, `allowExportOverwrite` all `true`. A file that is not valid JSON, or a switch with a non-boolean value, still keeps the affected gates **closed** and reports why (never open by accident).
+- Setup writes the file only when it does not exist; it never edits an existing one (people who already have `false` values keep them). If the file is unusable, Setup copies it to `settings.json.invalid-<time>` and recreates it.
+- Refusal text (when a user turned a switch off): "turn on <switch> in settings" with no JSON path. The Settings button that makes this a click is T14 (#38).

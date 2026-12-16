@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using BIMRadar.Mcp.Shared;
 
-namespace BIMRadar.Mcp.Server
+namespace BIMRadar.Mcp.Shared
 {
     /// <summary>Indented JSON for the human-readable text part of tool results.</summary>
     internal static class PrettyJson

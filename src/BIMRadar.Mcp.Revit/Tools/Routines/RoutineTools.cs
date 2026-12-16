@@ -342,7 +342,7 @@ namespace BIMRadar.Mcp.Revit.Tools.RoutineTools
             McpSettings settings = SafetyService.Settings();
             if (!settings.AllowRunCode)
             {
-                string text = "'save_routine' is disabled. Nothing was saved. A routine is code that will run later, so saving it needs allowRunCode to be true in " + settings.Path
+                string text = "'save_routine' is disabled. Nothing was saved. A routine is code that will run later, so saving it needs allowRunCode turned on in settings"
                     + " (changes apply on the next call, no Revit restart needed)." + (settings.Problem != null ? " Note: " + settings.Problem + "." : "");
                 SafetyService.Audit(model, Name, audit, false, "denied", text, null);
                 throw new RpcException(ErrorCodes.Disabled, text);
@@ -545,7 +545,7 @@ namespace BIMRadar.Mcp.Revit.Tools.RoutineTools
             McpSettings settings = SafetyService.Settings();
             if (!settings.AllowDelete)
             {
-                string text = "'delete_routine' is disabled. Nothing was deleted. Set allowDelete to true in " + settings.Path
+                string text = "'delete_routine' is disabled. Nothing was deleted. Turn on allowDelete in settings"
                     + " (changes apply on the next call, no Revit restart needed)." + (settings.Problem != null ? " Note: " + settings.Problem + "." : "");
                 SafetyService.Audit(model, Name, audit, false, "denied", text, null);
                 throw new RpcException(ErrorCodes.Disabled, text);

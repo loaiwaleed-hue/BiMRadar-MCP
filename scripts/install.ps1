@@ -9,7 +9,13 @@
     - installs the Revit add-in for every detected Revit year 2022-2027 (or the years in -Years)
     - installs the pyRevit extension when pyRevit is found
     - connects BIMRadar to Claude Desktop by running  BIMRadar.Mcp.Server.exe --register-claude
-      (adds only mcpServers.bimradar, keeps every other setting, makes a timestamped backup first)
+      (adds only mcpServers.bimradar, keeps every other setting, makes a timestamped backup first, reads the file back to
+      check it; the standard config location plus every Store location is always written, even when Claude is not installed yet)
+    - creates settings.json with every switch on when it does not exist yet (an existing file is kept)
+    - writes %LOCALAPPDATA%\BIMRadar\Mcp\install.log
+  Running it again repairs everything. It does NOT close anything: Revit and Claude Desktop must be closed first. With -Silent it
+  stops with exit code 3 and a log line when one of them is running; without -Silent it asks you to close it and press Enter to retry.
+  Exit codes: 0 done, 2 the Claude connection failed (see the message and the log), 3 Revit or Claude Desktop is running.
   Without -Silent it asks before each step. -Uninstall removes the add-in, the extension and only the
   bimradar entry of the Claude config; settings and routines stay unless -RemoveData is given.
 
@@ -40,6 +46,13 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Here = $PSScriptRoot
+$InstallLog = Join-Path $env:LOCALAPPDATA 'BIMRadar\Mcp\install.log'
+function Write-InstallLog($text) {
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path $InstallLog) | Out-Null
+        Add-Content -Path $InstallLog -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  [install.ps1] ' + $text) -Encoding UTF8
+    } catch { }
+}
 $DataRoot = Join-Path $env:LOCALAPPDATA 'BIMRadar\Mcp'
 $ServerRoot = Join-Path $DataRoot 'server'
 $ExeName = 'BIMRadar.Mcp.Server.exe'
@@ -49,12 +62,44 @@ $AddinsRoot = Join-Path $env:APPDATA 'Autodesk\Revit\Addins'
 $ExtensionDir = Join-Path $env:APPDATA 'pyRevit\Extensions\BIMRadar-MCP.extension'
 $AllYears = 2022..2027
 
-function Say($text) { Write-Host $text }
+function Say($text) { Write-Host $text; Write-InstallLog $text }
 
 function Ask($question) {
     if ($Silent) { return $true }
     $a = Read-Host ($question + ' [Y/n]')
     return ($a -eq '' -or $a -match '^[yY]')
+}
+
+function Test-ClaudeDesktopRunning {
+    $helper = Join-Path $Here 'claude-desktop.ps1'
+    if (-not (Test-Path $helper)) { return $false }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $helper -Action Running
+    return ($LASTEXITCODE -eq 0)
+}
+
+# Decision of the owner: Setup never closes Revit or Claude Desktop. Silent: stop with exit code 3. Interactive: ask, then check again.
+function Wait-AppsClosed([string]$verb) {
+    while ($true) {
+        $revit = [bool](Get-Process -Name Revit -ErrorAction SilentlyContinue)
+        $claude = Test-ClaudeDesktopRunning
+        if (-not $revit -and -not $claude) { return }
+        $names = @(); if ($revit) { $names += 'Revit' }; if ($claude) { $names += 'Claude Desktop' }
+        Write-InstallLog ('Cannot continue: ' + ($names -join ', ') + ' running.')
+        if ($Silent) {
+            Say ('Revit/Claude running: ' + ($names -join ', ') + '. Close it and run this script again (exit code 3).')
+            exit 3
+        }
+        Say ("Please close $($names -join ' and ') before $verb. Running now: $($names -join ', ').")
+        if ($revit) { Say 'Save your work and close Revit.' }
+        if ($claude) {
+            Say 'Claude Desktop is still running in the background. Closing its window is not enough. To close it fully:'
+            Say "  1. Right-click the Claude icon next to the clock (taskbar, bottom right; click ^ if you don't see it) and choose Quit / Exit."
+            Say '  - or -'
+            Say '  2. Press Ctrl+Shift+Esc to open Task Manager, select Claude, and click End task.'
+        }
+        $a = Read-Host 'Press Enter to retry, or type C to cancel'
+        if ($a -match '^[cC]') { Say 'Cancelled.'; exit 3 }
+    }
 }
 
 function Test-RevitInstalled([int]$year) {
@@ -111,6 +156,7 @@ function Remove-QuietlyDir($path) {
 
 # ------------------------------------------------------------------ uninstall
 if ($Uninstall) {
+    Wait-AppsClosed 'uninstalling'
     Say 'Uninstalling BIMRadar MCP...'
     $exe = Find-InstalledServerExe
     if ($exe -and -not $NoClaude) {
@@ -144,6 +190,7 @@ if (-not (Test-Path $serverSrc)) { throw "Run this script from the unzipped rele
 $version = 'unknown'
 $vf = Join-Path $Here 'version.txt'
 if (Test-Path $vf) { $version = (Get-Content $vf -Raw).Trim() }
+Wait-AppsClosed 'installing'
 Say "Installing BIMRadar MCP $version"
 
 # Revit years
@@ -156,11 +203,9 @@ if (-not $NoPyRevit) {
     if ($PyRevit) { $doPyRevit = $true }
     elseif (Test-PyRevitFound) { $doPyRevit = Ask 'pyRevit found. Install the BIMRadar pyRevit extension?' }
 }
-$doClaude = $false
-if (-not $NoClaude) {
-    if (Test-ClaudeDesktopFound) { $doClaude = Ask 'Connect BIMRadar to Claude (needs the Claude desktop app)?' }
-    else { Say 'Claude Desktop not found: skipping the Claude connection. Install it, then run: BIMRadar.Mcp.Server.exe --register-claude' }
-}
+# "Connect" is never skipped because Claude was not detected: the config is written to the standard location anyway.
+$doClaude = -not $NoClaude
+if ($doClaude -and -not (Test-ClaudeDesktopFound)) { Say 'Claude Desktop was not detected; the connection is still written to its standard location, ready for when you install Claude.' }
 
 # server: plain folder, or a versioned one when the exe is locked (Claude Desktop is running it)
 function Copy-Server {
@@ -217,17 +262,30 @@ if ($doPyRevit) {
 
 # Claude Desktop
 $exit = 0
+# settings.json: created with every switch on when missing; an existing file is kept
+$settingsOut = Join-Path $env:TEMP ('bimradar-settings-' + [guid]::NewGuid().ToString('N') + '.txt')
+& $serverExe --ensure-settings --quiet --out $settingsOut
+if (Test-Path $settingsOut) { Get-Content $settingsOut | ForEach-Object { Say "  $_" }; Remove-Item $settingsOut -Force -ErrorAction SilentlyContinue }
+
 if ($doClaude) {
-    & $serverExe --register-claude --exe $serverExe
-    if ($LASTEXITCODE -ne 0) {
+    $regOut = Join-Path $env:TEMP ('bimradar-claude-' + [guid]::NewGuid().ToString('N') + '.txt')
+    & $serverExe --register-claude --quiet --exe $serverExe --out $regOut
+    $rc = $LASTEXITCODE
+    if (Test-Path $regOut) { Get-Content $regOut | ForEach-Object { Say "  $_" }; Remove-Item $regOut -Force -ErrorAction SilentlyContinue }
+    if ($rc -eq 0) {
+        & $serverExe --verify-claude --quiet --exe $serverExe
+        $rc = $LASTEXITCODE
+    }
+    if ($rc -ne 0) {
         $exit = 2
-        Say "Could not connect Claude automatically (exit $LASTEXITCODE). The message above says why; your config was not changed."
+        Say "FAILED: BIMRadar is not connected to Claude (exit $rc). The lines above say why. Log: $InstallLog"
+        Say 'Close Claude Desktop completely and run this script again.'
     } else {
-        Say 'Restart Claude Desktop (quit it fully from the tray, then start it) to finish connecting.'
+        Say 'Connected to Claude (read back and checked). Start Claude Desktop to load BIMRadar; if it is already open, quit it fully from the tray first.'
     }
 }
 
-if (Get-Process -Name Revit -ErrorAction SilentlyContinue) {
-    Say 'Revit is running: restart Revit to load the add-in.'
-}
+Say 'Revit asks once about an unsigned add-in: choose Always Load.'
+Say 'If BIMRadar does not appear in Claude, run this script (or the Setup) again.'
+Write-InstallLog "Finished with exit code $exit"
 exit $exit

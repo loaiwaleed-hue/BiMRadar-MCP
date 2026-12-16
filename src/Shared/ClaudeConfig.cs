@@ -4,7 +4,7 @@ using System.IO;
 using System.Text;
 using BIMRadar.Mcp.Shared;
 
-namespace BIMRadar.Mcp.Server
+namespace BIMRadar.Mcp.Shared
 {
     internal enum ConfigOutcome
     {
@@ -21,6 +21,9 @@ namespace BIMRadar.Mcp.Server
         /// <summary>The file was left untouched because it could not be handled safely.</summary>
         Failed
     }
+
+    /// <summary>State of the bimradar entry in one Claude config file.</summary>
+    internal enum EntryState { FileMissing, NoEntry, BrokenCommand, Ok, Unreadable }
 
     internal sealed class ConfigChange
     {
@@ -66,22 +69,30 @@ namespace BIMRadar.Mcp.Server
         }
 
         /// <summary>
-        /// Config files to write when connecting. Every location where Claude Desktop has a config file or a data folder
-        /// (so a Store install that never wrote its file yet is covered too). When Claude Desktop is not found at all,
-        /// the classic path is used so the file exists once Claude is installed.
+        /// Config files to write when connecting: ALWAYS the classic path, plus every Store (MSIX) package location found
+        /// (Packages\Claude_*), whether or not Claude Desktop is detected, so a Claude that is installed later finds the entry.
+        /// Never depends on detection, so "Connect" can never be skipped.
         /// </summary>
         internal static List<string> RegisterTargets(string appData, string localAppData)
+        {
+            var targets = new List<string> { ClassicPath(appData) };
+            foreach (string p in MsixPaths(localAppData)) { targets.Add(p); }
+            return targets;
+        }
+
+        /// <summary>
+        /// Config files the add-in may repair at Revit start-up: only where Claude Desktop is really present (its config file or its
+        /// data folder exists), so nothing is created on a PC without Claude.
+        /// </summary>
+        internal static List<string> PresentTargets(string appData, string localAppData)
         {
             var targets = new List<string>();
             string classic = ClassicPath(appData);
             if (File.Exists(classic) || Directory.Exists(Path.GetDirectoryName(classic))) { targets.Add(classic); }
             foreach (string p in MsixPaths(localAppData))
             {
-                string claudeDir = Path.GetDirectoryName(p);
-                string packageDir = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(claudeDir)));
-                if (File.Exists(p) || Directory.Exists(claudeDir) || Directory.Exists(packageDir)) { targets.Add(p); }
+                if (File.Exists(p) || Directory.Exists(Path.GetDirectoryName(p))) { targets.Add(p); }
             }
-            if (targets.Count == 0) { targets.Add(classic); }
             return targets;
         }
 
@@ -230,6 +241,67 @@ namespace BIMRadar.Mcp.Server
             }
         }
 
+        // ------------------------------------------------------------------ verify (read back)
+
+        /// <summary>
+        /// Reads the file again from disk and checks that mcpServers.bimradar.command equals the wanted exe (when given) and that this exe exists.
+        /// Null = fine, otherwise the reason.
+        /// </summary>
+        internal static string Verify(string path, string wantedExe)
+        {
+            try
+            {
+                if (!File.Exists(path)) { return "the file does not exist after writing: " + path; }
+                var root = TryParse(File.ReadAllText(path, Encoding.UTF8));
+                if (root == null) { return "the file is not valid JSON when read back: " + path; }
+                object so;
+                var servers = root.TryGetValue("mcpServers", out so) ? so as Dictionary<string, object> : null;
+                object eo;
+                var entry = servers != null && servers.TryGetValue(ServerKey, out eo) ? eo as Dictionary<string, object> : null;
+                if (entry == null) { return "no bimradar entry in " + path; }
+                string cmd = EntryCommand(entry);
+                if (string.IsNullOrEmpty(cmd)) { return "the bimradar entry has no command in " + path; }
+                if (wantedExe != null && !string.Equals(cmd, wantedExe, StringComparison.Ordinal))
+                {
+                    return "the bimradar command in " + path + " is " + cmd + " but should be " + wantedExe;
+                }
+                if (!File.Exists(cmd)) { return "the bimradar command points to a file that does not exist: " + cmd; }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex.GetType().Name + ": " + ex.Message;
+            }
+        }
+
+        private static string EntryCommand(Dictionary<string, object> entry)
+        {
+            object cmd;
+            return entry.TryGetValue("command", out cmd) ? cmd as string : null;
+        }
+
+        /// <summary>What state is the bimradar entry in? Used by the start-up self-heal. Never writes.</summary>
+        internal static EntryState Inspect(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) { return EntryState.FileMissing; }
+                string text = File.ReadAllText(path, Encoding.UTF8);
+                if (text.Trim().Length == 0) { return EntryState.NoEntry; }
+                var root = TryParse(text);
+                if (root == null) { return EntryState.Unreadable; }
+                object so;
+                if (root.TryGetValue("mcpServers", out so) && so != null && !(so is Dictionary<string, object>)) { return EntryState.Unreadable; }
+                var servers = so as Dictionary<string, object>;
+                object eo;
+                var entry = servers != null && servers.TryGetValue(ServerKey, out eo) ? eo as Dictionary<string, object> : null;
+                if (entry == null) { return EntryState.NoEntry; }
+                string cmd = EntryCommand(entry);
+                return !string.IsNullOrEmpty(cmd) && File.Exists(cmd) ? EntryState.Ok : EntryState.BrokenCommand;
+            }
+            catch (Exception) { return EntryState.Unreadable; }
+        }
+
         // ------------------------------------------------------------------ helpers
 
         private static ConfigChange Fail(ConfigChange change, string message)
@@ -361,83 +433,6 @@ namespace BIMRadar.Mcp.Server
             finally
             {
                 try { if (File.Exists(tmp)) { File.Delete(tmp); } } catch (Exception) { }
-            }
-        }
-    }
-
-    /// <summary>The --register-claude / --unregister-claude command line (used by the Setup wizard and install.ps1).</summary>
-    internal static class ClaudeCli
-    {
-        internal const string RegisterFlag = "--register-claude";
-        internal const string UnregisterFlag = "--unregister-claude";
-
-        internal static bool IsCliCall(string[] args)
-        {
-            return args != null && args.Length > 0 && (args[0] == RegisterFlag || args[0] == UnregisterFlag);
-        }
-
-        /// <summary>
-        /// Exit codes: 0 done (including "already connected" / "nothing to remove"), 1 bad arguments or exe missing,
-        /// 2 at least one config file could not be handled safely and was left untouched.
-        /// Hidden options for tests and CI: --appdata and --localappdata replace the real folders.
-        /// </summary>
-        internal static int Run(string[] args, string selfExe, string appData, string localAppData, DateTime now, TextWriter output)
-        {
-            bool register = args[0] == RegisterFlag;
-            string exe = selfExe;
-            for (int i = 1; i < args.Length; i++)
-            {
-                string a = args[i];
-                bool hasValue = i + 1 < args.Length;
-                if (a == "--exe" && hasValue) { exe = args[++i]; }
-                else if (a == "--appdata" && hasValue) { appData = args[++i]; }
-                else if (a == "--localappdata" && hasValue) { localAppData = args[++i]; }
-                else
-                {
-                    output.WriteLine("Unknown or incomplete option: " + a);
-                    output.WriteLine("Usage: BIMRadar.Mcp.Server.exe " + (register ? RegisterFlag : UnregisterFlag) + (register ? " [--exe <path>]" : ""));
-                    return 1;
-                }
-            }
-
-            int rc = 0;
-            if (register)
-            {
-                if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
-                {
-                    output.WriteLine("Server exe not found: " + exe);
-                    return 1;
-                }
-                exe = Path.GetFullPath(exe);
-                foreach (string path in ClaudeConfig.RegisterTargets(appData, localAppData))
-                {
-                    ConfigChange c = ClaudeConfig.Register(path, exe, now);
-                    output.WriteLine(Describe(c));
-                    if (c.Outcome == ConfigOutcome.Failed) { rc = 2; }
-                }
-                output.WriteLine("Restart Claude Desktop (quit it fully from the tray, then start it) to load BIMRadar.");
-                output.WriteLine("Other MCP clients, for example Claude Code: claude mcp add bimradar -- \"" + exe + "\"");
-            }
-            else
-            {
-                List<string> files = ClaudeConfig.ExistingFiles(appData, localAppData);
-                if (files.Count == 0) { output.WriteLine("No Claude Desktop config file found; nothing to remove."); }
-                foreach (string path in files)
-                {
-                    ConfigChange c = ClaudeConfig.Unregister(path, now);
-                    output.WriteLine(Describe(c));
-                    if (c.Outcome == ConfigOutcome.Failed) { rc = 2; }
-                }
-            }
-            return rc;
-        }
-
-        private static string Describe(ConfigChange c)
-        {
-            switch (c.Outcome)
-            {
-                case ConfigOutcome.Failed: return "FAILED " + c.Path + ": " + c.Message;
-                default: return c.Message;
             }
         }
     }

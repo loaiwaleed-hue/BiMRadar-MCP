@@ -170,7 +170,7 @@ namespace BIMRadar.Mcp.Server.Tests
                 }
             });
 
-            Add("claude config: targets - nothing installed falls back to the classic path", () =>
+            Add("claude config: targets - the classic path is always written, even when Claude is not detected", () =>
             {
                 using (var sb = new Sandbox())
                 {
@@ -187,16 +187,18 @@ namespace BIMRadar.Mcp.Server.Tests
                     Directory.CreateDirectory(Path.GetDirectoryName(sb.Classic));
                     var t = ClaudeConfig.RegisterTargets(sb.AppData, sb.Local);
                     Equal(1, t.Count, "classic only");
+                    Equal(1, ClaudeConfig.PresentTargets(sb.AppData, sb.Local).Count, "present: classic");
                 }
                 using (var sb = new Sandbox())
                 {
                     // Store package present, its Roaming\Claude folder not created yet
                     Directory.CreateDirectory(Path.Combine(sb.Local, "Packages", "Claude_pzs8sxrjxfjjc"));
                     var t = ClaudeConfig.RegisterTargets(sb.AppData, sb.Local);
-                    Equal(1, t.Count, "msix only");
-                    True(t[0].EndsWith(Path.Combine("Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude", "claude_desktop_config.json")), "msix path " + t[0]);
-                    Equal(ConfigOutcome.Added, ClaudeConfig.Register(t[0], ExeA, T0).Outcome, "created in package");
-                    True(!File.Exists(sb.Classic), "classic not created");
+                    Equal(2, t.Count, "classic plus msix");
+                    Equal(sb.Classic, t[0], "classic first");
+                    True(t[1].EndsWith(Path.Combine("Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude", "claude_desktop_config.json")), "msix path " + t[1]);
+                    Equal(ConfigOutcome.Added, ClaudeConfig.Register(t[1], ExeA, T0).Outcome, "created in package");
+                    Equal(1, ClaudeConfig.PresentTargets(sb.AppData, sb.Local).Count, "present: only the package");
                 }
                 using (var sb = new Sandbox())
                 {
@@ -253,7 +255,7 @@ namespace BIMRadar.Mcp.Server.Tests
                     var o1 = new StringWriter();
                     Equal(0, ClaudeCli.Run(reg, null, "", "", T0, o1), "register exit");
                     True(o1.ToString().Contains("claude mcp add bimradar"), "prints the one-liner for other clients");
-                    True(o1.ToString().Contains("Restart Claude Desktop"), "prints restart hint");
+                    True(o1.ToString().Contains("restart Claude Desktop") || o1.ToString().Contains("Start (or restart) Claude Desktop"), "prints restart hint");
                     Equal(Path.GetFullPath(exe), Obj(ServersOf(sb.Classic)["bimradar"])["command"], "command");
                     Equal(0, ClaudeCli.Run(reg, null, "", "", T0.AddMinutes(1), new StringWriter()), "re-run exit");
                     Equal(1, sb.Siblings(sb.Classic).Length, "re-run made no second backup");

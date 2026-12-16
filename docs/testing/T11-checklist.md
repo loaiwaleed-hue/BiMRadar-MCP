@@ -19,7 +19,8 @@ Double-click the exe. Windows says "Windows protected your PC" (expected, not si
 2. *Select Additional Tasks*:
    - A "Revit add-in" group with one line per year 2022-2027. Years you have are ticked; years you do not have are **greyed out and unticked** with "(Revit 20xx not found)".
    - A "pyRevit" group with "pyRevit extension" **only if pyRevit is installed** (unticked by default). Not shown otherwise.
-   - A "Claude" group with exactly **Connect BIMRadar to Claude (needs the Claude desktop app)**, ticked by default. If Claude Desktop is not installed it is greyed out with "- Claude Desktop not found".
+   - A "Claude" group with exactly **Connect BIMRadar to Claude (also when Claude Desktop is not installed yet)**, ticked by default and **never greyed out**, even without Claude Desktop.
+   - The *Ready to Install* page says Revit and Claude Desktop must be closed, that BIMRadar will be added to Claude and read back, and shows the log path.
 3. Next, Install. No admin prompt.
 
 ## 3. After install: files
@@ -37,17 +38,30 @@ Open `claude_desktop_config.json` again (also the Store location `%LOCALAPPDATA%
 5. Run the wizard a second time with the same options: the config does not change, no second `bimradar` entry, no new backup.
 
 ## 5. Finish page
-- It says to restart Claude Desktop (quit fully, also from the tray). If Claude Desktop was running there is an unticked option "Close and reopen Claude Desktop now"; ticking it restarts only the desktop app (not a Claude Code terminal).
-- With Revit running the page also says "Revit is running: restart Revit to load the add-in".
-- Start Claude Desktop: the tools list shows **bimradar**. Start Revit: BIMRadar tab with the MCP panel is there (add-in and/or pyRevit route).
+- It says BIMRadar is connected to Claude (checked after writing), **Revit asks once about an unsigned add-in: choose Always Load**, and "If BIMRadar does not appear in Claude, run this Setup again".
+- A ticked option **Open Claude Desktop now** starts Claude Desktop (it is not started when you untick it).
+- Start Claude Desktop: the tools list shows **bimradar**. Start Revit: BIMRadar tab with the MCP panel is there (add-in and/or pyRevit route). Revit shows its one-time unsigned add-in question: **Always Load**.
+- `%LOCALAPPDATA%\BIMRadar\Mcp\install.log` lists the Revit years found, the selected tasks, the Claude locations, files written, backups, "VERIFIED" lines and "RESULT: installed and connected to Claude (verified)".
 
-## 6. Server exe in use (Claude Desktop running)
-1. With Claude Desktop running and **bimradar** active (it keeps `BIMRadar.Mcp.Server.exe` open), run the wizard again.
-2. It finishes without errors; the server is now in `...\Mcp\server\v<version>\` and `bimradar.command` points there.
-3. Restart Claude Desktop; the tools still work. Run the wizard once more with Claude closed: the config points at `...\Mcp\server\BIMRadar.Mcp.Server.exe` again and the `v<version>` folder is gone.
+## 6. Revit or Claude Desktop running: Setup must not install (owner's decision)
+1. Start Revit (any year) and run the wizard. Before anything is installed you get one message: "Please close Revit before installing. Running now: Revit." and "Save your work and close Revit, then click Retry." with **Retry** and **Cancel**. Retry while Revit still runs shows it again; after closing Revit, Retry continues.
+2. Start Claude Desktop, then close only its **window** (it keeps running in the tray) and run the wizard. The message must read: "Please close Claude Desktop before installing. Running now: Claude Desktop." followed by: "Claude Desktop is still running in the background. Closing its window is not enough. To close it fully:" 1. right-click the Claude icon next to the clock (taskbar, bottom right; click ^ if you don't see it) and choose Quit / Exit; - or - 2. Ctrl+Shift+Esc, select Claude, End task; "Then click Retry."
+3. With both running, the message names both and shows both parts. With only one running, only that part is shown.
+4. Nothing is closed by Setup. After you quit Claude from the tray and click Retry, the wizard continues.
+5. The same Retry / Cancel message appears when you start the **uninstaller** while Revit or Claude Desktop runs.
+6. Silent: `BIMRadar-MCP-Setup-<version>.exe /VERYSILENT` with Claude running exits at once (exit code 1) and `install.log` says "Revit/Claude running"; `install.ps1 -Silent` exits with code 3.
+7. (Safety net) If the server exe is somehow in use, Setup still installs to `server\v<version>` and points the config there.
 
-## 7. Revit running during install
-Start Revit, then run the wizard with an add-in task ticked where the add-in is already installed: Setup stops with "Revit is running ... Close Revit, then click Next again". After closing Revit it installs. (A first install while Revit runs is allowed; the finish page says to restart Revit.)
+## 7. Colleague PC (the dev.65 case: BIMRadar missing in Claude)
+Use a PC like the colleague's. Do each case, then restart Claude Desktop (quit from the tray) and check **bimradar** in the tools list:
+1. **Claude Desktop running during install.** Run the wizard with Claude running: it must stop and explain how to quit it fully (step 6). After quitting Claude and clicking Retry, install, tick **Open Claude Desktop now**: bimradar is there.
+2. **Claude with other local servers** (for example `aicon` as "Local dev"): after Setup all other servers are still listed and unchanged, plus bimradar; the backup `claude_desktop_config.json.bak-*` equals the original.
+3. **Claude installed after BIMRadar.** Run the wizard on a PC without Claude Desktop (Connect stays enabled and ticked; `install.log` shows the classic path written). Then install Claude Desktop and start it: bimradar is listed. If it is not, start Revit once (the add-in repairs the entry within seconds; see `logs\mcp-<date>.log`: "Claude connection repaired"), restart Claude Desktop.
+4. **Store (MSIX) Claude plus an old `%APPDATA%\Claude` folder:** `install.log` lists both locations and both files contain bimradar.
+5. **Entry dropped later:** delete the `bimradar` entry from the config by hand (Claude closed), start Revit, wait about 10 s: the entry is back (BIMRadar log line); other servers untouched; a backup exists.
+6. **Broken config:** put invalid JSON in the config and run the wizard: an error page "BIMRadar could not connect to Claude" with the reason and the log path appears; the file is untouched. Fix the file (or delete it), run the Setup again: connected.
+7. **Repair:** delete the add-in DLL folder and the `bimradar` entry, run the same Setup again: both are back; your `settings.json` is unchanged (a missing one is recreated with all four switches `true`).
+8. **Settings:** on a PC with no `%APPDATA%\BIMRadar\Mcp\settings.json`, after Setup the file has all four switches `true`; a PC with an older file with `false` values keeps them.
 
 ## 8. Uninstall
 Settings > Apps > BIMRadar MCP > Uninstall.

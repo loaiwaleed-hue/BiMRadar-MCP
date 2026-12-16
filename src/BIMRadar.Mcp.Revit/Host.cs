@@ -93,6 +93,7 @@ namespace BIMRadar.Mcp.Revit
             if (started)
             {
                 HookEvents(app);
+                ClaudeConnectionHeal.Schedule(route);
             }
         }
 
@@ -108,6 +109,7 @@ namespace BIMRadar.Mcp.Revit
             if (started)
             {
                 HookEvents(app);
+                ClaudeConnectionHeal.Schedule(route);
             }
 
             // pyRevit route that lost the mutex to the add-in: its own buttons would be duplicates, hide them.

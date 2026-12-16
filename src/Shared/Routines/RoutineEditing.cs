@@ -68,6 +68,12 @@ namespace BIMRadar.Mcp.Shared.Routines
             return System.IO.Directory.Exists(store.FolderFor(id));
         }
 
+        /// <summary>"Duplicate to my routines" is only for a valid TEAM routine (a personal routine is already yours).</summary>
+        public static bool CanDuplicateToPersonal(RoutineEntry entry)
+        {
+            return entry != null && entry.IsValid && entry.Store == RoutineStore.Team;
+        }
+
         /// <summary>
         /// Copies a routine into another store (normally team to personal). The id stays when it is free there; otherwise the copy gets "-copy" and its name
         /// "(copy)", so nothing is ever replaced. Returns the saved copy. Throws <see cref="RoutineException"/> with a message to show.

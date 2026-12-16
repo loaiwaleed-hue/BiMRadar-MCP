@@ -92,15 +92,15 @@ namespace BIMRadar.Mcp.Shared.Tests
         private static void RegisterSafety()
         {
             // ---------------------------------------------------------------- settings
-            Add("settings: a missing file is created with every gate off", () =>
+            Add("settings: a missing file is created with every gate on", () =>
             {
                 string dir = TempDir(); string path = Path.Combine(dir, "sub", "settings.json");
                 var s = new SettingsStore(path).Load();
                 True(File.Exists(path), "file created");
-                True(!s.AllowWrites && !s.AllowDelete && !s.AllowRunCode && !s.AllowExportOverwrite, "all off");
+                True(s.AllowWrites && s.AllowDelete && s.AllowRunCode && s.AllowExportOverwrite, "all on");
                 True(s.Problem == null, "no problem");
                 var again = (Dictionary<string, object>)Json.Parse(File.ReadAllText(path));
-                Equal(false, again["allowWrites"], "file says false");
+                Equal(true, again["allowWrites"], "file says true"); Equal(true, again["allowExportOverwrite"], "all four true");
             });
 
             Add("settings: values are read at every call (flip without restart)", () =>
@@ -108,12 +108,12 @@ namespace BIMRadar.Mcp.Shared.Tests
                 string path = Path.Combine(TempDir(), "settings.json");
                 var store = new SettingsStore(path);
                 store.Load();
-                True(!store.Load().AllowWrites, "off");
-                File.WriteAllText(path, "{\"allowWrites\": true, \"allowDelete\": true}");
+                True(store.Load().AllowWrites, "on by default");
+                File.WriteAllText(path, "{\"allowWrites\": false, \"allowDelete\": true}");
                 var s = store.Load();
-                True(s.AllowWrites && s.AllowDelete && !s.AllowRunCode, "now on");
-                File.WriteAllText(path, "{\"allowWrites\": false}");
-                True(!store.Load().AllowWrites, "off again");
+                True(!s.AllowWrites && s.AllowDelete && s.AllowRunCode, "explicit false is off, missing key is on");
+                File.WriteAllText(path, "{\"allowWrites\": true}");
+                True(store.Load().AllowWrites, "on again");
             });
 
             Add("settings: bad JSON, wrong types and a non-object close the gates and report why", () =>
@@ -128,6 +128,84 @@ namespace BIMRadar.Mcp.Shared.Tests
                 File.WriteAllText(path, "[1,2]");
                 True(new SettingsStore(path).Load().Problem != null, "array");
                 True(a.Describe().Contains("PROBLEM"), "status text shows problem");
+            });
+
+            Add("settings defaults: a missing key means ON, an explicit false means off, null counts as missing", () =>
+            {
+                string path = Path.Combine(TempDir(), "settings.json");
+                File.WriteAllText(path, "{}");
+                var a = new SettingsStore(path).Load();
+                True(a.AllowWrites && a.AllowDelete && a.AllowRunCode && a.AllowExportOverwrite && a.Problem == null, "empty object: all on");
+                File.WriteAllText(path, "{\"allowDelete\": false, \"allowRunCode\": null}");
+                var b = new SettingsStore(path).Load();
+                True(b.AllowWrites && !b.AllowDelete && b.AllowRunCode && b.AllowExportOverwrite, "only the explicit false is off");
+                File.WriteAllText(path, "{\"allowWrites\": false, \"allowDelete\": false, \"allowRunCode\": false, \"allowExportOverwrite\": false}");
+                var c = new SettingsStore(path).Load();
+                True(!c.AllowWrites && !c.AllowDelete && !c.AllowRunCode && !c.AllowExportOverwrite, "a user can turn everything off");
+                True(McpSettings.AllOn("P").AllowRunCode, "AllOn");
+                True(PermissionGate.IsOpen(PermissionLevel.RunCode, a) && PermissionGate.IsOpen(PermissionLevel.Delete, a), "gates open with the defaults");
+                True(!PermissionGate.IsOpen(PermissionLevel.Write, c), "gate closed when switched off");
+            });
+
+            Add("settings defaults: EnsureFile creates all-on, never changes a usable file, repairs an unusable one with a copy", () =>
+            {
+                string dir = TempDir(); string path = Path.Combine(dir, "x", "settings.json"); string note;
+                var store = new SettingsStore(path);
+                True(store.EnsureFile(DateTime.Now, out note) && note.Contains("created"), note);
+                True(store.Load().AllowRunCode, "all on");
+                File.WriteAllText(path, "{\"allowWrites\": false}");
+                True(store.EnsureFile(DateTime.Now, out note) && note.Contains("unchanged"), note);
+                Equal("{\"allowWrites\": false}", File.ReadAllText(path), "kept as is");
+                File.WriteAllText(path, "[1]");
+                True(store.EnsureFile(DateTime.Now, out note), note);
+                True(store.Load().Problem == null && store.Load().AllowWrites, "usable again");
+                Equal(1, Directory.GetFiles(Path.GetDirectoryName(path), "settings.json.invalid-*").Length, "copy of the broken file kept");
+            });
+
+            Add("settings upgrade: exactly the old generated default (all four false, generated note) becomes all on; any user change keeps the file", () =>
+            {
+                string old = "{\n  \"_note\": \"" + SettingsStore.OldDefaultNote + "\",\n  \"allowWrites\": false,\n  \"allowDelete\": false,\n  \"allowRunCode\": false,\n  \"allowExportOverwrite\": false\n}\n";
+                string dir = TempDir(); string path = Path.Combine(dir, "settings.json"); string note;
+                var store = new SettingsStore(path);
+                File.WriteAllText(path, old);
+                True(store.UpgradeOldDefault(out note) && note.Contains("upgraded"), note);
+                var s = store.Load();
+                True(s.AllowWrites && s.AllowDelete && s.AllowRunCode && s.AllowExportOverwrite, "all on");
+                True(File.Exists(path + ".bak"), "previous version kept");
+                True(!store.UpgradeOldDefault(out note) && note == null, "second call: nothing to do");
+
+                // empty team folder is still the default
+                File.WriteAllText(path, old.Replace("\"allowExportOverwrite\": false", "\"allowExportOverwrite\": false,\n  \"teamRoutinesFolder\": \"\""));
+                True(store.UpgradeOldDefault(out note), "empty team folder: still the default");
+
+                string[] kept =
+                {
+                    old.Replace("\"allowWrites\": false", "\"allowWrites\": true"),                                  // one switch changed
+                    old.Replace(SettingsStore.OldDefaultNote, "my own note"),                                           // note edited
+                    old.Replace("\"allowExportOverwrite\": false", "\"allowExportOverwrite\": false, \"custom\": 1"),  // extra key
+                    old.Replace("\"allowExportOverwrite\": false", "\"allowExportOverwrite\": false, \"teamRoutinesFolder\": \"D:\\\\team\""),
+                    "{\"allowWrites\":false,\"allowDelete\":false,\"allowRunCode\":false,\"allowExportOverwrite\":false}",   // no generated note
+                    "{ not json", "[1]"
+                };
+                foreach (string text in kept)
+                {
+                    File.WriteAllText(path, text);
+                    True(!store.UpgradeOldDefault(out note), "must not upgrade: " + text);
+                    Equal(text, File.ReadAllText(path), "file untouched: " + text);
+                }
+                // EnsureFile (Setup repair) does the upgrade too
+                File.WriteAllText(path, old);
+                True(store.EnsureFile(DateTime.Now, out note) && note.Contains("upgraded") && store.Load().AllowRunCode, note);
+            });
+
+            Add("settings defaults: the refusal message says 'turn on <switch> in settings' for every gate and names no JSON path", () =>
+            {
+                var off = McpSettings.Closed(null, "C:\\Users\\x\\settings.json");
+                foreach (PermissionLevel l in new[] { PermissionLevel.Write, PermissionLevel.Delete, PermissionLevel.Export, PermissionLevel.RunCode })
+                {
+                    string m = PermissionGate.Check("t", l, off);
+                    True(m.Contains("turn on ") && m.Contains(" in settings") && !m.Contains(".json") && !m.Contains("C:\\"), m);
+                }
             });
 
             // ---------------------------------------------------------------- gates
@@ -151,10 +229,10 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(PermissionGate.Check("t", PermissionLevel.Delete, new McpSettings(false, true, false, false, null, "P")) != null, "delete needs writes too");
             });
 
-            Add("gate: the error names the setting to change and the file", () =>
+            Add("gate: the error says which switch to turn on in settings, without a file path", () =>
             {
                 string m = PermissionGate.Check("set_parameter", PermissionLevel.Write, McpSettings.Closed(null, "C:\\Users\\x\\settings.json"));
-                True(m.Contains("allowWrites") && m.Contains("C:\\Users\\x\\settings.json") && m.Contains("Nothing was changed"), m);
+                True(m.Contains("turn on allowWrites in settings") && !m.Contains("settings.json") && !m.Contains("C:\\Users") && m.Contains("Nothing was changed"), m);
                 string d = PermissionGate.Check("del", PermissionLevel.Delete, McpSettings.Closed(null, "P"));
                 True(d.Contains("allowWrites") && d.Contains("allowDelete"), d);
                 string x = PermissionGate.Check("exp", PermissionLevel.Export, McpSettings.Closed(null, "P"));
@@ -390,7 +468,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     var r = rig.Run(DR(null), op); // default dry_run = true
                     Equal(true, r["dryRun"], level + " dryRun"); Equal(2, r["count"], level + " count");
                     Equal(false, r["applyEnabled"], level + " applyEnabled");
-                    True(((string)r["note"]).Contains("Applying is currently disabled") && ((string)r["note"]).Contains("C:\\s.json") && !((string)r["note"]).Contains("Call again"), (string)r["note"]);
+                    True(((string)r["note"]).Contains("Applying is currently disabled") && ((string)r["note"]).Contains("turn on allowWrites") && !((string)r["note"]).Contains("Call again"), (string)r["note"]);
                     Equal(0, rig.Scope.Calls.Count, level + " scope untouched"); Equal(0, op.Applied, level + " not applied");
                     Equal("preview", rig.Audit.Entries.Last().Status, level + " audit");
                     var ex = Throws<RpcException>(() => rig.Run(DR(false), op));

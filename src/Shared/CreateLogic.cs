@@ -548,12 +548,12 @@ namespace BIMRadar.Mcp.Shared
             if (!overwriteRequested)
             {
                 message = "This export would overwrite " + n + " existing file(s): " + list + ". Overwriting cannot be undone, so nothing was written. "
-                    + "Use another file_name or folder (the default folder is new for every call), or pass overwrite=true; that also needs allowExportOverwrite=true in " + settingsPath + ".";
+                    + "Use another file_name or folder (the default folder is new for every call), or pass overwrite=true; that also needs allowExportOverwrite turned on in settings.";
                 return OverwriteDecision.NeedsFlag;
             }
             if (!gateOpen)
             {
-                message = "overwrite=true was requested but overwriting exports is disabled. Nothing was written. Set allowExportOverwrite to true in " + settingsPath
+                message = "overwrite=true was requested but overwriting exports is disabled. Nothing was written. Turn on allowExportOverwrite in settings"
                     + " (changes apply on the next call, no Revit restart needed), then repeat the call. Files that would be replaced: " + list + ".";
                 return OverwriteDecision.NeedsGate;
             }

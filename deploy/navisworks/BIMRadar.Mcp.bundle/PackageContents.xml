@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One build per year: Nw19 = 2022 ... Nw24 = 2027. Values still to verify: docs/verification/N1a.md. -->
+<ApplicationPackage SchemaVersion="1.0" AutodeskProduct="Navisworks" ProductType="Application" Name="BIMRadar MCP"
+                    Description="Connects Navisworks to the BIMRadar MCP server on this PC." AppVersion="0.1.0"
+                    ProductCode="{9D0B7C52-6B0E-4E55-9C2B-2C5B8E0F4A11}">
+  <CompanyDetails Name="BIMRadar" />
+  <Components Description="Navisworks 2022">
+    <RuntimeRequirements OS="Win64" Platform="NAVMAN|NAVSIM" SeriesMin="Nw19" SeriesMax="Nw19" />
+    <ComponentEntry AppName="BIMRadar MCP 2022" AppType="ManagedPlugin" ModuleName="./Contents/v19/BIMRadar.Mcp.Navisworks.dll" />
+  </Components>
+  <Components Description="Navisworks 2023">
+    <RuntimeRequirements OS="Win64" Platform="NAVMAN|NAVSIM" SeriesMin="Nw20" SeriesMax="Nw20" />
+    <ComponentEntry AppName="BIMRadar MCP 2023" AppType="ManagedPlugin" ModuleName="./Contents/v20/BIMRadar.Mcp.Navisworks.dll" />
+  </Components>
+  <Components Description="Navisworks 2024">
+    <RuntimeRequirements OS="Win64" Platform="NAVMAN|NAVSIM" SeriesMin="Nw21" SeriesMax="Nw21" />
+    <ComponentEntry AppName="BIMRadar MCP 2024" AppType="ManagedPlugin" ModuleName="./Contents/v21/BIMRadar.Mcp.Navisworks.dll" />
+  </Components>
+  <Components Description="Navisworks 2025">
+    <RuntimeRequirements OS="Win64" Platform="NAVMAN|NAVSIM" SeriesMin="Nw22" SeriesMax="Nw22" />
+    <ComponentEntry AppName="BIMRadar MCP 2025" AppType="ManagedPlugin" ModuleName="./Contents/v22/BIMRadar.Mcp.Navisworks.dll" />
+  </Components>
+  <Components Description="Navisworks 2026">
+    <RuntimeRequirements OS="Win64" Platform="NAVMAN|NAVSIM" SeriesMin="Nw23" SeriesMax="Nw23" />
+    <ComponentEntry AppName="BIMRadar MCP 2026" AppType="ManagedPlugin" ModuleName="./Contents/v23/BIMRadar.Mcp.Navisworks.dll" />
+  </Components>
+  <Components Description="Navisworks 2027">
+    <RuntimeRequirements OS="Win64" Platform="NAVMAN|NAVSIM" SeriesMin="Nw24" SeriesMax="Nw24" />
+    <ComponentEntry AppName="BIMRadar MCP 2027" AppType="ManagedPlugin" ModuleName="./Contents/v24/BIMRadar.Mcp.Navisworks.dll" />
+  </Components>
+</ApplicationPackage>

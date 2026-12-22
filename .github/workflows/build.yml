@@ -144,9 +144,30 @@ jobs:
           path: dist/${{ matrix.config }}/
           if-no-files-found: error
 
+  navisworks:
+    name: Navisworks plugin bundle (2022-2027)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build every year against the API stubs and retarget
+        shell: pwsh
+        run: ./scripts/build-navisworks.ps1
+
+      - name: Upload Navisworks bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: BIMRadar.Mcp-Navisworks
+          path: dist/navisworks/
+          if-no-files-found: error
+
   installer:
     name: Setup wizard + release zip
-    needs: [version, server, build]
+    needs: [version, server, build, navisworks]
     runs-on: windows-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -166,6 +187,8 @@ jobs:
             New-Item -ItemType Directory -Force -Path "dist/R$yy" | Out-Null
             Copy-Item "art/BIMRadar.Mcp-R$yy/*" "dist/R$yy" -Recurse
           }
+          New-Item -ItemType Directory -Force -Path dist/navisworks | Out-Null
+          Copy-Item art/BIMRadar.Mcp-Navisworks/* dist/navisworks -Recurse
           New-Item -ItemType Directory -Force -Path publish/server | Out-Null
           Copy-Item art/BIMRadar.Mcp.Server-win-x64/BIMRadar.Mcp.Server.exe publish/server/
           ./scripts/package.ps1 -Version $env:VERSION

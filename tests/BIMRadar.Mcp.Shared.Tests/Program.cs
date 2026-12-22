@@ -54,6 +54,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterRoutineUi();
             RegisterNavisworks();
             RegisterSettingsAndXlsx();
+            RegisterNavisworksRead();
 
             int failed = 0;
             foreach (var t in Tests)

@@ -1,4 +1,4 @@
-// Declarations only (see the project file). Signatures and their verification status: docs/verification/N1a.md.
+// Declarations only (see the project file). Signatures and their verification status: docs/verification/N1a.md and N1b.md.
 using System;
 
 namespace Autodesk.Navisworks.Api
@@ -18,6 +18,7 @@ namespace Autodesk.Navisworks.Api
         public bool IsClear { get { throw null; } }
         public string NextUndo { get { throw null; } }
         public bool IsUndoDisabled { get { throw null; } }
+        public DocumentParts.DocumentCurrentSelection CurrentSelection { get { throw null; } }
         public Transaction BeginTransaction(string displayName) { throw null; }
         public void Rollback() { throw null; }
         public void Dispose() { throw null; }
@@ -38,6 +39,125 @@ namespace Autodesk.Navisworks.Api
         private Model() { }
         public string FileName { get { throw null; } }
         public string SourceFileName { get { throw null; } }
+        public ModelItem RootItem { get { throw null; } }
+    }
+
+    public class ModelItem
+    {
+        private ModelItem() { }
+        public string DisplayName { get { throw null; } }
+        public string ClassDisplayName { get { throw null; } }
+        public Guid InstanceGuid { get { throw null; } }
+        public ModelItem Parent { get { throw null; } }
+        public ModelItemEnumerableCollection Children { get { throw null; } }
+        public PropertyCategoryCollection PropertyCategories { get { throw null; } }
+    }
+
+    // The collections below are only enumerated through the non-generic IEnumerable (except ModelItemCollection,
+    // which CopyFrom takes as IEnumerable<ModelItem>).
+    public class ModelItemEnumerableCollection : System.Collections.IEnumerable
+    {
+        private ModelItemEnumerableCollection() { }
+        public System.Collections.IEnumerator GetEnumerator() { throw null; }
+    }
+
+    public class ModelItemCollection : System.Collections.Generic.IEnumerable<ModelItem>
+    {
+        public ModelItemCollection() { }
+        public int Count { get { throw null; } }
+        public void Add(ModelItem item) { throw null; }
+        public System.Collections.Generic.IEnumerator<ModelItem> GetEnumerator() { throw null; }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() { throw null; }
+    }
+
+    public class PropertyCategoryCollection : System.Collections.IEnumerable
+    {
+        private PropertyCategoryCollection() { }
+        public System.Collections.IEnumerator GetEnumerator() { throw null; }
+    }
+
+    public class PropertyCategory
+    {
+        private PropertyCategory() { }
+        public string DisplayName { get { throw null; } }
+        public DataPropertyCollection Properties { get { throw null; } }
+    }
+
+    public class DataPropertyCollection : System.Collections.IEnumerable
+    {
+        private DataPropertyCollection() { }
+        public System.Collections.IEnumerator GetEnumerator() { throw null; }
+    }
+
+    public class DataProperty
+    {
+        private DataProperty() { }
+        public string DisplayName { get { throw null; } }
+        public VariantData Value { get { throw null; } }
+    }
+
+    public class VariantData
+    {
+        private VariantData() { }
+        public bool IsNone { get { throw null; } }
+        public bool IsDisplayString { get { throw null; } }
+        public bool IsIdentifierString { get { throw null; } }
+        public bool IsBoolean { get { throw null; } }
+        public bool IsNamedConstant { get { throw null; } }
+        public bool IsDateTime { get { throw null; } }
+        public bool IsInt32 { get { throw null; } }
+        public bool IsDouble { get { throw null; } }
+        public bool IsDoubleLength { get { throw null; } }
+        public bool IsDoubleArea { get { throw null; } }
+        public bool IsDoubleVolume { get { throw null; } }
+        public bool IsDoubleAngle { get { throw null; } }
+        public string ToDisplayString() { throw null; }
+        public string ToIdentifierString() { throw null; }
+        public bool ToBoolean() { throw null; }
+        public NamedConstant ToNamedConstant() { throw null; }
+        public DateTime ToDateTime() { throw null; }
+        public int ToInt32() { throw null; }
+        public double ToDouble() { throw null; }
+        public double ToDoubleLength() { throw null; }
+        public double ToDoubleArea() { throw null; }
+        public double ToDoubleVolume() { throw null; }
+        public double ToDoubleAngle() { throw null; }
+    }
+
+    public class NamedConstant
+    {
+        private NamedConstant() { }
+        public string DisplayName { get { throw null; } }
+    }
+
+    public class Search
+    {
+        public Search() { }
+        public Selection Selection { get { throw null; } }
+        public SearchLocations Locations { get { throw null; } set { throw null; } }
+        public SearchConditionCollection SearchConditions { get { throw null; } }
+        public ModelItemCollection FindAll(Document document, bool reportProgress) { throw null; }
+    }
+
+    public class Selection
+    {
+        private Selection() { }
+        public void SelectAll() { throw null; }
+    }
+
+    // Parsed by name at run time, so no member values are needed (and none can be baked in wrongly).
+    public enum SearchLocations { }
+
+    public class SearchConditionCollection
+    {
+        private SearchConditionCollection() { }
+        public void Add(SearchCondition item) { throw null; }
+    }
+
+    public class SearchCondition
+    {
+        private SearchCondition() { }
+        public static SearchCondition HasPropertyByDisplayName(string categoryDisplayName, string propertyDisplayName) { throw null; }
     }
 }
 
@@ -48,6 +168,17 @@ namespace Autodesk.Navisworks.Api.DocumentParts
     {
         private DocumentModels() { }
         public System.Collections.IEnumerator GetEnumerator() { throw null; }
+    }
+}
+
+namespace Autodesk.Navisworks.Api.DocumentParts
+{
+    public class DocumentCurrentSelection
+    {
+        private DocumentCurrentSelection() { }
+        public ModelItemCollection SelectedItems { get { throw null; } }
+        public void CopyFrom(System.Collections.Generic.IEnumerable<ModelItem> items) { throw null; }
+        public void Clear() { throw null; }
     }
 }
 

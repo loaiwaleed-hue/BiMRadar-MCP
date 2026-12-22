@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (N1b: Navisworks read tools, #43; not yet run in Navisworks)
+- `list_models`, `get_selection_tree`, `get_item_properties` (with the Revit ElementId / UniqueId when the file carries them), `search_items`, `get_current_selection` and `select_items` (changes only the on-screen selection). All are read-level, bounded and paged. Items are identified by InstanceGuid, or by a tree path when there is none.
+
 ### Added (N1a: Navisworks, #42; not yet run in Navisworks)
 - Navisworks 2022-2027 plugin (bundle in the release zip under `navisworks\`, manual install with `install-navisworks.ps1`), with `get_document_info`.
 - One Revit and one Navisworks session can be attached at once: `list_navisworks_tools`, `call_navisworks_tool`; `list_sessions` shows `app` and `appYear`.

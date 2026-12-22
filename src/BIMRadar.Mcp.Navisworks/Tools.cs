@@ -42,11 +42,7 @@ namespace BIMRadar.Mcp.Navisworks
 
         public object Run(Dictionary<string, object> arguments)
         {
-            Document doc = Application.ActiveDocument;
-            if (doc == null || doc.IsClear)
-            {
-                throw new RpcException(ErrorCodes.NoDocument, "No model is open in Navisworks. Open or append a file, then try again.");
-            }
+            Document doc = ActiveDocument.Require();
             var models = new List<string>();
             foreach (object item in (System.Collections.IEnumerable)doc.Models)
             {
@@ -56,6 +52,70 @@ namespace BIMRadar.Mcp.Navisworks
             object units = doc.Units;
             return DocumentSummary.Build(doc.FileName, doc.Title, units.ToString(), models,
                 NavisworksProduct.Year, NavisworksProduct.ApiVersion.ToString(), NavisworksProduct.IsManage);
+        }
+    }
+
+    /// <summary>A read tool of N1b: the document check, then the Revit-free logic in Pure/ReadTools.cs.</summary>
+    internal sealed class ModelReadTool : INavisTool
+    {
+        private readonly Func<NavisModel, Dictionary<string, object>, object> _run;
+
+        internal ModelReadTool(string name, string description, Dictionary<string, object> schema,
+            Func<NavisModel, Dictionary<string, object>, object> run)
+        {
+            Name = name;
+            Description = description;
+            InputSchema = schema;
+            _run = run;
+        }
+
+        public string Name { get; private set; }
+        public string Description { get; private set; }
+        public Dictionary<string, object> InputSchema { get; private set; }
+        public PermissionLevel Level { get { return PermissionLevel.Read; } }
+
+        public object Run(Dictionary<string, object> arguments)
+        {
+            return _run(new NavisModel(ActiveDocument.Require()), arguments);
+        }
+    }
+
+    internal static class ActiveDocument
+    {
+        internal static Document Require()
+        {
+            Document doc = Application.ActiveDocument;
+            if (doc == null || doc.IsClear)
+            {
+                throw new RpcException(ErrorCodes.NoDocument, "No model is open in Navisworks. Open or append a file, then try again.");
+            }
+            return doc;
+        }
+    }
+
+    internal static class ReadToolList
+    {
+        // Shared by all calls (main thread only); entries are verified on use.
+        private static readonly PathCache Cache = new PathCache();
+
+        internal static INavisTool[] Create()
+        {
+            return new INavisTool[]
+            {
+                new GetDocumentInfoTool(),
+                new ModelReadTool("list_models", ReadSchemas.ListModelsDescription, ReadSchemas.ListModels(),
+                    (m, a) => ReadTools<ModelItem>.ListModels(m, Cache, a)),
+                new ModelReadTool("get_selection_tree", ReadSchemas.SelectionTreeDescription, ReadSchemas.SelectionTree(),
+                    (m, a) => ReadTools<ModelItem>.SelectionTree(m, Cache, a, ScanBudget.Default())),
+                new ModelReadTool("get_item_properties", ReadSchemas.ItemPropertiesDescription, ReadSchemas.ItemProperties(),
+                    (m, a) => ReadTools<ModelItem>.ItemProperties(m, Cache, a, ScanBudget.Default())),
+                new ModelReadTool("search_items", ReadSchemas.SearchDescription, ReadSchemas.Search(),
+                    (m, a) => ReadTools<ModelItem>.Search(m, Cache, a, ScanBudget.Default())),
+                new ModelReadTool("get_current_selection", ReadSchemas.CurrentSelectionDescription, ReadSchemas.CurrentSelection(),
+                    (m, a) => ReadTools<ModelItem>.CurrentSelection(m, Cache, a)),
+                new ModelReadTool("select_items", ReadSchemas.SelectItemsDescription, ReadSchemas.SelectItems(),
+                    (m, a) => ReadTools<ModelItem>.SelectItems(m, Cache, a, ScanBudget.Default()))
+            };
         }
     }
 
@@ -95,7 +155,7 @@ namespace BIMRadar.Mcp.Navisworks
     /// <summary>Connects the pipe session (Shared) to the tools and the main-thread dispatcher.</summary>
     internal sealed class NavisworksBackend : IToolBackend
     {
-        private static readonly INavisTool[] Tools = { new GetDocumentInfoTool() };
+        private static readonly INavisTool[] Tools = ReadToolList.Create();
 
         private readonly MainThreadDispatcher _dispatcher;
         private readonly Func<Dictionary<string, object>> _info;

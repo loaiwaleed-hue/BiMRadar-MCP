@@ -52,6 +52,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterCodeEngine();
             RegisterRoutines();
             RegisterRoutineUi();
+            RegisterNavisworks();
 
             int failed = 0;
             foreach (var t in Tests)

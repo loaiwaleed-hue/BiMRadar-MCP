@@ -12,6 +12,7 @@ namespace BIMRadar.Mcp.Server
             // Setup / install.ps1 call the exe with --register-claude or --unregister-claude: edit Claude Desktop's
             // config and exit. This must happen before stdout is taken over for the MCP protocol.
             if (ClaudeCli.IsCliCall(args)) { return RunClaudeCli(args); }
+            if (NavisworksRetarget.IsCliCall(args)) { return NavisworksRetarget.Run(args, Console.Out); }
 
             // stdout is the MCP protocol channel: take it for ourselves and point Console.Out at stderr so that
             // no stray Console.WriteLine can ever corrupt the protocol.

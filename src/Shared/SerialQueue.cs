@@ -33,11 +33,14 @@ namespace BIMRadar.Mcp.Shared
         private readonly Action<string> _logError;
         private readonly object _raiseGate = new object(); // Raise calls from several threads are serialized
         private long _served;
+        private readonly string _host;
 
         /// <param name="raise">Wakes the worker (ExternalEvent.Raise). May throw; Denied means "cannot run now".</param>
         /// <param name="logError">Optional sink for unexpected work exceptions.</param>
-        public SerialQueue(Func<RaiseResult> raise, Action<string> logError)
+        /// <param name="hostName">Application named in the messages.</param>
+        public SerialQueue(Func<RaiseResult> raise, Action<string> logError, string hostName = "Revit")
         {
+            _host = hostName;
             if (raise == null) { throw new ArgumentNullException("raise"); }
             _raise = raise;
             _logError = logError;
@@ -59,7 +62,7 @@ namespace BIMRadar.Mcp.Shared
             catch (Exception ex)
             {
                 Interlocked.CompareExchange(ref item.State, Abandoned, Pending);
-                throw new RpcException(ErrorCodes.InternalError, "Could not wake Revit's API thread: " + ex.Message);
+                throw new RpcException(ErrorCodes.InternalError, "Could not wake " + _host + "'s API thread: " + ex.Message);
             }
 
             if (raised == RaiseResult.Denied)
@@ -138,10 +141,10 @@ namespace BIMRadar.Mcp.Shared
             }
         }
 
-        private static RpcException BusyError(int timeoutMs)
+        private RpcException BusyError(int timeoutMs)
         {
             return new RpcException(ErrorCodes.Busy,
-                "Revit is busy (a modal dialog is open or a command is running); the request did not start within "
+                _host + " is busy (a modal dialog is open or a command is running); the request did not start within "
                 + (timeoutMs / 1000) + " s. Close the dialog or wait for the command to finish, then retry.");
         }
     }

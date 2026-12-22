@@ -15,6 +15,12 @@ namespace BIMRadar.Mcp.Shared
         Dictionary<string, object> ServerInfo();
     }
 
+    /// <summary>Optional: a backend that has something to say about its tool list (e.g. why some tools are absent).</summary>
+    public interface IToolListNote
+    {
+        string ToolListNote { get; }
+    }
+
     /// <summary>
     /// Protocol state of ONE pipe connection: the first message must be "hello" with the session token,
     /// then tools/list, tools/call and ping are served. Pure logic: no I/O.
@@ -76,6 +82,8 @@ namespace BIMRadar.Mcp.Shared
                     case "tools/list":
                         var list = new Dictionary<string, object>();
                         list["tools"] = _backend.ListTools();
+                        var noted = _backend as IToolListNote;
+                        if (noted != null && !string.IsNullOrEmpty(noted.ToolListNote)) { list["note"] = noted.ToolListNote; }
                         return Envelope.Result(req.Id, list);
 
                     case "tools/call":

@@ -120,6 +120,13 @@ namespace BIMRadar.Mcp.Server.Tests
                 True(h.Client.Attached == null, "revit untouched");
             });
 
+            Add("multi: list_navisworks_tools shows the plugin's note about absent tools", () =>
+            {
+                var h = new Harness();
+                h.AddNavisworks(20).ToolsNote = "clash tools need Manage";
+                Equal("clash tools need Manage", Structured(h.Call("list_navisworks_tools")[0])["note"], "note");
+            });
+
             Add("multi: Navisworks errors name Navisworks; closed and stopped sessions are told apart", () =>
             {
                 var h = new Harness();

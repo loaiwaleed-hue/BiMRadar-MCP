@@ -27,15 +27,17 @@ foreach ($year in $Years) {
     $short = $year - 2000
     $major = $year - 2003
     # --no-incremental: all years share obj\, and only properties differ between them.
-    dotnet build src/BIMRadar.Mcp.Navisworks/BIMRadar.Mcp.Navisworks.csproj -c Release -p:NavisworksYear=$year --no-incremental --nologo
+    # The clash project builds the plugin too (project reference).
+    dotnet build src/BIMRadar.Mcp.Navisworks.Clash/BIMRadar.Mcp.Navisworks.Clash.csproj -c Release -p:NavisworksYear=$year --no-incremental --nologo
     if ($LASTEXITCODE -ne 0) { throw "Navisworks $year build failed" }
 
     $target = Join-Path $bundle "Contents/v$major"
     New-Item -ItemType Directory -Force -Path $target | Out-Null
-    Copy-Item "dist/Nw$short/BIMRadar.Mcp.Navisworks.dll" $target
-
-    dotnet dist/retarget/BIMRadar.Mcp.Server.dll --retarget-navisworks "$target/BIMRadar.Mcp.Navisworks.dll" --version "$major.0.0.0"
-    if ($LASTEXITCODE -ne 0) { throw "Navisworks $year retarget failed" }
+    foreach ($dll in 'BIMRadar.Mcp.Navisworks.dll', 'BIMRadar.Mcp.Navisworks.Clash.dll') {
+        Copy-Item "dist/Nw$short/$dll" $target
+        dotnet dist/retarget/BIMRadar.Mcp.Server.dll --retarget-navisworks "$target/$dll" --version "$major.0.0.0"
+        if ($LASTEXITCODE -ne 0) { throw "Navisworks $year retarget of $dll failed" }
+    }
 }
 
 $stray = @(Get-ChildItem $bundle -Recurse -Filter 'Autodesk.*')

@@ -1,4 +1,4 @@
-// Declarations only (see the project file). Signatures and their verification status: docs/verification/N1a.md and N1b.md.
+// Declarations only (see the project file). Signatures and their verification status: docs/verification/N1a.md, N1b.md and N1c.md.
 using System;
 
 namespace Autodesk.Navisworks.Api
@@ -20,6 +20,7 @@ namespace Autodesk.Navisworks.Api
         public bool IsUndoDisabled { get { throw null; } }
         public DocumentParts.DocumentCurrentSelection CurrentSelection { get { throw null; } }
         public Transaction BeginTransaction(string displayName) { throw null; }
+        public DocumentParts.DocumentGrids Grids { get { throw null; } }
         public void Rollback() { throw null; }
         public void Dispose() { throw null; }
     }
@@ -124,6 +125,73 @@ namespace Autodesk.Navisworks.Api
         public double ToDoubleAngle() { throw null; }
     }
 
+    // Saved items and comments (used by the clash plugin, docs/verification/N1c.md).
+    public class SavedItem
+    {
+        protected SavedItem() { }
+        public string DisplayName { get { throw null; } set { throw null; } }
+        public Guid Guid { get { throw null; } }
+        public CommentCollection Comments { get { throw null; } }
+    }
+
+    public class GroupItem : SavedItem
+    {
+        protected GroupItem() { }
+        public SavedItemCollection Children { get { throw null; } }
+    }
+
+    public class SavedItemCollection : System.Collections.IEnumerable
+    {
+        private SavedItemCollection() { }
+        public SavedItem this[int index] { get { throw null; } }
+        public System.Collections.IEnumerator GetEnumerator() { throw null; }
+    }
+
+    public class CommentCollection : System.Collections.IEnumerable
+    {
+        public CommentCollection() { }
+        public void Add(Comment item) { throw null; }
+        public System.Collections.IEnumerator GetEnumerator() { throw null; }
+    }
+
+    // Parsed by name at run time.
+    public enum CommentStatus { }
+
+    public class Comment
+    {
+        public Comment(string body, CommentStatus status) { }
+        public string Body { get { throw null; } }
+        public string Author { get { throw null; } }
+        public DateTime? CreationDate { get { throw null; } }
+    }
+
+    public class Point3D
+    {
+        private Point3D() { }
+        public double X { get { throw null; } }
+        public double Y { get { throw null; } }
+        public double Z { get { throw null; } }
+    }
+
+    public class GridSystem
+    {
+        private GridSystem() { }
+        public GridIntersection ClosestIntersection(Point3D point) { throw null; }
+    }
+
+    public class GridIntersection
+    {
+        private GridIntersection() { }
+        public string DisplayName { get { throw null; } }
+        public GridLevel Level { get { throw null; } }
+    }
+
+    public class GridLevel
+    {
+        private GridLevel() { }
+        public string DisplayName { get { throw null; } }
+    }
+
     public class NamedConstant
     {
         private NamedConstant() { }
@@ -179,6 +247,15 @@ namespace Autodesk.Navisworks.Api.DocumentParts
         public ModelItemCollection SelectedItems { get { throw null; } }
         public void CopyFrom(System.Collections.Generic.IEnumerable<ModelItem> items) { throw null; }
         public void Clear() { throw null; }
+    }
+}
+
+namespace Autodesk.Navisworks.Api.DocumentParts
+{
+    public class DocumentGrids
+    {
+        private DocumentGrids() { }
+        public GridSystem ActiveSystem { get { throw null; } }
     }
 }
 

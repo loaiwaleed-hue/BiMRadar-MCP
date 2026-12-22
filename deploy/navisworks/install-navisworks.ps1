@@ -28,15 +28,17 @@ Get-ChildItem $target -Recurse -File | Unblock-File
 
 foreach ($year in 2022..2027) {
     $major = $year - 2003
-    $plugin = Join-Path $target "Contents\v$major\BIMRadar.Mcp.Navisworks.dll"
     $install = @('Manage', 'Simulate') |
         ForEach-Object { Join-Path $env:ProgramFiles "Autodesk\Navisworks $_ $year" } |
         Where-Object { Test-Path (Join-Path $_ 'Autodesk.Navisworks.Api.dll') } |
         Select-Object -First 1
     if (-not $install) { continue }
-    # Start-Process -Wait gives a reliable exit code.
-    $p = Start-Process -FilePath $ServerExe -ArgumentList @('--retarget-navisworks', "`"$plugin`"", '--navisworks-dir', "`"$install`"") -Wait -PassThru -NoNewWindow
-    if ($p.ExitCode -ne 0) { throw "Binding the $year plugin failed (exit $($p.ExitCode))." }
+    foreach ($dll in 'BIMRadar.Mcp.Navisworks.dll', 'BIMRadar.Mcp.Navisworks.Clash.dll') {
+        $plugin = Join-Path $target "Contents\v$major\$dll"
+        # Start-Process -Wait gives a reliable exit code.
+        $p = Start-Process -FilePath $ServerExe -ArgumentList @('--retarget-navisworks', "`"$plugin`"", '--navisworks-dir', "`"$install`"") -Wait -PassThru -NoNewWindow
+        if ($p.ExitCode -ne 0) { throw "Binding $dll for $year failed (exit $($p.ExitCode))." }
+    }
     "Navisworks ${year}: bound to $install"
 }
 "Installed to $target"

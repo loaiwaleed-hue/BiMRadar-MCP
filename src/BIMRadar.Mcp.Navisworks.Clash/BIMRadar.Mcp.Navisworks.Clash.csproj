@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The clash tools of the Navisworks plugin, in their own assembly so that nothing loads Clash types in Simulate.
+    Loaded by the plugin (ClashLoader) only when the Clash API loads. Not listed in PackageContents.xml.
+  -->
+  <PropertyGroup>
+    <NavisworksYear Condition="'$(NavisworksYear)' == ''">2025</NavisworksYear>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>BIMRadar.Mcp.Navisworks.Clash</AssemblyName>
+    <RootNamespace>BIMRadar.Mcp.Navisworks.Clash</RootNamespace>
+    <Version>0.1.0</Version>
+    <DebugType>portable</DebugType>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>..\..\dist\Nw$(NavisworksYear.Substring(2))\</OutputPath>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BIMRadar.Mcp.Navisworks\BIMRadar.Mcp.Navisworks.csproj" Private="false"
+                      SetConfiguration="Configuration=$(Configuration)" AdditionalProperties="NavisworksYear=$(NavisworksYear)" />
+    <ProjectReference Include="..\Navisworks.Api.Stubs\Navisworks.Api.Stubs.csproj" Private="false"
+                      SetConfiguration="Configuration=$(Configuration)" AdditionalProperties="NavisworksYear=$(NavisworksYear)" />
+    <ProjectReference Include="..\Navisworks.Api.Clash.Stubs\Navisworks.Api.Clash.Stubs.csproj" Private="false"
+                      SetConfiguration="Configuration=$(Configuration)" AdditionalProperties="NavisworksYear=$(NavisworksYear)" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

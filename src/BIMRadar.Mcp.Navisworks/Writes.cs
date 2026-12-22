@@ -9,27 +9,22 @@ using Application = Autodesk.Navisworks.Api.Application; // WinForms has an Appl
 namespace BIMRadar.Mcp.Navisworks
 {
     /// <summary>
-    /// The path every future Navisworks write tool takes: the Shared WriteRunner (dry_run true by default, preview
+    /// The path every Navisworks write tool takes: the Shared WriteRunner (dry_run true by default, preview
     /// allowed with gates off, audit log) on top of one Navisworks transaction. Call on the main thread only.
-    /// No write tool uses it yet.
     /// </summary>
     internal static class NavisWrites
     {
-        internal static Dictionary<string, object> Run(IWriteOp<Document> op, Dictionary<string, object> arguments)
+        /// <summary>Runs one write op; <paramref name="ctx"/> is what the op works on, <paramref name="doc"/> holds the transaction.</summary>
+        internal static Dictionary<string, object> Run<TCtx>(Document doc, TCtx ctx, IWriteOp<TCtx> op, Dictionary<string, object> arguments)
         {
-            Document doc = Application.ActiveDocument;
-            if (doc == null || doc.IsClear)
-            {
-                throw new RpcException(ErrorCodes.NoDocument, "No model is open in Navisworks.");
-            }
             var settings = new SettingsStore(SettingsStore.DefaultPath());
-            var runner = new WriteRunner<Document>(settings.Load, new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()),
+            var runner = new WriteRunner<TCtx>(settings.Load, new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()),
                 new DialogConfirm(), () => Environment.UserName, "Navisworks");
-            var steps = new List<WriteStep<Document>>
+            var steps = new List<WriteStep<TCtx>>
             {
-                new WriteStep<Document> { Op = op, Arguments = WriteRunner<Document>.WithoutDryRun(arguments) }
+                new WriteStep<TCtx> { Op = op, Arguments = WriteRunner<TCtx>.WithoutDryRun(arguments) }
             };
-            return runner.Execute(doc, new TransactionUndoScope(new DocumentTransactionHost(doc)), doc.Title,
+            return runner.Execute(ctx, new TransactionUndoScope(new DocumentTransactionHost(doc)), doc.Title,
                 op.Name, arguments, op.ActionTitle, steps);
         }
 

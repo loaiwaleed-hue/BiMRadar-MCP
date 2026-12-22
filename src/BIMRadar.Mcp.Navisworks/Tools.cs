@@ -18,6 +18,14 @@ namespace BIMRadar.Mcp.Navisworks
         object Run(Dictionary<string, object> arguments);
     }
 
+    /// <summary>Optional extras of a tool.</summary>
+    internal interface INavisToolTraits
+    {
+        bool Irreversible { get; }
+        /// <summary>Longer than the default request timeout; must stay below the server's 45 s.</summary>
+        int TimeoutMs { get; }
+    }
+
     internal sealed class GetDocumentInfoTool : INavisTool
     {
         public string Name { get { return "get_document_info"; } }
@@ -98,6 +106,9 @@ namespace BIMRadar.Mcp.Navisworks
         // Shared by all calls (main thread only); entries are verified on use.
         private static readonly PathCache Cache = new PathCache();
 
+        /// <summary>The clash tools share it, so ids they return resolve quickly in the read tools.</summary>
+        internal static PathCache Paths { get { return Cache; } }
+
         internal static INavisTool[] Create()
         {
             return new INavisTool[]
@@ -116,6 +127,45 @@ namespace BIMRadar.Mcp.Navisworks
                 new ModelReadTool("select_items", ReadSchemas.SelectItemsDescription, ReadSchemas.SelectItems(),
                     (m, a) => ReadTools<ModelItem>.SelectItems(m, Cache, a, ScanBudget.Default()))
             };
+        }
+    }
+
+    /// <summary>
+    /// Loads the clash tools from their own assembly, only when the Clash API itself loads (Manage). Keeping every
+    /// Clash type out of this assembly means Navisworks can load and scan the plugin in Simulate.
+    /// </summary>
+    internal static class ClashLoader
+    {
+        private const string FileName = "BIMRadar.Mcp.Navisworks.Clash.dll";
+
+        /// <summary>Why there are no clash tools; null when they are loaded.</summary>
+        internal static string Note { get; private set; }
+
+        internal static INavisTool[] Load()
+        {
+            if (!NavisworksProduct.IsManage)
+            {
+                Note = "Clash Detective tools (list_clash_tests, get_clash_results and the others) are not available: this "
+                    + "Navisworks has no Clash API. They need Navisworks Manage.";
+                return new INavisTool[0];
+            }
+            try
+            {
+                Assembly plugin = typeof(ClashLoader).Assembly;
+                // In case the host loaded us in a way that the second assembly's reference cannot find us again.
+                AppDomain.CurrentDomain.AssemblyResolve += (s, e) =>
+                    new AssemblyName(e.Name).Name == plugin.GetName().Name ? plugin : null;
+                string path = Path.Combine(Path.GetDirectoryName(plugin.Location), FileName);
+                Type type = Assembly.LoadFrom(path).GetType("BIMRadar.Mcp.Navisworks.Clash.ClashToolSet", true);
+                MethodInfo create = type.GetMethod("Create", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                return (INavisTool[])create.Invoke(null, null);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Loading the clash tools failed: " + ex);
+                Note = "Clash Detective tools could not be loaded; see the BIMRadar log (" + ex.GetType().Name + ").";
+                return new INavisTool[0];
+            }
         }
     }
 
@@ -153,9 +203,18 @@ namespace BIMRadar.Mcp.Navisworks
     }
 
     /// <summary>Connects the pipe session (Shared) to the tools and the main-thread dispatcher.</summary>
-    internal sealed class NavisworksBackend : IToolBackend
+    internal sealed class NavisworksBackend : IToolBackend, IToolListNote
     {
-        private static readonly INavisTool[] Tools = ReadToolList.Create();
+        private static readonly INavisTool[] Tools = AllTools();
+
+        public string ToolListNote { get { return ClashLoader.Note; } }
+
+        private static INavisTool[] AllTools()
+        {
+            var list = new List<INavisTool>(ReadToolList.Create());
+            list.AddRange(ClashLoader.Load());
+            return list.ToArray();
+        }
 
         private readonly MainThreadDispatcher _dispatcher;
         private readonly Func<Dictionary<string, object>> _info;
@@ -174,6 +233,7 @@ namespace BIMRadar.Mcp.Navisworks
             var list = new List<object>();
             foreach (INavisTool t in Tools)
             {
+                var traits = t as INavisToolTraits;
                 list.Add(new Dictionary<string, object>
                 {
                     { "name", t.Name },
@@ -181,7 +241,7 @@ namespace BIMRadar.Mcp.Navisworks
                     { "inputSchema", t.InputSchema },
                     { "readOnly", t.Level == PermissionLevel.Read },
                     { "permission", PermissionGate.Label(t.Level) },
-                    { "irreversible", false },
+                    { "irreversible", traits != null && traits.Irreversible },
                     { "enabled", PermissionGate.IsOpen(t.Level, settings) }
                 });
             }
@@ -193,7 +253,8 @@ namespace BIMRadar.Mcp.Navisworks
             foreach (INavisTool tool in Tools)
             {
                 if (tool.Name != name) { continue; }
-                return _dispatcher.Execute(name, () => tool.Run(arguments), _timeoutMs());
+                var traits = tool as INavisToolTraits;
+                return _dispatcher.Execute(name, () => tool.Run(arguments), Math.Max(_timeoutMs(), traits == null ? 0 : traits.TimeoutMs));
             }
             throw new RpcException(ErrorCodes.InvalidParams, "Unknown tool '" + name + "'. Use tools/list to see the available tools.");
         }

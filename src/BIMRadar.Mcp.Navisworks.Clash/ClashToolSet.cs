@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using BIMRadar.Mcp.Navisworks.Pure;
+using BIMRadar.Mcp.Shared;
+using Autodesk.Navisworks.Api;
+
+namespace BIMRadar.Mcp.Navisworks.Clash
+{
+    /// <summary>The clash tools. Found by name by ClashLoader in the main plugin.</summary>
+    internal static class ClashToolSet
+    {
+        /// <summary>Below the server's 45 s; running tests and confirming takes longer than a read.</summary>
+        private const int RunTimeoutMs = 40000;
+
+        internal static INavisTool[] Create()
+        {
+            return new INavisTool[]
+            {
+                Read("list_clash_tests", ClashSchemas.ListTestsDescription, ClashSchemas.ListTests(),
+                    (doc, a) => ClashQueries<ModelItem>.ListTests(new NavisClashStore(doc), a)),
+                Read("get_clash_results", ClashSchemas.GetResultsDescription, ClashSchemas.GetResults(),
+                    (doc, a) => ClashQueries<ModelItem>.GetResults(new NavisClashStore(doc), new NavisModel(doc),
+                        ReadToolList.Paths, a, ScanBudget.Default())),
+                Write("run_clash_test", ClashSchemas.RunTestDescription, ClashSchemas.RunTest(), true, RunTimeoutMs,
+                    doc => new RunClashTestOp<ModelItem>(), RunClashTestOp<ModelItem>.Tidied),
+                Write("set_clash_status", ClashSchemas.SetStatusDescription, ClashSchemas.SetStatus(), false, 0,
+                    doc => new SetClashStatusOp<ModelItem>(), ClashWriteOp<ModelItem>.Tidy),
+                Write("assign_clash", ClashSchemas.AssignDescription, ClashSchemas.Assign(), false, 0,
+                    doc => new AssignClashOp<ModelItem>(), ClashWriteOp<ModelItem>.Tidy),
+                Write("comment_clash", ClashSchemas.CommentDescription, ClashSchemas.Comment(), false, 0,
+                    doc => new CommentClashOp<ModelItem>(), ClashWriteOp<ModelItem>.Tidy),
+                Write("group_clashes", ClashSchemas.GroupDescription, ClashSchemas.Group(), false, RunTimeoutMs,
+                    doc => new GroupClashesOp<ModelItem>(new NavisModel(doc), ScanBudget.Default()), ClashWriteOp<ModelItem>.Tidy),
+                Read("export_clash_report", ClashSchemas.ExportDescription, ClashSchemas.Export(), Export)
+            };
+        }
+
+        private static object Export(Document doc, Dictionary<string, object> arguments)
+        {
+            var args = arguments ?? new Dictionary<string, object>();
+            McpSettings settings = new SettingsStore(SettingsStore.DefaultPath()).Load();
+            DateTime now = DateTime.Now;
+            // The exports root itself (not a new folder per call), so that a chosen file_name is stable.
+            string folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Documents", "BIMRadar", "Exports");
+            Dictionary<string, object> result = ClashExport<ModelItem>.Run(new NavisClashStore(doc), new NavisModel(doc),
+                ReadToolList.Paths, args, ScanBudget.Default(), settings, folder, now, doc.Title);
+            object written;
+            if (result.TryGetValue("written", out written))
+            {
+                new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()).Write(new AuditEntry
+                {
+                    TimeUtc = DateTime.UtcNow, User = Environment.UserName, Model = doc.Title, Tool = "export_clash_report",
+                    Arguments = args, DryRun = false, Status = "applied", Summary = written + " clash(es) to " + result["path"]
+                });
+            }
+            return result;
+        }
+
+        private static INavisTool Read(string name, string description, Dictionary<string, object> schema,
+            Func<Document, Dictionary<string, object>, object> run)
+        {
+            return new Tool(name, description, schema, PermissionLevel.Read, false, 0, run);
+        }
+
+        private static INavisTool Write(string name, string description, Dictionary<string, object> schema, bool irreversible,
+            int timeoutMs, Func<Document, IWriteOp<IClashStore<ModelItem>>> op,
+            Func<Dictionary<string, object>, Dictionary<string, object>> tidy)
+        {
+            return new Tool(name, description, schema, PermissionLevel.Write, irreversible, timeoutMs,
+                (doc, a) => tidy(NavisWrites.Run<IClashStore<ModelItem>>(doc, new NavisClashStore(doc), op(doc),
+                    a ?? new Dictionary<string, object>())));
+        }
+
+        private sealed class Tool : INavisTool, INavisToolTraits
+        {
+            private readonly Func<Document, Dictionary<string, object>, object> _run;
+
+            internal Tool(string name, string description, Dictionary<string, object> schema, PermissionLevel level,
+                bool irreversible, int timeoutMs, Func<Document, Dictionary<string, object>, object> run)
+            {
+                Name = name;
+                Description = description;
+                InputSchema = schema;
+                Level = level;
+                Irreversible = irreversible;
+                TimeoutMs = timeoutMs;
+                _run = run;
+            }
+
+            public string Name { get; private set; }
+            public string Description { get; private set; }
+            public Dictionary<string, object> InputSchema { get; private set; }
+            public PermissionLevel Level { get; private set; }
+            public bool Irreversible { get; private set; }
+            public int TimeoutMs { get; private set; }
+
+            public object Run(Dictionary<string, object> arguments) { return _run(ActiveDocument.Require(), arguments); }
+        }
+    }
+}

@@ -1,0 +1,172 @@
+using System.Collections.Generic;
+
+namespace BIMRadar.Mcp.Navisworks.Pure
+{
+    /// <summary>Descriptions and argument schemas of the clash tools.</summary>
+    public static class ClashSchemas
+    {
+        private const string WriteNote = " dry_run defaults to true and only previews; dry_run=false applies it as one Navisworks undo step "
+            + "(not yet verified that Undo reverts Clash Detective changes).";
+
+        public const string ListTestsDescription =
+            "Lists the Clash Detective tests: id, name, status, last run and result counts by status (New, Active, Reviewed, Approved, Resolved). Paged.";
+
+        public const string GetResultsDescription =
+            "Results of one clash test, paged, optionally filtered by status and group: id, name, status, group, distanceMm, centerMm, "
+            + "item1 and item2 (item id, name, class, Revit elementId / uniqueId when the file carries them), assignedTo and comments.";
+
+        public const string RunTestDescription =
+            "Runs one clash test (test = name or id) or all of them (all = true). Replaces their results; this may not be undoable, "
+            + "so Navisworks asks the user to confirm. dry_run (default true) lists what would run. A long run can outlast the request: "
+            + "it then still finishes in Navisworks.";
+
+        public const string SetStatusDescription = "Sets the status of up to 500 clash results." + WriteNote;
+        public const string AssignDescription = "Sets 'assigned to' of up to 500 clash results (\"\" clears it)." + WriteNote;
+        public const string CommentDescription = "Adds the same comment to up to 500 clash results." + WriteNote;
+
+        public const string GroupDescription =
+            "Groups results inside one test. by=list: the given result_ids into group_name (also moves them out of other groups). "
+            + "by=level | grid | item1_property: only results not yet in a group, one group per value - level of item 1 "
+            + "(Level/Name, Element/Level, Element/Reference Level, Element/Base Constraint, else Item/Layer), nearest grid intersection "
+            + "of the clash point, or a property (category, property) of item 1 or its nearest ancestor. A group with the same name is reused. "
+            + "At most 500 results per call." + WriteNote;
+
+        public const string ExportDescription =
+            "Writes a clash report (html or xml) into the BIMRadar exports folder (Documents\\BIMRadar\\Exports), for one test or all, "
+            + "optionally filtered by status and group. dry_run (default true) only shows the path and count. An existing file is replaced "
+            + "only with overwrite=true and allowExportOverwrite on. At most 5000 clashes.";
+
+        public static Dictionary<string, object> ListTests()
+        {
+            var props = new Dictionary<string, object>();
+            Paging(props, 100);
+            return Obj(props);
+        }
+
+        public static Dictionary<string, object> GetResults()
+        {
+            var props = new Dictionary<string, object> { { "test", Str("Test name or id.") } };
+            Filter(props);
+            Paging(props, 50);
+            return Obj(props, "test");
+        }
+
+        public static Dictionary<string, object> RunTest()
+        {
+            var props = new Dictionary<string, object> { { "test", Str("Test name or id.") }, { "all", Bool("Run every test.") } };
+            DryRun(props);
+            return Obj(props);
+        }
+
+        public static Dictionary<string, object> SetStatus()
+        {
+            var props = Edit();
+            props["status"] = StatusEnum();
+            DryRun(props);
+            return Obj(props, "result_ids", "status");
+        }
+
+        public static Dictionary<string, object> Assign()
+        {
+            var props = Edit();
+            props["assigned_to"] = Str("Person or team; \"\" clears it.");
+            DryRun(props);
+            return Obj(props, "result_ids", "assigned_to");
+        }
+
+        public static Dictionary<string, object> Comment()
+        {
+            var props = Edit();
+            props["comment"] = Str("Comment text, at most 2000 characters.");
+            DryRun(props);
+            return Obj(props, "result_ids", "comment");
+        }
+
+        public static Dictionary<string, object> Group()
+        {
+            var props = new Dictionary<string, object>
+            {
+                { "test", Str("Test name or id.") },
+                { "by", new Dictionary<string, object> { { "type", "string" }, { "enum", new List<object> { "list", "level", "grid", "item1_property" } } } },
+                { "result_ids", Ids() },
+                { "group_name", Str("Group name, for by=list.") },
+                { "category", Str("Property category, for by=item1_property.") },
+                { "property", Str("Property name, for by=item1_property.") }
+            };
+            DryRun(props);
+            return Obj(props, "test", "by");
+        }
+
+        public static Dictionary<string, object> Export()
+        {
+            var props = new Dictionary<string, object>
+            {
+                { "format", new Dictionary<string, object> { { "type", "string" }, { "enum", new List<object> { "html", "xml" } } } },
+                { "test", Str("Test name or id; omit for all tests.") },
+                { "file_name", Str("File name without folder. Default: clash-report-<time>.") },
+                { "overwrite", Bool("Replace an existing file (also needs allowExportOverwrite).") }
+            };
+            Filter(props);
+            DryRun(props);
+            return Obj(props);
+        }
+
+        private static Dictionary<string, object> Edit()
+        {
+            return new Dictionary<string, object> { { "result_ids", Ids() }, { "test", Str("Only look in this test (name or id); faster.") } };
+        }
+
+        private static Dictionary<string, object> Ids()
+        {
+            return new Dictionary<string, object>
+            {
+                { "type", "array" }, { "maxItems", ClashArgs.MaxResultIds },
+                { "items", new Dictionary<string, object> { { "type", "string" } } },
+                { "description", "Clash result ids from get_clash_results." }
+            };
+        }
+
+        private static Dictionary<string, object> StatusEnum()
+        {
+            return new Dictionary<string, object> { { "type", "string" }, { "enum", new List<object>(ClashStatus.All) } };
+        }
+
+        private static void Filter(Dictionary<string, object> props)
+        {
+            props["status"] = new Dictionary<string, object>
+            {
+                { "type", new List<object> { "string", "array" } }, { "items", StatusEnum() },
+                { "description", "One status or several: " + string.Join(", ", ClashStatus.All) + "." }
+            };
+            props["group"] = Str("Group name or id; \"\" for results not in a group.");
+        }
+
+        private static void Paging(Dictionary<string, object> props, int fallback)
+        {
+            props["limit"] = new Dictionary<string, object> { { "type", "integer" }, { "minimum", 1 }, { "maximum", 500 }, { "description", "Page size (default " + fallback + ")." } };
+            props["offset"] = new Dictionary<string, object> { { "type", "integer" }, { "minimum", 0 } };
+        }
+
+        private static void DryRun(Dictionary<string, object> props)
+        {
+            props["dry_run"] = new Dictionary<string, object> { { "type", "boolean" }, { "default", true } };
+        }
+
+        private static Dictionary<string, object> Str(string description)
+        {
+            return new Dictionary<string, object> { { "type", "string" }, { "description", description } };
+        }
+
+        private static Dictionary<string, object> Bool(string description)
+        {
+            return new Dictionary<string, object> { { "type", "boolean" }, { "description", description } };
+        }
+
+        private static Dictionary<string, object> Obj(Dictionary<string, object> props, params string[] required)
+        {
+            var d = new Dictionary<string, object> { { "type", "object" }, { "properties", props }, { "additionalProperties", false } };
+            if (required.Length > 0) { d["required"] = new List<object>(required); }
+            return d;
+        }
+    }
+}

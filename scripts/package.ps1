@@ -71,11 +71,13 @@ foreach ($yy in $years) {
     "R${yy}: {0} DLLs, {1:N1} MB" -f @(Get-ChildItem (Join-Path $addin "R$yy") -Filter '*.dll').Count, $mb
 }
 
-# Navisworks bundle (one plugin DLL per year; never any Autodesk-named assembly)
+# Navisworks bundle (plugin and clash DLL per year; never any Autodesk-named assembly)
 $bundle = Join-Path $DistRoot 'navisworks\BIMRadar.Mcp.bundle'
 foreach ($major in 19..24) {
-    $pluginDll = Join-Path $bundle "Contents\v$major\BIMRadar.Mcp.Navisworks.dll"
-    if (-not (Test-Path $pluginDll)) { throw "Missing build output: $pluginDll" }
+    foreach ($dll in 'BIMRadar.Mcp.Navisworks.dll', 'BIMRadar.Mcp.Navisworks.Clash.dll') {
+        $pluginDll = Join-Path $bundle "Contents\v$major\$dll"
+        if (-not (Test-Path $pluginDll)) { throw "Missing build output: $pluginDll" }
+    }
 }
 $nw = Join-Path $StageDir 'navisworks'
 New-Item -ItemType Directory -Force -Path $nw | Out-Null

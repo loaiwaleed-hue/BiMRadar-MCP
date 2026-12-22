@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compile-time stand-in for Autodesk.Navisworks.Clash.dll, which only ships with Manage. Same rules as
+    Navisworks.Api.Stubs: our own declarations, empty bodies, public-signed, re-targeted after the build, NEVER shipped.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>Autodesk.Navisworks.Clash</AssemblyName>
+    <RootNamespace>Autodesk.Navisworks.Api.Clash</RootNamespace>
+    <PublicSign>true</PublicSign>
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>stub-public.snk</AssemblyOriginatorKeyFile>
+    <NavisworksYear Condition="'$(NavisworksYear)' == ''">2025</NavisworksYear>
+    <AssemblyVersion>$([MSBuild]::Subtract($(NavisworksYear), 2003)).0.0.0</AssemblyVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Navisworks.Api.Stubs\Navisworks.Api.Stubs.csproj" Private="false"
+                      SetConfiguration="Configuration=$(Configuration)" AdditionalProperties="NavisworksYear=$(NavisworksYear)" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

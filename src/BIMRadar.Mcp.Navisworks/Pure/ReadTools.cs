@@ -228,6 +228,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         // ------------------------------------------------------------------ helpers
 
+        /// <summary>One item as the read tools describe it, plus its Revit ids (N1b rules). Used by the clash tools.</summary>
+        public static Dictionary<string, object> DescribeWithRevit(INavisModel<T> model, ItemLocator<T> locator, T item)
+        {
+            Dictionary<string, object> d = Describe(model, locator, item, null);
+            Dictionary<string, object> revit = RevitBlock(model, locator, item, model.Properties(item));
+            if (revit != null) { d["revit"] = revit; }
+            return d;
+        }
+
         private static Dictionary<string, object> Describe(INavisModel<T> model, ItemLocator<T> locator, T item, int[] path)
         {
             // The position is found even for items with a GUID: it gives every result a pathId, and the next call can

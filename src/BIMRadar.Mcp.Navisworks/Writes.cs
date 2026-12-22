@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using BIMRadar.Mcp.Navisworks.Pure;
 using BIMRadar.Mcp.Shared;
 using Autodesk.Navisworks.Api;
+using Application = Autodesk.Navisworks.Api.Application; // WinForms has an Application too
 
 namespace BIMRadar.Mcp.Navisworks
 {

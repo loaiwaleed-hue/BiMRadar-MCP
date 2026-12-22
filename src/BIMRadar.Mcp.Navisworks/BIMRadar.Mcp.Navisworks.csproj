@@ -22,6 +22,7 @@
     <Compile Include="..\BIMRadar.Mcp.Revit\Transport\UserOnlyAcl.cs" Link="Transport\UserOnlyAcl.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <!-- Compile only: Private=false keeps the stub out of the output; Navisworks provides the real assembly. -->
     <ProjectReference Include="..\Navisworks.Api.Stubs\Navisworks.Api.Stubs.csproj" Private="false"

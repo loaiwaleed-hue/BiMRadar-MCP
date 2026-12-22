@@ -72,39 +72,44 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             root.Children.Add(buttons);
             Content = root;
 
-            browse.Click += (s, e) =>
-            {
-                using (var picker = new System.Windows.Forms.FolderBrowserDialog())
-                {
-                    picker.Description = "Choose the team routines folder";
-                    picker.ShowNewFolderButton = false;
-                    string start = Environment.ExpandEnvironmentVariables(_path.Text.Trim());
-                    try { if (start.Length > 0 && Directory.Exists(start)) { picker.SelectedPath = start; } } catch (Exception) { }
-                    IntPtr handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                    if (picker.ShowDialog(new Win32Owner(handle)) == System.Windows.Forms.DialogResult.OK) { _path.Text = picker.SelectedPath; }
-                }
-            };
+            browse.Click += (s, e) => Browse(this, _path);
 
             ok.Click += (s, e) =>
             {
                 string text = _path.Text.Trim();
-                if (text.Length > 0)
-                {
-                    bool exists;
-                    try { exists = Directory.Exists(Environment.ExpandEnvironmentVariables(text)); } catch (Exception) { exists = false; }
-                    if (!exists)
-                    {
-                        var td = new TaskDialog("BIMRadar Routines");
-                        td.MainInstruction = "That folder was not found.";
-                        td.MainContent = "Save it anyway? (A network share that is offline right now still works later. The folder is never created for you.)";
-                        td.CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No;
-                        td.DefaultButton = TaskDialogResult.No;
-                        if (td.Show() != TaskDialogResult.Yes) { return; }
-                    }
-                }
+                if (!ConfirmFolder(text)) { return; }
                 FolderText = text;
                 DialogResult = true;
             };
+        }
+
+        /// <summary>The folder picker (also used by the Settings window): puts the chosen folder into <paramref name="path"/>.</summary>
+        internal static void Browse(Window owner, TextBox path)
+        {
+            using (var picker = new System.Windows.Forms.FolderBrowserDialog())
+            {
+                picker.Description = "Choose the team routines folder";
+                picker.ShowNewFolderButton = false;
+                string start = Environment.ExpandEnvironmentVariables(path.Text.Trim());
+                try { if (start.Length > 0 && Directory.Exists(start)) { picker.SelectedPath = start; } } catch (Exception) { }
+                IntPtr handle = new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+                if (picker.ShowDialog(new Win32Owner(handle)) == System.Windows.Forms.DialogResult.OK) { path.Text = picker.SelectedPath; }
+            }
+        }
+
+        /// <summary>True when the folder may be saved: empty, existing, or missing and the person says to save it anyway.</summary>
+        internal static bool ConfirmFolder(string text)
+        {
+            if (text.Length == 0) { return true; }
+            bool exists;
+            try { exists = Directory.Exists(Environment.ExpandEnvironmentVariables(text)); } catch (Exception) { exists = false; }
+            if (exists) { return true; }
+            var td = new TaskDialog("BIMRadar Routines");
+            td.MainInstruction = "That folder was not found.";
+            td.MainContent = "Save it anyway? (A network share that is offline right now still works later. The folder is never created for you.)";
+            td.CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No;
+            td.DefaultButton = TaskDialogResult.No;
+            return td.Show() == TaskDialogResult.Yes;
         }
     }
 }

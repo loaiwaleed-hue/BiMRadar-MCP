@@ -611,7 +611,8 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
         {
             if (_dirty && !ConfirmDiscard()) { return; }
             string current = null;
-            try { current = SafetyService.Settings().TeamRoutinesFolder; } catch (Exception) { }
+            // as written in the file, so that saving does not turn %USERPROFILE% and the like into this user's own path
+            try { current = _settings.StoredTeamRoutinesFolder(); } catch (Exception) { }
             var dlg = new TeamFolderDialog(new WindowInteropHelper(this).Handle, current);
             if (dlg.ShowDialog() != true) { return; }
             if ((dlg.FolderText ?? "") == (current ?? "")) { return; }

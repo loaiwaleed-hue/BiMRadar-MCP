@@ -8,7 +8,7 @@ using BIMRadar.Mcp.Revit.Commands;
 
 namespace BIMRadar.Mcp.Revit.Ribbon
 {
-    /// <summary>Creates the BIMRadar tab / MCP panel / Status button, reusing anything another loader made.</summary>
+    /// <summary>Creates the BIMRadar tab / MCP panel with its buttons (Start, Stop, and Status above Settings), reusing anything another loader made.</summary>
     internal static class RibbonBuilder
     {
         internal const string TabName = "BIMRadar";
@@ -16,6 +16,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
         internal const string StatusButtonName = "BIMRadar.Mcp.Status";
         internal const string StartButtonName = "BIMRadar.Mcp.Start";
         internal const string StopButtonName = "BIMRadar.Mcp.Stop";
+        internal const string SettingsButtonName = "BIMRadar.Mcp.Settings";
 
         internal static void EnsureMcpPanel(UIControlledApplication app, string dllPath)
         {
@@ -51,36 +52,63 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 Logger.Info(Host.RouteAddin, "Ribbon panel '" + PanelName + "' already exists; reusing it.");
             }
 
-            // Order: Start, Stop, Status. Each button is only added when the panel does not have one yet.
+            // Order: Start, Stop, then Status above Settings (two small buttons in one column). Each button is only added when the panel does not have one yet.
             AddButton(panel, StartButtonName, "Start", typeof(StartCommand), dllPath,
                 "Starts the BIMRadar MCP listener (pipe + discovery file).", "plug32.png", "plug16.png");
             AddButton(panel, StopButtonName, "Stop", typeof(StopCommand), dllPath,
                 "Stops the BIMRadar MCP listener and removes its discovery file.", "stop32.png", "stop16.png");
-            AddButton(panel, StatusButtonName, "Status", typeof(StatusCommand), dllPath,
-                "Shows how BIMRadar MCP was loaded, the pipe name and request counters.", "plug32.png", "plug16.png");
+            AddStatusAndSettings(panel, dllPath);
 
-            // The single Routines dropdown (T10): created last so it sits after Start, Stop and Status. It works without the listener, so it is not tied to the buttons above.
+            // The single Routines dropdown (T10): created last so it sits after the buttons above. It works without the listener, so it is not tied to the buttons above.
             RoutinesRibbon.AttachAddin(app, panel, dllPath);
+        }
+
+        private static void AddStatusAndSettings(RibbonPanel panel, string dllPath)
+        {
+            const string statusTip = "Shows how BIMRadar MCP was loaded, the pipe name and request counters.";
+            const string settingsTip = "Turn on or off what Claude may do (change the model, delete, run code, overwrite export files) and set the team routines folder.";
+
+            // A stack needs both buttons to be new; if one of them is already there, the other is added on its own.
+            if (!HasButton(panel, StatusButtonName, "Status") && !HasButton(panel, SettingsButtonName, "Settings"))
+            {
+                PushButtonData status = ButtonData(StatusButtonName, "Status", typeof(StatusCommand), dllPath, statusTip, "plug32.png", "plug16.png");
+                PushButtonData settings = ButtonData(SettingsButtonName, "Settings", typeof(SettingsCommand), dllPath, settingsTip, "settings32.png", "settings16.png");
+                panel.AddStackedItems(status, settings);
+                Logger.Info(Host.RouteAddin, "Status and Settings buttons added.");
+                return;
+            }
+            AddButton(panel, StatusButtonName, "Status", typeof(StatusCommand), dllPath, statusTip, "plug32.png", "plug16.png");
+            AddButton(panel, SettingsButtonName, "Settings", typeof(SettingsCommand), dllPath, settingsTip, "settings32.png", "settings16.png");
+        }
+
+        private static bool HasButton(RibbonPanel panel, string id, string text)
+        {
+            return panel.GetItems().Any(i => i.Name == id || i.ItemText == text);
         }
 
         private static void AddButton(RibbonPanel panel, string id, string text, Type command, string dllPath,
             string tooltip, string largeIcon, string smallIcon)
         {
-            bool exists = panel.GetItems().Any(i => i.Name == id || i.ItemText == text);
-            if (exists)
+            if (HasButton(panel, id, text))
             {
                 Logger.Info(Host.RouteAddin, text + " button already present; not adding a duplicate.");
                 return;
             }
 
+            panel.AddItem(ButtonData(id, text, command, dllPath, tooltip, largeIcon, smallIcon));
+            Logger.Info(Host.RouteAddin, text + " button added.");
+        }
+
+        private static PushButtonData ButtonData(string id, string text, Type command, string dllPath,
+            string tooltip, string largeIcon, string smallIcon)
+        {
             var data = new PushButtonData(id, text, dllPath, command.FullName);
             data.ToolTip = tooltip;
             var large = LoadIcon(largeIcon);
             var small = LoadIcon(smallIcon);
             if (large != null) { data.LargeImage = large; }
             if (small != null) { data.Image = small; }
-            panel.AddItem(data);
-            Logger.Info(Host.RouteAddin, text + " button added.");
+            return data;
         }
 
         /// <summary>Loads an embedded PNG as a frozen BitmapImage; returns null (and logs) if it cannot be read.</summary>

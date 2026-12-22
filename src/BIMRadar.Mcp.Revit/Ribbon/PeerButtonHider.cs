@@ -15,9 +15,9 @@ namespace BIMRadar.Mcp.Revit.Ribbon
     {
         private const string TabTitle = "BIMRadar";
         private const string PanelTitle = "MCP";
-        // The add-in's buttons have ids "BIMRadar.Mcp.Start/Stop/Status"; pyRevit's duplicates have the same titles.
+        // The add-in's buttons have ids "BIMRadar.Mcp.Start/Stop/Status/Settings"; pyRevit's duplicates have the same titles.
         private const string OwnIdPrefix = "BIMRadar.Mcp.";
-        private static readonly string[] PeerTitles = { "Start", "Stop", "Status" };
+        private static readonly string[] PeerTitles = { "Start", "Stop", "Status", "Settings" };
         private static readonly HashSet<string> Hidden = new HashSet<string>();
 
         private static readonly object Gate = new object();
@@ -41,7 +41,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 _next = DateTime.MinValue;
                 app.Idling += OnIdling;
             }
-            Logger.Info(Host.RoutePyRevit, "Another loader owns the instance: will hide pyRevit's duplicate Start/Stop/Status buttons once they exist.");
+            Logger.Info(Host.RoutePyRevit, "Another loader owns the instance: will hide pyRevit's duplicate Start/Stop/Status/Settings buttons once they exist.");
         }
 
         private static void OnIdling(object sender, Autodesk.Revit.UI.Events.IdlingEventArgs e)
@@ -60,7 +60,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
             }
             catch (Exception ex)
             {
-                Logger.Error(Host.RoutePyRevit, "Hiding peer Status button failed: " + ex.GetType().Name + ": " + ex.Message);
+                Logger.Error(Host.RoutePyRevit, "Hiding the duplicate buttons failed: " + ex.GetType().Name + ": " + ex.Message);
             }
 
             if (done || now > _deadline)
@@ -79,7 +79,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
             }
         }
 
-        /// <returns>true when a duplicate of every button (Start, Stop, Status) has been hidden.</returns>
+        /// <returns>true when a duplicate of every button (Start, Stop, Status, Settings) has been hidden.</returns>
         private static bool TryHide()
         {
             RibbonControl ribbon = ComponentManager.Ribbon;
@@ -114,7 +114,9 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 foreach (Autodesk.Windows.RibbonItem item in items)
                 {
                     bool isOwn = item.Id != null && item.Id.Contains(OwnIdPrefix);
-                    if (!isOwn && item.IsVisible && Array.IndexOf(PeerTitles, item.Text) >= 0)
+                    // Settings is hidden only when the add-in shows its own (an older add-in has none, and then pyRevit's is the only one).
+                    if (!isOwn && item.IsVisible && Array.IndexOf(PeerTitles, item.Text) >= 0
+                        && (item.Text != "Settings" || items.Any(i => i.Id != null && i.Id.Contains(RibbonBuilder.SettingsButtonName))))
                     {
                         item.IsVisible = false;
                         Hidden.Add(item.Text);

@@ -9,6 +9,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Navisworks 2022-2027 plugin (bundle in the release zip under `navisworks\`, manual install with `install-navisworks.ps1`), with `get_document_info`.
 - One Revit and one Navisworks session can be attached at once: `list_navisworks_tools`, `call_navisworks_tool`; `list_sessions` shows `app` and `appYear`.
 
+### Added (T14: Settings window and schedule export, #38)
+- **BIMRadar → MCP Settings** (both routes; in the add-in it sits under Status as a small button): on/off switches for **Allow changes to the model**, **Allow delete**, **Allow run code and routines** and **Allow overwriting export files**, plus the team routines folder with a folder picker. It shows what `settings.json` says now; Save writes it atomically (other keys kept, previous file as `settings.json.bak`) and applies at the next call. A file that is not valid JSON is never overwritten.
+- **`export_schedule`** (read level): one schedule to CSV (Revit's schedule export) or XLSX (the table as Revit shows it, frozen header row, autofilter, plain numbers as numbers), default folder `Documents\BIMRadar\Exports\<timestamp>`, `dry_run` true by default; an existing file is replaced only with `overwrite=true` and the overwriting switch on. Returns path, rows, columns and elapsed time.
+
+### Changed (T14)
+- Refusal messages and tool descriptions name the switch and where it is: "turn on <switch name> in BIMRadar → MCP Settings".
+- The Manage window's "Team folder…" now shows the path as it is written in `settings.json` (variables such as `%USERPROFILE%` are no longer expanded when it is saved again).
+
 ### Changed (T11b: reliable one-click Claude connection, #39)
 - **Setup does not install while Revit or Claude Desktop is running** (owner's decision). It checks first and shows one message that names what is running, with **Retry** and **Cancel**: "Save your work and close Revit" and, for Claude, how to quit it fully (tray icon > Quit, or Task Manager > End task) because closing its window only sends it to the tray. Nothing is force-closed. Silent runs (`/VERYSILENT`, `install.ps1 -Silent`) stop with a log line and a non-zero exit code (1 / 3). The uninstaller follows the same rule. After installing, the finish page offers a ticked **Open Claude Desktop now**.
 - **"Connect BIMRadar to Claude" is never greyed out or skipped.** It writes the standard `%APPDATA%\Claude` config plus every `Packages\Claude_*` (Store) location found, even when Claude Desktop is not detected, then **reads the file back** and checks that `bimradar.command` points to an existing exe (`--register-claude`, new `--verify-claude`). A failure shows an error page with the reason and the log path.

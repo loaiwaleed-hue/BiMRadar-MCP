@@ -126,7 +126,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             Add("code gate text: run_code is described as needing allowRunCode for every call", () =>
             {
                 string t = ToolDescriptions.Decorate("Runs code.", PermissionLevel.RunCode, false);
-                True(t.Contains("even dry_run") && t.Contains("allowRunCode") && t.Contains("allowWrites"), "text: " + t);
+                True(t.Contains("even dry_run") && t.Contains(Switches.RunCode) && t.Contains(Switches.Writes), "text: " + t);
                 True(!t.Contains("preview allowed"), "does not claim previews are allowed");
             });
 

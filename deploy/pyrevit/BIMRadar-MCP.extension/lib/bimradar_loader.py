@@ -54,3 +54,10 @@ def attach_routines(uiapp):
     load_host(uiapp.Application)  # makes sure the DLL is loaded (same assembly as startup.py's Host)
     from BIMRadar.Mcp.Revit.Ribbon import RoutinesRibbon
     RoutinesRibbon.AttachPyRevit(uiapp)
+
+
+def open_settings(uiapp):
+    """Ask the core DLL to show the Settings window (permission switches, team routines folder)."""
+    load_host(uiapp.Application)  # makes sure the DLL is loaded
+    from BIMRadar.Mcp.Revit.SettingsUi import SettingsWindow
+    SettingsWindow.Open(uiapp)

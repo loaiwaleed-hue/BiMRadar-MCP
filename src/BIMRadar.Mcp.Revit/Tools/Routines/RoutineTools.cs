@@ -216,7 +216,7 @@ namespace BIMRadar.Mcp.Revit.Tools.RoutineTools
         {
             get
             {
-                return "Permission: run_code (needs allowRunCode to be true in settings.json, because a saved routine is code that will run later; saving itself runs nothing and never touches the model; "
+                return "Permission: run_code (needs the switch '" + Switches.RunCode + "' in " + Switches.Where + ", because a saved routine is code that will run later; saving itself runs nothing and never touches the model; "
                      + "a refused call saves nothing). Replacing an existing routine also needs overwrite=true; the replaced version is kept in the store's .trash folder.";
             }
         }
@@ -342,7 +342,7 @@ namespace BIMRadar.Mcp.Revit.Tools.RoutineTools
             McpSettings settings = SafetyService.Settings();
             if (!settings.AllowRunCode)
             {
-                string text = "'save_routine' is disabled. Nothing was saved. A routine is code that will run later, so saving it needs allowRunCode turned on in settings"
+                string text = "'save_routine' is disabled. Nothing was saved. A routine is code that will run later, so to save it, " + Switches.TurnOn("allowRunCode")
                     + " (changes apply on the next call, no Revit restart needed)." + (settings.Problem != null ? " Note: " + settings.Problem + "." : "");
                 SafetyService.Audit(model, Name, audit, false, "denied", text, null);
                 throw new RpcException(ErrorCodes.Disabled, text);
@@ -446,7 +446,7 @@ namespace BIMRadar.Mcp.Revit.Tools.RoutineTools
             {
                 return "Runs a saved routine in the open Revit session with the given parameter values. No AI is involved in the run: the saved code is compiled (cached) and executed by the same engine as run_code. "
                      + "Values not given take the routine's defaults; every value is validated and converted (see get_routine for the parameter types; length_mm is millimetres). "
-                     + "Same rules as run_code: every call needs allowRunCode (even a preview, because the code runs); a routine with modifies_model=true is only applied with dry_run=false (needs allowWrites too), "
+                     + "Same rules as run_code: every call needs the switch '" + Switches.RunCode + "' (even a preview, because the code runs); a routine with modifies_model=true is only applied with dry_run=false (needs '" + Switches.Writes + "' too), "
                      + "as ONE undo step 'BIMRadar: <routine name>'; dry_run defaults to true and then runs the routine, rolls everything back and reports what it would have changed; "
                      + "a routine with modifies_model=false always runs rolled back. A failing routine rolls back completely. Compile and run-time errors carry the line in the routine's code. "
                      + "The same 30 s request limit as run_code applies here; the ribbon has no such limit. A best-effort scan refuses risky calls unless acknowledge_risks=true.";
@@ -506,7 +506,7 @@ namespace BIMRadar.Mcp.Revit.Tools.RoutineTools
         {
             get
             {
-                return "Permission: delete (needs allowDelete to be true in settings.json; allowWrites is not needed because no model element is touched). "
+                return "Permission: delete (needs the switch '" + Switches.Delete + "' in " + Switches.Where + "; '" + Switches.Writes + "' is not needed because no model element is touched). "
                      + "The routine folder is MOVED to the store's .trash folder with a timestamp, never erased, so it can be restored by moving it back; a refused call deletes nothing.";
             }
         }
@@ -545,7 +545,7 @@ namespace BIMRadar.Mcp.Revit.Tools.RoutineTools
             McpSettings settings = SafetyService.Settings();
             if (!settings.AllowDelete)
             {
-                string text = "'delete_routine' is disabled. Nothing was deleted. Turn on allowDelete in settings"
+                string text = "'delete_routine' is disabled. Nothing was deleted. To allow it, " + Switches.TurnOn("allowDelete")
                     + " (changes apply on the next call, no Revit restart needed)." + (settings.Problem != null ? " Note: " + settings.Problem + "." : "");
                 SafetyService.Audit(model, Name, audit, false, "denied", text, null);
                 throw new RpcException(ErrorCodes.Disabled, text);

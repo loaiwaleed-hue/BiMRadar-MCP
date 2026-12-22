@@ -22,6 +22,8 @@
     <EmbeddedResource Include="Resources\plug32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.plug32.png" />
     <EmbeddedResource Include="Resources\stop16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.stop16.png" />
     <EmbeddedResource Include="Resources\stop32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.stop32.png" />
+    <EmbeddedResource Include="Resources\settings16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.settings16.png" />
+    <EmbeddedResource Include="Resources\settings32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.settings32.png" />
     <EmbeddedResource Include="Resources\routines16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.routines16.png" />
     <EmbeddedResource Include="Resources\routines32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.routines32.png" />
     <EmbeddedResource Include="Resources\manage16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.manage16.png" />
@@ -45,6 +47,8 @@
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <!-- ZipArchive (the .xlsx writer in src/Shared): part of net8/net10, a separate framework assembly on net48. -->
+    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />

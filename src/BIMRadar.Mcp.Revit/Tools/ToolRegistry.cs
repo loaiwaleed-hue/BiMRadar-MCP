@@ -69,6 +69,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             new PlaceFamilyInstance(),
             new ExportPdf(),
             new ExportIfc(),
+            new ExportSchedule(),
             new Batch(),
             new RunCode(),
             new ListRoutines(),

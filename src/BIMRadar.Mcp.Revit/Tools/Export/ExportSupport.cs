@@ -53,7 +53,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
                 List<object> required;
                 Dictionary<string, object> props = ToolProperties(out required);
                 props["folder"] = Schema.Str("Target folder (full path). Default: %USERPROFILE%\\Documents\\BIMRadar\\Exports\\<yyyyMMdd-HHmmss>, a new folder for every call.");
-                props["overwrite"] = Schema.Bool("true: allow replacing files that already exist (cannot be undone; also needs allowExportOverwrite=true in settings.json). Default false.", false);
+                props["overwrite"] = Schema.Bool("true: allow replacing files that already exist (cannot be undone; also needs the switch '" + Switches.ExportOverwrite + "' in " + Switches.Where + "). Default false.", false);
                 props["dry_run"] = new Dictionary<string, object>
                 {
                     { "type", "boolean" }, { "default", true },

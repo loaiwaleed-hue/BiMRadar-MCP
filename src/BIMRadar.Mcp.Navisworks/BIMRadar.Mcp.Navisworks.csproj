@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Navisworks plugin, one build per year (all net48): dotnet build <this> -p:NavisworksYear=2025
+    Output: dist\Nw<yy>\BIMRadar.Mcp.Navisworks.dll. Compiled against our stubs, then re-targeted to Autodesk's
+    assembly identity (scripts\build-navisworks.ps1, docs\decisions\N1-navisworks.md). Not part of the Revit solution.
+  -->
+  <PropertyGroup>
+    <NavisworksYear Condition="'$(NavisworksYear)' == ''">2025</NavisworksYear>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>BIMRadar.Mcp.Navisworks</AssemblyName>
+    <RootNamespace>BIMRadar.Mcp.Navisworks</RootNamespace>
+    <Version>0.1.0</Version>
+    <DebugType>portable</DebugType>
+    <DefineConstants>$(DefineConstants);NAVISWORKS;NW$(NavisworksYear)</DefineConstants>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>..\..\dist\Nw$(NavisworksYear.Substring(2))\</OutputPath>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
+    <Compile Include="..\BIMRadar.Mcp.Revit\Transport\PipeServer.cs" Link="Transport\PipeServer.cs" />
+    <Compile Include="..\BIMRadar.Mcp.Revit\Transport\UserOnlyAcl.cs" Link="Transport\UserOnlyAcl.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <!-- Compile only: Private=false keeps the stub out of the output; Navisworks provides the real assembly. -->
+    <ProjectReference Include="..\Navisworks.Api.Stubs\Navisworks.Api.Stubs.csproj" Private="false"
+                      SetConfiguration="Configuration=$(Configuration)" AdditionalProperties="NavisworksYear=$(NavisworksYear)" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -7,6 +7,7 @@
     dist\R22 ... dist\R27\*.dll   BIMRadar.Mcp.Revit.dll plus the code engine's compiler: BIMRadar.Mcp.Roslyn.dll, Microsoft.CodeAnalysis*.dll
                                   and, on net48, the netstandard support DLLs (dotnet build src\BIMRadar.Mcp.sln -c R<yy>)
     publish\server\BIMRadar.Mcp.Server.exe          (dotnet publish, win-x64 self-contained single file)
+    dist\navisworks\BIMRadar.Mcp.bundle           (scripts\build-navisworks.ps1)
   Output:
     <StageDir>\                  the layout both the Setup wizard and install.ps1 read
     <OutDir>\BIMRadar-MCP-<Version>.zip   the same layout zipped (for IT / silent installs)
@@ -17,6 +18,7 @@
     addin\BIMRadar.Mcp.addin   addin\BIMRadar.Mcp.R27.addin (Revit 2027 only: add-in dependency isolation, installed as BIMRadar.Mcp.addin)
     addin\R22\*.dll ... addin\R27\*.dll   (every DLL beside BIMRadar.Mcp.Revit.dll: Roslyn must sit in the same folder)
     pyrevit\BIMRadar-MCP.extension\...   (with bin\R22 ... bin\R27 holding the same DLLs)
+    navisworks\BIMRadar.Mcp.bundle\...   navisworks\install-navisworks.ps1   (manual install; not in the wizard yet)
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Version,
@@ -68,6 +70,17 @@ foreach ($yy in $years) {
     $mb = (Get-ChildItem (Join-Path $addin "R$yy") -Filter '*.dll' | Measure-Object Length -Sum).Sum / 1MB
     "R${yy}: {0} DLLs, {1:N1} MB" -f @(Get-ChildItem (Join-Path $addin "R$yy") -Filter '*.dll').Count, $mb
 }
+
+# Navisworks bundle (one plugin DLL per year; never any Autodesk-named assembly)
+$bundle = Join-Path $DistRoot 'navisworks\BIMRadar.Mcp.bundle'
+foreach ($major in 19..24) {
+    $pluginDll = Join-Path $bundle "Contents\v$major\BIMRadar.Mcp.Navisworks.dll"
+    if (-not (Test-Path $pluginDll)) { throw "Missing build output: $pluginDll" }
+}
+$nw = Join-Path $StageDir 'navisworks'
+New-Item -ItemType Directory -Force -Path $nw | Out-Null
+Copy-Item $bundle $nw -Recurse
+Copy-Item 'deploy\navisworks\install-navisworks.ps1' $nw
 
 Copy-Item 'scripts\install.ps1' $StageDir
 Copy-Item 'scripts\claude-desktop.ps1' $StageDir

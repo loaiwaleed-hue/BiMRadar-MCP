@@ -1,4 +1,7 @@
 using System;
+#if NAVISWORKS
+using Logger = BIMRadar.Mcp.Navisworks.Logger; // these two files are also compiled into the Navisworks plugin
+#endif
 using System.Collections.Concurrent;
 using System.Linq;
 using System.IO;

@@ -37,36 +37,48 @@ namespace BIMRadar.Mcp.Server
     /// <summary>The rules for picking a session. Pure function, unit-tested.</summary>
     internal static class SessionSelector
     {
-        /// <summary>Returns the chosen session, or null with a message for the AI in <paramref name="error"/>.</summary>
-        internal static SessionInfo Select(IList<SessionInfo> live, int? requestedPid, out string error)
+        /// <summary>The sessions of one application.</summary>
+        internal static IList<SessionInfo> Of(IList<SessionInfo> live, AppProfile app)
         {
+            return live.Where(s => s.App == app.Id).ToList();
+        }
+
+        /// <summary>
+        /// Returns the chosen session of <paramref name="app"/> (default Revit), or null with a message for the AI in
+        /// <paramref name="error"/>. Sessions of other applications are never chosen.
+        /// </summary>
+        internal static SessionInfo Select(IList<SessionInfo> live, int? requestedPid, out string error, AppProfile app = null)
+        {
+            app = app ?? AppProfile.Revit;
+            live = Of(live, app);
             error = null;
             if (requestedPid.HasValue)
             {
                 SessionInfo match = live.FirstOrDefault(s => s.Pid == requestedPid.Value);
                 if (match != null) { return match; }
-                error = "No live Revit session with pid " + requestedPid.Value + "." + Describe(live);
+                error = "No live " + app.Name + " session with pid " + requestedPid.Value + "." + Describe(live, app);
                 return null;
             }
 
             if (live.Count == 0)
             {
-                error = "No Revit session found. Start Revit and press Start in the BIMRadar > MCP panel, then try again.";
+                error = "No " + app.Name + " session found. Start " + app.Name + " and " + app.StartHint + ", then try again.";
                 return null;
             }
             if (live.Count == 1) { return live[0]; }
 
-            error = "Several Revit sessions are running; choose one with attach_session (argument pid)." + Describe(live);
+            error = "Several " + app.Name + " sessions are running; choose one with attach_session (argument pid)." + Describe(live, app);
             return null;
         }
 
-        internal static string Describe(IList<SessionInfo> live)
+        internal static string Describe(IList<SessionInfo> live, AppProfile app = null)
         {
-            if (live.Count == 0) { return " No Revit session is running."; }
+            if (live.Count == 0) { return " No " + (app ?? AppProfile.Revit).Name + " session is running."; }
             var sb = new StringBuilder(" Live sessions:");
             foreach (SessionInfo s in live)
             {
-                sb.Append("\n- pid ").Append(s.Pid).Append(": Revit ").Append(s.RevitYear)
+                AppProfile p = AppProfile.For(s.App);
+                sb.Append("\n- pid ").Append(s.Pid).Append(": ").Append(p != null ? p.Name : s.App).Append(' ').Append(s.AppYear)
                   .Append(", document '").Append(string.IsNullOrEmpty(s.ActiveDocTitle) ? "(none)" : s.ActiveDocTitle).Append("'");
             }
             return sb.ToString();

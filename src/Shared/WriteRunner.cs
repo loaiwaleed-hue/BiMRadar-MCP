@@ -61,9 +61,12 @@ namespace BIMRadar.Mcp.Shared
         private readonly IAuditSink _audit;
         private readonly IConfirm _confirm;
         private readonly Func<string> _user;
+        private readonly string _host;
 
-        public WriteRunner(Func<McpSettings> settings, IAuditSink audit, IConfirm confirm, Func<string> user)
+        /// <param name="hostName">Application named in the messages.</param>
+        public WriteRunner(Func<McpSettings> settings, IAuditSink audit, IConfirm confirm, Func<string> user, string hostName = "Revit")
         {
+            _host = hostName;
             _settings = settings;
             _audit = audit;
             _confirm = confirm;
@@ -171,7 +174,7 @@ namespace BIMRadar.Mcp.Shared
                     "'" + step.Op.Name + "' cannot be undone with Ctrl+Z.\n\n" + undoAction + "\n\nContinue?");
                 if (!ok)
                 {
-                    string msg = "Cancelled by the user in Revit; nothing was changed.";
+                    string msg = "Cancelled by the user in " + _host + "; nothing was changed.";
                     Log(modelTitle, toolName, rawArguments, false, "cancelled", msg, undoName);
                     throw new RpcException(ErrorCodes.ToolFailed, msg);
                 }
@@ -204,7 +207,7 @@ namespace BIMRadar.Mcp.Shared
                 string why = ex is RpcException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
                 if (scope.Errors != null && scope.Errors.Count > 0)
                 {
-                    why += " Revit reported: " + FailureCollector.JoinTexts(scope.Errors) + ".";
+                    why += " " + _host + " reported: " + FailureCollector.JoinTexts(scope.Errors) + ".";
                 }
                 string msg = "Failed in step " + (stepIndex + 1) + " of " + steps.Count + " ('" + steps[Math.Min(stepIndex, steps.Count - 1)].Op.Name + "'): " + why + ". "
                     + (rollbackProblem == null
@@ -216,15 +219,15 @@ namespace BIMRadar.Mcp.Shared
 
             var done = BuildResult(false, toolName, undoName, steps, plans, results);
             done["applied"] = true;
-            done["note"] = "Applied as one undo step '" + undoName + "': one Ctrl+Z in Revit reverts it completely.";
+            done["note"] = "Applied as one undo step '" + undoName + "': one Ctrl+Z in " + _host + " reverts it completely.";
             IList<FailureNote> revitWarnings = scope.Warnings ?? new List<FailureNote>();
             if (revitWarnings.Count > 0)
             {
                 done["revitWarnings"] = FailureCollector.ToObjects(revitWarnings);
-                done["note"] = done["note"] + " Revit raised " + revitWarnings.Count + " warning(s) while applying; they were dismissed without a dialog and are listed in revitWarnings.";
+                done["note"] = done["note"] + " " + _host + " raised " + revitWarnings.Count + " warning(s) while applying; they were dismissed without a dialog and are listed in revitWarnings.";
             }
             AddAuditWarning(done, Log(modelTitle, toolName, rawArguments, false, "applied",
-                changes + " change(s)" + (revitWarnings.Count > 0 ? ", " + revitWarnings.Count + " Revit warning(s)" : ""), undoName, revitWarnings));
+                changes + " change(s)" + (revitWarnings.Count > 0 ? ", " + revitWarnings.Count + " " + _host + " warning(s)" : ""), undoName, revitWarnings));
             return done;
         }
 

@@ -12,6 +12,7 @@ namespace BIMRadar.Mcp.Server
             // Setup / install.ps1 call the exe with --register-claude or --unregister-claude: edit Claude Desktop's
             // config and exit. This must happen before stdout is taken over for the MCP protocol.
             if (ClaudeCli.IsCliCall(args)) { return RunClaudeCli(args); }
+            if (NavisworksRetarget.IsCliCall(args)) { return NavisworksRetarget.Run(args, Console.Out); }
 
             // stdout is the MCP protocol channel: take it for ourselves and point Console.Out at stderr so that
             // no stray Console.WriteLine can ever corrupt the protocol.
@@ -26,8 +27,10 @@ namespace BIMRadar.Mcp.Server
             string version = typeof(Program).Assembly.GetName().Version.ToString(3);
             log.Info("BIMRadar MCP server " + version + " started (stdio).");
 
-            var client = new RevitClient(new DiscoverySessionCatalog(DiscoverySessionCatalog.DefaultDir), new PipeLinkFactory(), log);
-            var server = new McpServer(client, version, log);
+            var catalog = new DiscoverySessionCatalog(DiscoverySessionCatalog.DefaultDir);
+            var revit = new HostClient(catalog, new PipeLinkFactory(), log);
+            var navisworks = new HostClient(catalog, new PipeLinkFactory(), log, null, AppProfile.Navisworks);
+            var server = new McpServer(revit, navisworks, version, log);
             try
             {
                 StdioHost.Run(input, output, server, log);
@@ -39,7 +42,8 @@ namespace BIMRadar.Mcp.Server
             }
             finally
             {
-                client.Close();
+                revit.Close();
+                navisworks.Close();
             }
             return 0;
         }

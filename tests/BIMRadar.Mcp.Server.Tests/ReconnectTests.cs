@@ -129,8 +129,8 @@ namespace BIMRadar.Mcp.Server.Tests
 
             Add("reconnect: the real probe says no for a missing pid and for a non-Revit process", () =>
             {
-                True(!RevitClient.IsRevitProcess(int.MaxValue - 1), "no such process");
-                True(!RevitClient.IsRevitProcess(Environment.ProcessId), "the test runner is not Revit");
+                True(!AppProfile.Revit.IsRunning(int.MaxValue - 1), "no such process");
+                True(!AppProfile.Revit.IsRunning(Environment.ProcessId), "the test runner is not Revit");
             });
 
             Add("list_changed: sent after attach_session switches to a session with different tools, not otherwise", () =>

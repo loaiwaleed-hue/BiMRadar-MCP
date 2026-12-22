@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (N1a: Navisworks, #42; not yet run in Navisworks)
+- Navisworks 2022-2027 plugin (bundle in the release zip under `navisworks\`, manual install with `install-navisworks.ps1`), with `get_document_info`.
+- One Revit and one Navisworks session can be attached at once: `list_navisworks_tools`, `call_navisworks_tool`; `list_sessions` shows `app` and `appYear`.
+
 ### Changed (T11b: reliable one-click Claude connection, #39)
 - **Setup does not install while Revit or Claude Desktop is running** (owner's decision). It checks first and shows one message that names what is running, with **Retry** and **Cancel**: "Save your work and close Revit" and, for Claude, how to quit it fully (tray icon > Quit, or Task Manager > End task) because closing its window only sends it to the tray. Nothing is force-closed. Silent runs (`/VERYSILENT`, `install.ps1 -Silent`) stop with a log line and a non-zero exit code (1 / 3). The uninstaller follows the same rule. After installing, the finish page offers a ticked **Open Claude Desktop now**.
 - **"Connect BIMRadar to Claude" is never greyed out or skipped.** It writes the standard `%APPDATA%\Claude` config plus every `Packages\Claude_*` (Store) location found, even when Claude Desktop is not detected, then **reads the file back** and checks that `bimradar.command` points to an existing exe (`--register-claude`, new `--verify-claude`). A failure shows an error page with the reason and the log path.

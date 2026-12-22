@@ -10,6 +10,26 @@ namespace BIMRadar.Mcp.Shared
     /// <summary>Content of %LOCALAPPDATA%\BIMRadar\Mcp\sessions\&lt;pid&gt;.json.</summary>
     public sealed class SessionInfo
     {
+        public const string RevitApp = "revit";
+        public const string NavisworksApp = "navisworks";
+
+        private string _app;
+        private string _appYear;
+
+        /// <summary>Host application: "revit" or "navisworks". Files written before this field existed are Revit.</summary>
+        public string App
+        {
+            get { return string.IsNullOrEmpty(_app) ? RevitApp : _app; }
+            set { _app = value; }
+        }
+
+        /// <summary>Product year of the host application. Old Revit files only have revitYear.</summary>
+        public string AppYear
+        {
+            get { return _appYear ?? (App == RevitApp ? RevitYear : null); }
+            set { _appYear = value; }
+        }
+
         public int Pid { get; set; }
         public string RevitYear { get; set; }
         public string ActiveDocTitle { get; set; }
@@ -23,7 +43,9 @@ namespace BIMRadar.Mcp.Shared
         {
             var d = new Dictionary<string, object>();
             d["pid"] = Pid;
-            d["revitYear"] = RevitYear;
+            d["app"] = App;
+            d["appYear"] = AppYear;
+            if (App == RevitApp) { d["revitYear"] = RevitYear; }
             d["activeDocTitle"] = ActiveDocTitle;
             d["pipeName"] = PipeName;
             d["token"] = Token;
@@ -46,6 +68,8 @@ namespace BIMRadar.Mcp.Shared
                 var s = new SessionInfo
                 {
                     Pid = (int)(long)pid,
+                    App = Str(d, "app"),
+                    AppYear = Str(d, "appYear"),
                     RevitYear = Str(d, "revitYear"),
                     ActiveDocTitle = Str(d, "activeDocTitle"),
                     PipeName = Str(d, "pipeName"),

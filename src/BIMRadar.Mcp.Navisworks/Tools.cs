@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using BIMRadar.Mcp.Navisworks.Pure;
+using BIMRadar.Mcp.Shared;
+using Autodesk.Navisworks.Api;
+
+namespace BIMRadar.Mcp.Navisworks
+{
+    /// <summary>One Navisworks tool. Run is only ever called on the main thread.</summary>
+    internal interface INavisTool
+    {
+        string Name { get; }
+        string Description { get; }
+        Dictionary<string, object> InputSchema { get; }
+        PermissionLevel Level { get; }
+        object Run(Dictionary<string, object> arguments);
+    }
+
+    internal sealed class GetDocumentInfoTool : INavisTool
+    {
+        public string Name { get { return "get_document_info"; } }
+
+        public string Description
+        {
+            get { return "Open Navisworks document: file name and path, loaded models, units, Navisworks year, and whether this is Manage (Clash Detective API available)."; }
+        }
+
+        public Dictionary<string, object> InputSchema
+        {
+            get
+            {
+                return new Dictionary<string, object>
+                {
+                    { "type", "object" }, { "properties", new Dictionary<string, object>() }, { "additionalProperties", false }
+                };
+            }
+        }
+
+        public PermissionLevel Level { get { return PermissionLevel.Read; } }
+
+        public object Run(Dictionary<string, object> arguments)
+        {
+            Document doc = Application.ActiveDocument;
+            if (doc == null || doc.IsClear)
+            {
+                throw new RpcException(ErrorCodes.NoDocument, "No model is open in Navisworks. Open or append a file, then try again.");
+            }
+            var models = new List<string>();
+            foreach (object item in (System.Collections.IEnumerable)doc.Models)
+            {
+                var model = (Model)item;
+                models.Add(string.IsNullOrEmpty(model.SourceFileName) ? model.FileName : model.SourceFileName);
+            }
+            object units = doc.Units;
+            return DocumentSummary.Build(doc.FileName, doc.Title, units.ToString(), models,
+                NavisworksProduct.Year, NavisworksProduct.ApiVersion.ToString(), NavisworksProduct.IsManage);
+        }
+    }
+
+    /// <summary>Facts about the running product, read from the loaded API assembly.</summary>
+    internal static class NavisworksProduct
+    {
+        private static bool? _isManage;
+
+        internal static Version ApiVersion { get { return typeof(Application).Assembly.GetName().Version; } }
+
+        internal static int Year { get { return DocumentSummary.YearFromMajorVersion(ApiVersion.Major); } }
+
+        /// <summary>True when the Clash API assembly, which ships with Manage, loads from the API's folder.</summary>
+        internal static bool IsManage
+        {
+            get
+            {
+                if (!_isManage.HasValue)
+                {
+                    try
+                    {
+                        string dir = Path.GetDirectoryName(typeof(Application).Assembly.Location);
+                        string clash = Path.Combine(dir, "Autodesk.Navisworks.Clash.dll");
+                        _isManage = File.Exists(clash) && Assembly.LoadFrom(clash) != null;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Info("nw", "Clash API not available: " + ex.Message);
+                        _isManage = false;
+                    }
+                }
+                return _isManage.Value;
+            }
+        }
+    }
+
+    /// <summary>Connects the pipe session (Shared) to the tools and the main-thread dispatcher.</summary>
+    internal sealed class NavisworksBackend : IToolBackend
+    {
+        private static readonly INavisTool[] Tools = { new GetDocumentInfoTool() };
+
+        private readonly MainThreadDispatcher _dispatcher;
+        private readonly Func<Dictionary<string, object>> _info;
+        private readonly Func<int> _timeoutMs;
+
+        internal NavisworksBackend(MainThreadDispatcher dispatcher, Func<Dictionary<string, object>> info, Func<int> timeoutMs)
+        {
+            _dispatcher = dispatcher;
+            _info = info;
+            _timeoutMs = timeoutMs;
+        }
+
+        public IList<object> ListTools()
+        {
+            McpSettings settings = new SettingsStore(SettingsStore.DefaultPath()).Load();
+            var list = new List<object>();
+            foreach (INavisTool t in Tools)
+            {
+                list.Add(new Dictionary<string, object>
+                {
+                    { "name", t.Name },
+                    { "description", ToolDescriptions.Decorate(t.Description, t.Level, false) },
+                    { "inputSchema", t.InputSchema },
+                    { "readOnly", t.Level == PermissionLevel.Read },
+                    { "permission", PermissionGate.Label(t.Level) },
+                    { "irreversible", false },
+                    { "enabled", PermissionGate.IsOpen(t.Level, settings) }
+                });
+            }
+            return list;
+        }
+
+        public object CallTool(string name, Dictionary<string, object> arguments)
+        {
+            foreach (INavisTool tool in Tools)
+            {
+                if (tool.Name != name) { continue; }
+                return _dispatcher.Execute(name, () => tool.Run(arguments), _timeoutMs());
+            }
+            throw new RpcException(ErrorCodes.InvalidParams, "Unknown tool '" + name + "'. Use tools/list to see the available tools.");
+        }
+
+        public Dictionary<string, object> ServerInfo() { return _info(); }
+    }
+}

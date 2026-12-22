@@ -142,17 +142,21 @@ namespace BIMRadar.Mcp.Server.Tests
         public readonly FakeCatalog Catalog = new FakeCatalog();
         public readonly FakeFactory Factory = new FakeFactory();
         public readonly ListLog Log = new ListLog();
-        public readonly RevitClient Client;
+        public readonly HostClient Client;
+        public readonly HostClient Navisworks;
         public readonly McpServer Server;
         private long _id;
 
         /// <summary>Pids the fake process probe reports as a running Revit (default: none, so a missing session means closed).</summary>
         public readonly HashSet<int> RunningRevitPids = new HashSet<int>();
 
+        public readonly HashSet<int> RunningNavisworksPids = new HashSet<int>();
+
         public Harness()
         {
-            Client = new RevitClient(Catalog, Factory, Log, pid => RunningRevitPids.Contains(pid));
-            Server = new McpServer(Client, "9.9.9", Log);
+            Client = new HostClient(Catalog, Factory, Log, pid => RunningRevitPids.Contains(pid));
+            Navisworks = new HostClient(Catalog, Factory, Log, pid => RunningNavisworksPids.Contains(pid), AppProfile.Navisworks);
+            Server = new McpServer(Client, Navisworks, "9.9.9", Log);
         }
 
         public FakeRevit AddRevit(int pid, string doc = "Doc", params string[] tools)
@@ -161,6 +165,20 @@ namespace BIMRadar.Mcp.Server.Tests
             if (tools.Length > 0) { r.ToolNames = tools.ToList(); }
             Factory.Revits[pid] = r;
             Catalog.Sessions.Add(r.ToSession(doc));
+            return r;
+        }
+
+        /// <summary>A pretend Navisworks: same protocol fake, discovery entry marked app=navisworks.</summary>
+        public FakeRevit AddNavisworks(int pid, string doc = "Coordination")
+        {
+            var r = new FakeRevit { Pid = pid, ToolNames = new List<string> { "get_document_info" } };
+            Factory.Revits[pid] = r;
+            var session = r.ToSession(doc);
+            session.App = "navisworks";
+            session.AppYear = "2025";
+            session.RevitYear = null;
+            session.PipeName = "BIMRadarMcp-nw-" + pid;
+            Catalog.Sessions.Add(session);
             return r;
         }
 

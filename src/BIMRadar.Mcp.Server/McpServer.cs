@@ -15,21 +15,29 @@ namespace BIMRadar.Mcp.Server
 
         private const string ServerName = "bimradar-mcp";
         private const string Instructions =
-            "BIMRadar MCP works inside a running Autodesk Revit session on this PC. Use list_sessions to see running Revit sessions, "
+            "BIMRadar MCP works inside running Autodesk Revit and Navisworks sessions on this PC. Use list_sessions to see running sessions, "
             + "attach_session to choose one when several are running (a single session is attached automatically), "
             + "then call the Revit tools, for example get_project_info. If your client does not show the Revit tools directly, "
-            + "use list_revit_tools to see them and call_revit_tool to run one by name.";
+            + "use list_revit_tools to see them and call_revit_tool to run one by name. "
+            + "Navisworks tools are separate: use list_navisworks_tools and call_navisworks_tool. One Revit and one Navisworks "
+            + "session can be attached at the same time.";
 
-        private static readonly string[] OwnToolNames = { "list_sessions", "attach_session", "list_revit_tools", "call_revit_tool" };
+        private static readonly string[] OwnToolNames =
+        {
+            "list_sessions", "attach_session", "list_revit_tools", "call_revit_tool",
+            "list_navisworks_tools", "call_navisworks_tool"
+        };
 
-        private readonly RevitClient _client;
+        private readonly HostClient _revit;
+        private readonly HostClient _navisworks;
         private readonly string _version;
         private readonly ILog _log;
         private string _advertisedSignature; // null until the client asked for tools/list
 
-        internal McpServer(RevitClient client, string version, ILog log)
+        internal McpServer(HostClient revit, HostClient navisworks, string version, ILog log)
         {
-            _client = client;
+            _revit = revit;
+            _navisworks = navisworks;
             _version = version;
             _log = log;
         }
@@ -155,21 +163,23 @@ namespace BIMRadar.Mcp.Server
 
         private object ListTools()
         {
-            _client.TryAutoAttach();
+            _revit.TryAutoAttach();
 
             var list = new List<object>();
             list.Add(ListSessionsTool());
             list.Add(AttachSessionTool());
             list.Add(ListRevitToolsTool());
             list.Add(CallRevitToolTool());
-            foreach (object t in _client.RevitTools)
+            list.Add(ListNavisworksToolsTool());
+            list.Add(CallNavisworksToolTool());
+            foreach (object t in _revit.Tools)
             {
-                string name = RevitClient.ToolName(t);
+                string name = HostClient.ToolName(t);
                 if (Array.IndexOf(OwnToolNames, name) >= 0) { continue; } // server-own tools win
                 list.Add(ConvertRevitTool((Dictionary<string, object>)t));
             }
 
-            _advertisedSignature = _client.ToolsSignature;
+            _advertisedSignature = _revit.ToolsSignature;
             var result = new Dictionary<string, object>();
             result["tools"] = list;
             return result;
@@ -197,8 +207,8 @@ namespace BIMRadar.Mcp.Server
         {
             var d = new Dictionary<string, object>();
             d["name"] = "list_sessions";
-            d["description"] = "Lists the running Revit sessions that have BIMRadar MCP started: pid, Revit year, active document, "
-                + "route, and which one this server is attached to. Read-only.";
+            d["description"] = "Lists the running Revit and Navisworks sessions that have BIMRadar MCP started: pid, app, year, "
+                + "active document, route, and which ones this server is attached to. Read-only.";
             d["inputSchema"] = new Dictionary<string, object>
             {
                 { "type", "object" },
@@ -213,8 +223,9 @@ namespace BIMRadar.Mcp.Server
         {
             var d = new Dictionary<string, object>();
             d["name"] = "attach_session";
-            d["description"] = "Attaches to a running Revit session so its tools can be used. Without 'pid' it attaches to the only running "
-                + "session; with several sessions, pass the pid shown by list_sessions. Does not change anything in Revit.";
+            d["description"] = "Attaches to a running Revit or Navisworks session so its tools can be used (one of each can be attached "
+                + "at the same time). Without 'pid' it attaches to the only running session of each application; with several "
+                + "sessions, pass the pid shown by list_sessions. Does not change anything in the application.";
             d["inputSchema"] = new Dictionary<string, object>
             {
                 { "type", "object" },
@@ -223,7 +234,7 @@ namespace BIMRadar.Mcp.Server
                         { "pid", new Dictionary<string, object>
                             {
                                 { "type", "integer" },
-                                { "description", "Process id of the Revit session (see list_sessions)." }
+                                { "description", "Process id of the Revit or Navisworks session (see list_sessions)." }
                             }
                         }
                     }
@@ -282,6 +293,28 @@ namespace BIMRadar.Mcp.Server
             return d;
         }
 
+        private static Dictionary<string, object> ListNavisworksToolsTool()
+        {
+            var d = ListRevitToolsTool();
+            d["name"] = "list_navisworks_tools";
+            d["description"] = "Lists the tools of the attached Navisworks session (name, description, input schema, read-only flag). "
+                + "Run them with call_navisworks_tool. A single running Navisworks session is attached automatically. Read-only.";
+            return d;
+        }
+
+        private static Dictionary<string, object> CallNavisworksToolTool()
+        {
+            var d = CallRevitToolTool();
+            d["name"] = "call_navisworks_tool";
+            d["description"] = "Runs one Navisworks tool by name in the attached Navisworks session and returns its result. Use "
+                + "list_navisworks_tools to see the names and arguments. A single running Navisworks session is attached automatically.";
+            var props = (Dictionary<string, object>)((Dictionary<string, object>)d["inputSchema"])["properties"];
+            ((Dictionary<string, object>)props["name"])["description"] = "Name of the Navisworks tool, for example get_document_info.";
+            ((Dictionary<string, object>)props["arguments"])["description"] =
+                "Arguments for that tool (see its schema from list_navisworks_tools). Omit for tools without arguments.";
+            return d;
+        }
+
         // ------------------------------------------------------------------ tools/call
 
         private object CallTool(Dictionary<string, object> prms)
@@ -307,8 +340,10 @@ namespace BIMRadar.Mcp.Server
                 {
                     case "list_sessions": return ListSessions();
                     case "attach_session": return AttachSession(args);
-                    case "list_revit_tools": return ListRevitTools();
-                    case "call_revit_tool": return CallRevitToolByName(args);
+                    case "list_revit_tools": return ListAppTools(_revit);
+                    case "call_revit_tool": return CallAppToolByName(_revit, args);
+                    case "list_navisworks_tools": return ListAppTools(_navisworks);
+                    case "call_navisworks_tool": return CallAppToolByName(_navisworks, args);
                     default: return CallRevitTool(name, args);
                 }
             }
@@ -320,15 +355,23 @@ namespace BIMRadar.Mcp.Server
 
         private object ListSessions()
         {
-            int? attachedPid = _client.Attached != null ? (int?)_client.Attached.Pid : null;
             var sessions = new List<object>();
-            foreach (SessionInfo s in _client.LiveSessions())
+            foreach (SessionInfo s in _revit.LiveSessions())
             {
-                sessions.Add(Describe(s, attachedPid.HasValue && attachedPid.Value == s.Pid ? true : false));
+                HostClient client = ClientFor(s.App);
+                bool attached = client != null && client.Attached != null && client.Attached.Pid == s.Pid;
+                sessions.Add(Describe(s, attached));
             }
             var data = new Dictionary<string, object>();
             data["sessions"] = sessions;
             return ToolResult(PrettyJson.Format(data), data, false);
+        }
+
+        private HostClient ClientFor(string appId)
+        {
+            if (appId == _revit.App.Id) { return _revit; }
+            if (appId == _navisworks.App.Id) { return _navisworks; }
+            return null;
         }
 
         private object AttachSession(Dictionary<string, object> args)
@@ -340,23 +383,82 @@ namespace BIMRadar.Mcp.Server
                 if (!(p is long)) { throw new ServerToolException("'pid' must be an integer (see list_sessions)."); }
                 pid = (int)(long)p;
             }
+            return pid.HasValue ? AttachByPid(pid.Value) : AttachOnlySessions();
+        }
 
-            SessionInfo s = _client.Attach(pid);
-            var names = new List<object>();
-            foreach (object t in _client.RevitTools) { names.Add(RevitClient.ToolName(t)); }
+        /// <summary>The pid decides the application; the other application's attachment is left alone.</summary>
+        private object AttachByPid(int pid)
+        {
+            HostClient client = _revit;
+            IList<SessionInfo> live = _revit.LiveSessions();
+            SessionInfo match = live.FirstOrDefault(s => s.Pid == pid);
+            if (match != null)
+            {
+                client = ClientFor(match.App);
+                if (client == null) { throw new ServerToolException("Session pid " + pid + " belongs to an application this server does not support."); }
+            }
+            else if (SessionSelector.Of(live, _navisworks.App).Count > 0)
+            {
+                throw new ServerToolException("No live session with pid " + pid + "." + SessionSelector.Describe(live));
+            }
 
+            SessionInfo attached = client.Attach(pid);
             var data = new Dictionary<string, object>();
             data["attached"] = true;
-            data["session"] = Describe(s, true);
-            data["revitTools"] = names;
+            data["session"] = Describe(attached, true);
+            data[ToolsKey(client)] = Names(client);
             return ToolResult(PrettyJson.Format(data), data, false);
         }
 
-        private object ListRevitTools()
+        /// <summary>
+        /// No pid: attach the only Revit session and the only Navisworks session. With Revit sessions running, the
+        /// rules (and errors) for Revit decide the outcome and Navisworks is attached only when it is unambiguous.
+        /// </summary>
+        private object AttachOnlySessions()
         {
-            _client.EnsureConnected(); // auto-attach when exactly one session is live
+            IList<SessionInfo> live = _revit.LiveSessions();
+            int navisworksCount = SessionSelector.Of(live, _navisworks.App).Count;
+            bool navisworksOnly = SessionSelector.Of(live, _revit.App).Count == 0 && navisworksCount > 0;
+            HostClient primary = navisworksOnly ? _navisworks : _revit;
+
+            SessionInfo attached = primary.Attach(null);
+            var data = new Dictionary<string, object>();
+            data["attached"] = true;
+            data["session"] = Describe(attached, true);
+            data[ToolsKey(primary)] = Names(primary);
+
+            if (primary == _revit && navisworksCount > 0)
+            {
+                try
+                {
+                    var other = new Dictionary<string, object>();
+                    other["session"] = Describe(_navisworks.Attach(null), true);
+                    other["tools"] = Names(_navisworks);
+                    data["navisworks"] = other;
+                }
+                catch (ServerToolException ex)
+                {
+                    // Revit is attached; say why Navisworks was not instead of failing the whole call.
+                    data["navisworksNotAttached"] = ex.Message;
+                }
+            }
+            return ToolResult(PrettyJson.Format(data), data, false);
+        }
+
+        private static string ToolsKey(HostClient client) { return client.App.Id + "Tools"; }
+
+        private static List<object> Names(HostClient client)
+        {
+            var names = new List<object>();
+            foreach (object t in client.Tools) { names.Add(HostClient.ToolName(t)); }
+            return names;
+        }
+
+        private object ListAppTools(HostClient client)
+        {
+            client.EnsureConnected(); // auto-attach when exactly one session is live
             var tools = new List<object>();
-            foreach (object t in _client.RevitTools)
+            foreach (object t in client.Tools)
             {
                 var src = t as Dictionary<string, object>;
                 if (src == null) { continue; }
@@ -374,17 +476,18 @@ namespace BIMRadar.Mcp.Server
             return ToolResult(PrettyJson.Format(data), data, false);
         }
 
-        private object CallRevitToolByName(Dictionary<string, object> args)
+        private object CallAppToolByName(HostClient client, Dictionary<string, object> args)
         {
+            string app = client.App.Id;
             object nameObj;
             if (!args.TryGetValue("name", out nameObj) || !(nameObj is string) || ((string)nameObj).Length == 0)
             {
-                throw new ServerToolException("call_revit_tool needs a string 'name' (see list_revit_tools).");
+                throw new ServerToolException("call_" + app + "_tool needs a string 'name' (see list_" + app + "_tools).");
             }
             string name = (string)nameObj;
             if (Array.IndexOf(OwnToolNames, name) >= 0)
             {
-                throw new ServerToolException("'" + name + "' is not a Revit tool: call it directly instead of through call_revit_tool.");
+                throw new ServerToolException("'" + name + "' is not a " + client.App.Name + " tool: call it directly instead of through call_" + app + "_tool.");
             }
 
             var inner = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -395,30 +498,28 @@ namespace BIMRadar.Mcp.Server
                 if (inner == null) { throw new ServerToolException("'arguments' must be an object."); }
             }
 
-            _client.EnsureConnected();
-            if (!_client.HasTool(name))
+            client.EnsureConnected();
+            if (!client.HasTool(name))
             {
-                var names = new List<string>();
-                foreach (object t in _client.RevitTools) { names.Add(RevitClient.ToolName(t)); }
-                throw new ServerToolException("Unknown Revit tool '" + name + "'. Available: " + string.Join(", ", names) + ".");
+                throw new ServerToolException("Unknown " + client.App.Name + " tool '" + name + "'. Available: " + string.Join(", ", Names(client)) + ".");
             }
-            return ForwardToRevit(name, inner);
+            return Forward(client, name, inner);
         }
 
         private object CallRevitTool(string name, Dictionary<string, object> args)
         {
-            _client.EnsureConnected(); // auto-attach when exactly one session is live; loads Revit's tool list
-            if (!_client.HasTool(name))
+            _revit.EnsureConnected(); // auto-attach when exactly one session is live; loads Revit's tool list
+            if (!_revit.HasTool(name))
             {
                 throw new RpcException(ErrorCodes.InvalidParams, "Unknown tool '" + name + "'. Use tools/list to see the available tools.");
             }
 
-            return ForwardToRevit(name, args);
+            return Forward(_revit, name, args);
         }
 
-        private object ForwardToRevit(string name, Dictionary<string, object> args)
+        private object Forward(HostClient client, string name, Dictionary<string, object> args)
         {
-            object result = _client.Call(name, args);
+            object result = client.Call(name, args);
             var structured = result as Dictionary<string, object> ?? new Dictionary<string, object> { { "value", result } };
             return ToolResult(PrettyJson.Format(result), structured, false);
         }
@@ -427,7 +528,9 @@ namespace BIMRadar.Mcp.Server
         {
             var d = new Dictionary<string, object>();
             d["pid"] = s.Pid;
-            d["revitYear"] = s.RevitYear;
+            d["app"] = s.App;
+            d["appYear"] = s.AppYear;
+            if (s.App == SessionInfo.RevitApp) { d["revitYear"] = s.RevitYear; }
             d["activeDocTitle"] = s.ActiveDocTitle;
             d["route"] = s.Route;
             d["attached"] = attached;
@@ -438,9 +541,9 @@ namespace BIMRadar.Mcp.Server
 
         private void AppendListChangedIfNeeded(List<string> output)
         {
-            if (_advertisedSignature != null && _advertisedSignature != _client.ToolsSignature)
+            if (_advertisedSignature != null && _advertisedSignature != _revit.ToolsSignature)
             {
-                _advertisedSignature = _client.ToolsSignature;
+                _advertisedSignature = _revit.ToolsSignature;
                 var n = new Dictionary<string, object>();
                 n["jsonrpc"] = "2.0";
                 n["method"] = "notifications/tools/list_changed";

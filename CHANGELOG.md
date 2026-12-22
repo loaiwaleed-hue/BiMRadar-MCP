@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (N1c: Navisworks clash tools, Manage only, #44; not yet run in Navisworks)
+- `list_clash_tests`, `get_clash_results` (distance and position in mm, items with Revit ids), `run_clash_test`, `set_clash_status`, `assign_clash`, `comment_clash`, `group_clashes` (list, level, grid or item property) and `export_clash_report` (our own HTML / XML, into the BIMRadar exports folder). Writes preview by default. Undo of clash changes is not yet verified; running a test asks for confirmation.
+- In Navisworks Simulate the clash tools are absent and `list_navisworks_tools` says why. Update the server together with the plugin.
+- To do: check the Navisworks 2027 Clash Detective redesign for API changes.
+
 ### Added (N1b: Navisworks read tools, #43; not yet run in Navisworks)
 - `list_models`, `get_selection_tree`, `get_item_properties` (with the Revit ElementId / UniqueId when the file carries them), `search_items`, `get_current_selection` and `select_items` (changes only the on-screen selection). All are read-level, bounded and paged. Items are identified by InstanceGuid, or by a tree path when there is none.
 

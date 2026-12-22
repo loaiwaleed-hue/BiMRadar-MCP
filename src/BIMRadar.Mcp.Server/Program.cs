@@ -26,8 +26,10 @@ namespace BIMRadar.Mcp.Server
             string version = typeof(Program).Assembly.GetName().Version.ToString(3);
             log.Info("BIMRadar MCP server " + version + " started (stdio).");
 
-            var client = new RevitClient(new DiscoverySessionCatalog(DiscoverySessionCatalog.DefaultDir), new PipeLinkFactory(), log);
-            var server = new McpServer(client, version, log);
+            var catalog = new DiscoverySessionCatalog(DiscoverySessionCatalog.DefaultDir);
+            var revit = new HostClient(catalog, new PipeLinkFactory(), log);
+            var navisworks = new HostClient(catalog, new PipeLinkFactory(), log, null, AppProfile.Navisworks);
+            var server = new McpServer(revit, navisworks, version, log);
             try
             {
                 StdioHost.Run(input, output, server, log);
@@ -39,7 +41,8 @@ namespace BIMRadar.Mcp.Server
             }
             finally
             {
-                client.Close();
+                revit.Close();
+                navisworks.Close();
             }
             return 0;
         }

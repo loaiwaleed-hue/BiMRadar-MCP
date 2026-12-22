@@ -29,6 +29,7 @@ namespace BIMRadar.Mcp.Server.Tests
             RegisterForwarding();
             RegisterReconnect();
             RegisterMetaTools();
+            RegisterMultiApp();
             RegisterStdio();
             RegisterClaudeConfig();
             RegisterClaudeHeal();

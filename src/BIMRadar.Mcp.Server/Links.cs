@@ -48,7 +48,8 @@ namespace BIMRadar.Mcp.Server
     {
         public IRevitLink Connect(SessionInfo session)
         {
-            return PipeLink.Open(session.PipeName);
+            AppProfile app = AppProfile.For(session.App) ?? AppProfile.Revit;
+            return PipeLink.Open(session.PipeName, app.Name);
         }
     }
 
@@ -62,16 +63,18 @@ namespace BIMRadar.Mcp.Server
         private readonly NamedPipeClientStream _pipe;
         private readonly StreamWriter _writer;
         private readonly BoundedLineReader _lines;
+        private readonly string _app;
 
-        private PipeLink(NamedPipeClientStream pipe)
+        private PipeLink(NamedPipeClientStream pipe, string app)
         {
+            _app = app;
             _pipe = pipe;
             var utf8 = new UTF8Encoding(false);
             _writer = new StreamWriter(pipe, utf8, 4096, true) { AutoFlush = true, NewLine = "\n" };
             _lines = new BoundedLineReader(new StreamReader(pipe, utf8, false, 4096, true), MaxLineChars);
         }
 
-        internal static IRevitLink Open(string pipeName)
+        internal static IRevitLink Open(string pipeName, string app)
         {
             if (!PipeExists(pipeName))
             {
@@ -86,15 +89,15 @@ namespace BIMRadar.Mcp.Server
             catch (TimeoutException)
             {
                 pipe.Dispose();
-                // The pipe exists but never accepted us: Revit is not servicing it (modal dialog / long command) or all of its client slots are taken.
-                throw new LinkBusyException("Connect timed out on an existing pipe: Revit is not responding or its pipe client limit is reached.");
+                // The pipe exists but never accepted us: the application is not servicing it (modal dialog / long command) or all of its client slots are taken.
+                throw new LinkBusyException("Connect timed out on an existing pipe: " + app + " is not responding or its pipe client limit is reached.");
             }
             catch (Exception ex)
             {
                 pipe.Dispose();
                 throw new LinkUnavailableException("Could not open the pipe: " + ex.Message);
             }
-            return new PipeLink(pipe);
+            return new PipeLink(pipe, app);
         }
 
         private static bool PipeExists(string pipeName)
@@ -130,16 +133,16 @@ namespace BIMRadar.Mcp.Server
             catch (AggregateException ex)
             {
                 Dispose();
-                throw new LinkClosedException("Connection to Revit failed while waiting for the answer: " + ex.GetBaseException().Message);
+                throw new LinkClosedException("Connection to " + _app + " failed while waiting for the answer: " + ex.GetBaseException().Message);
             }
             if (!finished)
             {
                 Dispose();
-                throw new LinkClosedException("No answer from Revit within " + (ResponseTimeoutMs / 1000) + " s.");
+                throw new LinkClosedException("No answer from " + _app + " within " + (ResponseTimeoutMs / 1000) + " s.");
             }
             if (read.Result == null)
             {
-                throw new LinkClosedException("Revit closed the connection.");
+                throw new LinkClosedException(_app + " closed the connection.");
             }
             return read.Result;
         }

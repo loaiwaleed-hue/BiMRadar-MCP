@@ -240,6 +240,7 @@ namespace BIMRadar.Mcp.Revit
                 {
                     Pid = CurrentPid,
                     RevitYear = _revitYear,
+                    AppYear = _revitYear,
                     ActiveDocTitle = activeDocTitle ?? "",
                     PipeName = PipeShortName,
                     Token = token,

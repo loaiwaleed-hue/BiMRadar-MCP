@@ -13,50 +13,38 @@ namespace BIMRadar.Mcp.Server
     }
 
     /// <summary>
-    /// The server's connection to ONE Revit session: attach rules, hello/token handshake, tool list, forwarding,
+    /// The server's connection to ONE session of one application (Revit or Navisworks; see <see cref="App"/>): attach rules, hello/token handshake, tool list, forwarding,
     /// error mapping and reconnect. Policy (D2): one long-lived pipe connection; when it drops, the next call
     /// re-reads the discovery files and reconnects; a call is only re-sent when it provably never left the server.
     /// </summary>
-    internal sealed class RevitClient
+    internal sealed class HostClient
     {
         private readonly ISessionCatalog _catalog;
         private readonly ILinkFactory _factory;
         private readonly ILog _log;
-        private readonly Func<int, bool> _isRevitRunning;
+        private readonly Func<int, bool> _isRunning;
+
+        internal AppProfile App { get; private set; }
 
         private IRevitLink _link;
         private long _nextId = 1;
         private List<object> _tools = new List<object>();
 
-        /// <param name="isRevitRunning">True when the given pid is a running Revit process. Injectable for tests.</param>
-        internal RevitClient(ISessionCatalog catalog, ILinkFactory factory, ILog log, Func<int, bool> isRevitRunning = null)
+        /// <param name="isRunning">True when the given pid is a running process of this application. Injectable for tests.</param>
+        internal HostClient(ISessionCatalog catalog, ILinkFactory factory, ILog log, Func<int, bool> isRunning = null, AppProfile app = null)
         {
+            App = app ?? AppProfile.Revit;
             _catalog = catalog;
             _factory = factory;
             _log = log;
-            _isRevitRunning = isRevitRunning ?? IsRevitProcess;
-        }
-
-        /// <summary>True when the pid is a live process whose name contains "Revit".</summary>
-        internal static bool IsRevitProcess(int pid)
-        {
-            try
-            {
-                using (Process p = Process.GetProcessById(pid))
-                {
-                    return !p.HasExited && p.ProcessName.IndexOf("Revit", StringComparison.OrdinalIgnoreCase) >= 0;
-                }
-            }
-            catch (ArgumentException) { return false; }
-            catch (InvalidOperationException) { return false; }
-            catch (System.ComponentModel.Win32Exception) { return false; }
+            _isRunning = isRunning ?? App.IsRunning;
         }
 
         internal SessionInfo Attached { get; private set; }
         internal bool Connected { get { return _link != null; } }
 
-        /// <summary>The tool descriptors Revit reported on the last connect (name, description, inputSchema, readOnly).</summary>
-        internal IList<object> RevitTools { get { return _tools; } }
+        /// <summary>The tool descriptors the application reported on the last connect (name, description, inputSchema, readOnly).</summary>
+        internal IList<object> Tools { get { return _tools; } }
 
         /// <summary>Changes whenever the set of Revit tools changes (used for tools/list_changed).</summary>
         internal string ToolsSignature { get { return Json.Serialize(_tools); } }
@@ -81,7 +69,7 @@ namespace BIMRadar.Mcp.Server
         internal SessionInfo Attach(int? pid)
         {
             string error;
-            SessionInfo target = SessionSelector.Select(_catalog.ReadLive(), pid, out error);
+            SessionInfo target = SessionSelector.Select(_catalog.ReadLive(), pid, out error, App);
             if (target == null) { throw new ServerToolException(error); }
             ConnectTo(target);
             return target;
@@ -100,7 +88,7 @@ namespace BIMRadar.Mcp.Server
         {
             if (_link != null) { return; }
 
-            IList<SessionInfo> live = _catalog.ReadLive();
+            IList<SessionInfo> live = SessionSelector.Of(_catalog.ReadLive(), App);
             SessionInfo target = null;
             string prefix = "";
 
@@ -108,30 +96,30 @@ namespace BIMRadar.Mcp.Server
             {
                 int pid = Attached.Pid;
                 target = live.FirstOrDefault(s => s.Pid == pid);
-                if (target == null && _isRevitRunning(pid))
+                if (target == null && _isRunning(pid))
                 {
-                    // Revit is still open but its MCP listener is stopped (discovery entry removed). Do not
-                    // switch to another Revit silently; keep Attached so Start reconnects to the same session.
-                    _log.Info("Attached Revit session pid " + pid + " is running but MCP is stopped.");
-                    throw new ServerToolException("BIMRadar MCP is stopped in this Revit session (pid " + pid
-                        + ") \u2014 press Start on the BIMRadar MCP button in Revit, then try again.");
+                    // The application is still open but its MCP listener is stopped (discovery entry removed). Do not
+                    // switch to another session silently; keep Attached so Start reconnects to the same session.
+                    _log.Info("Attached " + App.Name + " session pid " + pid + " is running but MCP is stopped.");
+                    throw new ServerToolException("BIMRadar MCP is stopped in this " + App.Name + " session (pid " + pid
+                        + ") \u2014 " + App.StoppedHint + ", then try again.");
                 }
                 if (target == null)
                 {
-                    _log.Info("Attached Revit session pid " + pid + " is gone.");
+                    _log.Info("Attached " + App.Name + " session pid " + pid + " is gone.");
                     Attached = null;
-                    prefix = "The Revit session (pid " + pid + ") you were attached to was closed. ";
+                    prefix = "The " + App.Name + " session (pid " + pid + ") you were attached to was closed. ";
                 }
                 else
                 {
-                    _log.Info("Reconnecting to Revit session pid " + pid + ".");
+                    _log.Info("Reconnecting to " + App.Name + " session pid " + pid + ".");
                 }
             }
 
             if (target == null)
             {
                 string error;
-                target = SessionSelector.Select(live, null, out error);
+                target = SessionSelector.Select(live, null, out error, App);
                 if (target == null) { throw new ServerToolException(prefix + error); }
             }
 
@@ -149,13 +137,13 @@ namespace BIMRadar.Mcp.Server
             }
             catch (LinkBusyException)
             {
-                throw new ServerToolException("Could not connect to this Revit session (pid " + s.Pid + "): Revit is not responding (modal dialog / long command) "
+                throw new ServerToolException("Could not connect to this " + App.Name + " session (pid " + s.Pid + "): " + App.Name + " is not responding (modal dialog / long command) "
                     + "or its pipe client limit (8) is reached. Close the dialog or some other BIMRadar client and retry.");
             }
             catch (LinkUnavailableException ex)
             {
-                throw new ServerToolException("Revit session pid " + s.Pid + " is not reachable (" + ex.Message
-                    + "). Revit may have been closed or MCP stopped: press Start in the BIMRadar > MCP panel, then try again.");
+                throw new ServerToolException(App.Name + " session pid " + s.Pid + " is not reachable (" + ex.Message
+                    + "). " + App.Name + " may have been closed or MCP stopped: " + App.StartHint + ", then try again.");
             }
 
             try
@@ -174,12 +162,12 @@ namespace BIMRadar.Mcp.Server
             catch (Exception ex) when (ex is LinkBrokenBeforeSendException || ex is LinkClosedException)
             {
                 link.Dispose();
-                throw new ServerToolException("Lost the connection to Revit session pid " + s.Pid + " while connecting (" + ex.Message + "). Try again.");
+                throw new ServerToolException("Lost the connection to " + App.Name + " session pid " + s.Pid + " while connecting (" + ex.Message + "). Try again.");
             }
 
             _link = link;
             Attached = s;
-            _log.Info("Attached to Revit session pid " + s.Pid + " (Revit " + s.RevitYear + "), " + _tools.Count + " Revit tool(s).");
+            _log.Info("Attached to " + App.Name + " session pid " + s.Pid + " (" + App.Name + " " + s.AppYear + "), " + _tools.Count + " tool(s).");
         }
 
         private void DropLink()
@@ -193,7 +181,7 @@ namespace BIMRadar.Mcp.Server
 
         // ------------------------------------------------------------------ calls
 
-        /// <summary>Forwards a Revit tool call. Returns Revit's result object; throws ServerToolException with a clear message.</summary>
+        /// <summary>Forwards a tool call. Returns the application's result object; throws ServerToolException with a clear message.</summary>
         internal object Call(string name, Dictionary<string, object> arguments)
         {
             for (int attempt = 0; ; attempt++)
@@ -211,15 +199,15 @@ namespace BIMRadar.Mcp.Server
                 }
                 catch (LinkBrokenBeforeSendException ex)
                 {
-                    // The message never reached Revit, so sending it again on a fresh connection is safe.
+                    // The message never reached the application, so sending it again on a fresh connection is safe.
                     DropLink();
                     if (attempt == 0) { _log.Info("Stale connection (" + ex.Message + "); reconnecting."); continue; }
-                    throw new ServerToolException("Could not reach Revit (" + ex.Message + "). Try again.");
+                    throw new ServerToolException("Could not reach " + App.Name + " (" + ex.Message + "). Try again.");
                 }
                 catch (LinkClosedException ex)
                 {
                     DropLink();
-                    throw new ServerToolException("The connection to Revit was lost while running '" + name + "' (" + ex.Message
+                    throw new ServerToolException("The connection to " + App.Name + " was lost while running '" + name + "' (" + ex.Message
                         + "). Whether the tool ran is unknown. The next call reconnects automatically.");
                 }
 
@@ -246,10 +234,10 @@ namespace BIMRadar.Mcp.Server
                 if (d != null) { return d; }
             }
             catch (JsonParseException) { }
-            throw new ServerToolException("Revit sent an invalid reply.");
+            throw new ServerToolException(App.Name + " sent an invalid reply.");
         }
 
-        private static void ThrowIfError(Dictionary<string, object> response)
+        private void ThrowIfError(Dictionary<string, object> response)
         {
             object err;
             if (!response.TryGetValue("error", out err) || err == null) { return; }
@@ -263,25 +251,26 @@ namespace BIMRadar.Mcp.Server
                 if (e.TryGetValue("code", out c) && c is long) { code = (int)(long)c; }
                 if (e.TryGetValue("message", out m) && m is string) { message = (string)m; }
             }
-            throw new ServerToolException(MapError(code, message));
+            throw new ServerToolException(MapError(code, message, App));
         }
 
-        /// <summary>Turns a Revit-side error into text the AI can act on.</summary>
-        internal static string MapError(int code, string message)
+        /// <summary>Turns an application-side error into text the AI can act on.</summary>
+        internal static string MapError(int code, string message, AppProfile app = null)
         {
+            string name = (app ?? AppProfile.Revit).Name;
             switch (code)
             {
                 case ErrorCodes.Busy:
-                    return message + " (Revit is busy)";
+                    return message + " (" + name + " is busy)";
                 case ErrorCodes.NoDocument:
                 case ErrorCodes.Disabled:
                     return message;
                 case ErrorCodes.Timeout:
-                    return message + " The tool may still be running in Revit.";
+                    return message + " The tool may still be running in " + name + ".";
                 case ErrorCodes.Unauthorized:
-                    return "Revit rejected the session token (" + message + "). Revit's MCP was probably restarted; the next call re-reads the session file.";
+                    return name + " rejected the session token (" + message + "). " + name + "'s MCP was probably restarted; the next call re-reads the session file.";
                 default:
-                    return "Revit reported an error (" + code + "): " + message;
+                    return name + " reported an error (" + code + "): " + message;
             }
         }
 

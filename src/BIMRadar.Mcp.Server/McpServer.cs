@@ -473,6 +473,7 @@ namespace BIMRadar.Mcp.Server
             }
             var data = new Dictionary<string, object>();
             data["tools"] = tools;
+            if (!string.IsNullOrEmpty(client.ToolsNote)) { data["note"] = client.ToolsNote; }
             return ToolResult(PrettyJson.Format(data), data, false);
         }
 

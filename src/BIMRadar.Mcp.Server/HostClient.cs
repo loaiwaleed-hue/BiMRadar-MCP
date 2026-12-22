@@ -46,6 +46,9 @@ namespace BIMRadar.Mcp.Server
         /// <summary>The tool descriptors the application reported on the last connect (name, description, inputSchema, readOnly).</summary>
         internal IList<object> Tools { get { return _tools; } }
 
+        /// <summary>The application's remark about its tool list (e.g. why tools are absent), or null.</summary>
+        internal string ToolsNote { get; private set; }
+
         /// <summary>Changes whenever the set of Revit tools changes (used for tools/list_changed).</summary>
         internal string ToolsSignature { get { return Json.Serialize(_tools); } }
 
@@ -153,6 +156,7 @@ namespace BIMRadar.Mcp.Server
                 var list = Rpc(link, "tools/list", new Dictionary<string, object>());
                 ThrowIfError(list);
                 _tools = ParseTools(list);
+                ToolsNote = ParseNote(list);
             }
             catch (ServerToolException)
             {
@@ -289,6 +293,13 @@ namespace BIMRadar.Mcp.Server
                 }
             }
             return result;
+        }
+
+        private static string ParseNote(Dictionary<string, object> response)
+        {
+            object r, n;
+            var rd = response.TryGetValue("result", out r) ? r as Dictionary<string, object> : null;
+            return rd != null && rd.TryGetValue("note", out n) ? n as string : null;
         }
 
         private static string FirstLine(string s)

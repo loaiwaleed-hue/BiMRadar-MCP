@@ -19,7 +19,7 @@ namespace BIMRadar.Mcp.Server.Tests
     }
 
     /// <summary>A pretend Revit: real Shared.RpcSession (hello/token/tools protocol) over a scripted backend.</summary>
-    internal sealed class FakeRevit : IToolBackend
+    internal sealed class FakeRevit : IToolBackend, IToolListNote
     {
         public int Pid;
         public string Token = Auth.NewToken();
@@ -27,6 +27,8 @@ namespace BIMRadar.Mcp.Server.Tests
         public bool BusyForConnect;
         public int Executed;      // how many tool calls actually ran
         public int Connects;
+        public string ToolsNote;
+        public string ToolListNote { get { return ToolsNote; } }
         public List<string> ToolNames = new List<string> { "get_project_info" };
         public string RawReplyOverride;
         public Dictionary<string, object> LastArguments;

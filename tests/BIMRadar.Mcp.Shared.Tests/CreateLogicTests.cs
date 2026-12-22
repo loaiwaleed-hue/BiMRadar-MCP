@@ -301,7 +301,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 string noFlag = ExportPlanner.CheckOverwrite(plan, false, true, "C:\\s\\settings.json");
                 True(noFlag != null && noFlag.Contains("overwrite=true") && noFlag.Contains("nothing was written"), "flag missing: " + noFlag);
                 string noGate = ExportPlanner.CheckOverwrite(plan, true, false, "C:\\s\\settings.json");
-                True(noGate != null && noGate.Contains("allowExportOverwrite") && noGate.Contains("turn on") || noGate.Contains("Turn on"), "gate off names the setting and says to turn it on, no file path: " + noGate);
+                True(noGate != null && noGate.Contains("turn on " + Switches.ExportOverwrite + " in BIMRadar \u2192 MCP Settings"), "gate off names the setting and says to turn it on, no file path: " + noGate);
                 True(ExportPlanner.CheckOverwrite(plan, true, true, "C:\\s\\settings.json") == null, "flag and gate: allowed");
                 True(noFlag.Contains("a.pdf") && !noFlag.Contains("b.pdf"), "lists only the files that exist");
             });

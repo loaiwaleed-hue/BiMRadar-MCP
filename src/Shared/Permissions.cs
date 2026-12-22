@@ -5,6 +5,38 @@ namespace BIMRadar.Mcp.Shared
     /// <summary>What a tool is allowed to do to the model or the machine.</summary>
     public enum PermissionLevel { Read, Write, Delete, Export, RunCode }
 
+    /// <summary>The names of the four switches as BIMRadar -> MCP Settings shows them. Window, refusal messages and tool descriptions all take them from here.</summary>
+    public static class Switches
+    {
+        public const string Writes = "Allow changes to the model";
+        public const string Delete = "Allow delete";
+        public const string RunCode = "Allow run code and routines";
+        public const string ExportOverwrite = "Allow overwriting export files";
+
+        /// <summary>Where the switches are: the Settings button of the MCP panel on the BIMRadar ribbon tab.</summary>
+        public const string Where = "BIMRadar \u2192 MCP Settings";
+
+        public static string Name(string key)
+        {
+            switch (key)
+            {
+                case "allowWrites": return Writes;
+                case "allowDelete": return Delete;
+                case "allowRunCode": return RunCode;
+                case "allowExportOverwrite": return ExportOverwrite;
+                default: return key;
+            }
+        }
+
+        /// <summary>"turn on Allow delete in BIMRadar -> MCP Settings" for one or more settings.json keys.</summary>
+        public static string TurnOn(params string[] keys)
+        {
+            var names = new string[keys.Length];
+            for (int i = 0; i < keys.Length; i++) { names[i] = Name(keys[i]); }
+            return "turn on " + string.Join(" and ", names) + " in " + Where;
+        }
+    }
+
     public static class PermissionGate
     {
         public static string Label(PermissionLevel level)
@@ -57,7 +89,7 @@ namespace BIMRadar.Mcp.Shared
             if (own != null && own != "allowWrites" && !IsFlagOn(own, s)) { missing.Add(own); }
 
             string text = "'" + toolName + "' is a " + Label(level) + " tool and it is disabled. Nothing was changed. "
-                + "To enable it, turn on " + string.Join(" and ", missing.ToArray()) + " in settings"
+                + "To enable it, " + Switches.TurnOn(missing.ToArray())
                 + " (changes apply on the next call, no Revit restart needed).";
             if (s.Problem != null) { text += " Note: " + s.Problem + "."; }
             return text;
@@ -88,10 +120,10 @@ namespace BIMRadar.Mcp.Shared
             if (level == PermissionLevel.RunCode)
             {
                 // run_code executes the code even in a preview, so its gate is not "preview allowed" like the other write levels.
-                return text + " (every call, even dry_run, needs allowRunCode to be true in settings.json because the code is executed; "
-                    + "applying model changes also needs allowWrites; a refused call returns an error and runs nothing).";
+                return text + " (every call, even dry_run, needs the switch '" + Switches.RunCode + "' (" + Switches.Where + ") because the code is executed; "
+                    + "applying model changes also needs '" + Switches.Writes + "'; a refused call returns an error and runs nothing).";
             }
-            text += " (preview allowed; applying requires " + PermissionGate.SettingFor(level) + " to be true in settings.json; "
+            text += " (preview allowed; applying requires the switch '" + Switches.Name(PermissionGate.SettingFor(level)) + "' in " + Switches.Where + "; "
                 + "a refused apply returns an error and touches nothing).";
             if (level != PermissionLevel.Export)
             {

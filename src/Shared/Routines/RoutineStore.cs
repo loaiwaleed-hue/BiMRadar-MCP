@@ -287,7 +287,7 @@ namespace BIMRadar.Mcp.Shared.Routines
             if (string.Equals(name, RoutineStore.Personal, StringComparison.OrdinalIgnoreCase)) { return _personal; }
             if (string.Equals(name, RoutineStore.Team, StringComparison.OrdinalIgnoreCase))
             {
-                if (_team == null) { throw new RoutineException("no team routines folder is set: add \"teamRoutinesFolder\" to settings.json"); }
+                if (_team == null) { throw new RoutineException("no team routines folder is set: set it in " + Switches.Where); }
                 return _team;
             }
             throw new RoutineException("store must be 'personal' or 'team' (got '" + name + "')");

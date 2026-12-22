@@ -198,13 +198,13 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(store.EnsureFile(DateTime.Now, out note) && note.Contains("upgraded") && store.Load().AllowRunCode, note);
             });
 
-            Add("settings defaults: the refusal message says 'turn on <switch> in settings' for every gate and names no JSON path", () =>
+            Add("settings defaults: the refusal message says 'turn on <switch> in BIMRadar -> MCP Settings' for every gate and names no JSON path", () =>
             {
                 var off = McpSettings.Closed(null, "C:\\Users\\x\\settings.json");
                 foreach (PermissionLevel l in new[] { PermissionLevel.Write, PermissionLevel.Delete, PermissionLevel.Export, PermissionLevel.RunCode })
                 {
                     string m = PermissionGate.Check("t", l, off);
-                    True(m.Contains("turn on ") && m.Contains(" in settings") && !m.Contains(".json") && !m.Contains("C:\\"), m);
+                    True(m.Contains("turn on Allow ") && m.Contains(" in BIMRadar \u2192 MCP Settings") && !m.Contains(".json") && !m.Contains("C:\\"), m);
                 }
             });
 
@@ -232,11 +232,11 @@ namespace BIMRadar.Mcp.Shared.Tests
             Add("gate: the error says which switch to turn on in settings, without a file path", () =>
             {
                 string m = PermissionGate.Check("set_parameter", PermissionLevel.Write, McpSettings.Closed(null, "C:\\Users\\x\\settings.json"));
-                True(m.Contains("turn on allowWrites in settings") && !m.Contains("settings.json") && !m.Contains("C:\\Users") && m.Contains("Nothing was changed"), m);
+                True(m.Contains("turn on Allow changes to the model in BIMRadar \u2192 MCP Settings") && !m.Contains("settings.json") && !m.Contains("C:\\Users") && m.Contains("Nothing was changed"), m);
                 string d = PermissionGate.Check("del", PermissionLevel.Delete, McpSettings.Closed(null, "P"));
-                True(d.Contains("allowWrites") && d.Contains("allowDelete"), d);
+                True(d.Contains(Switches.Writes) && d.Contains(Switches.Delete), d);
                 string x = PermissionGate.Check("exp", PermissionLevel.Export, McpSettings.Closed(null, "P"));
-                True(x.Contains("allowExportOverwrite") && !x.Contains("allowWrites"), x);
+                True(x.Contains(Switches.ExportOverwrite) && !x.Contains(Switches.Writes), x);
             });
 
             Add("descriptions: tools/list text states the level, dry_run default and irreversibility", () =>
@@ -244,8 +244,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                 string r = ToolDescriptions.Decorate("Reads.", PermissionLevel.Read, false);
                 True(r.Contains("Permission: read"), r);
                 string w = ToolDescriptions.Decorate("Writes.", PermissionLevel.Write, false);
-                True(w.Contains("Permission: write") && w.Contains("allowWrites") && w.Contains("dry_run defaults to true") && w.Contains("BIMRadar:")
-                    && w.Contains("preview allowed; applying requires allowWrites"), w);
+                True(w.Contains("Permission: write") && w.Contains(Switches.Writes) && w.Contains("dry_run defaults to true") && w.Contains("BIMRadar:")
+                    && w.Contains("preview allowed; applying requires the switch 'Allow changes to the model'"), w);
                 string i = ToolDescriptions.Decorate("Syncs.", PermissionLevel.Write, true);
                 True(i.Contains("IRREVERSIBLE") && i.Contains("confirm"), i);
             });
@@ -454,7 +454,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 var rig = new Rig(); rig.Settings = McpSettings.Closed(null, "C:\\s.json");
                 var op = new FakeOp("set_parameter");
                 var ex = Throws<RpcException>(() => rig.Run(DR(false), op));
-                Equal(ErrorCodes.Disabled, ex.Code, "code"); True(ex.Message.Contains("allowWrites"), ex.Message);
+                Equal(ErrorCodes.Disabled, ex.Code, "code"); True(ex.Message.Contains(Switches.Writes), ex.Message);
                 Equal(0, op.Planned, "not even planned"); Equal(0, rig.Scope.Calls.Count, "scope untouched");
                 Equal("denied", rig.Audit.Entries.Last().Status, "audited as denied");
             });
@@ -468,7 +468,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     var r = rig.Run(DR(null), op); // default dry_run = true
                     Equal(true, r["dryRun"], level + " dryRun"); Equal(2, r["count"], level + " count");
                     Equal(false, r["applyEnabled"], level + " applyEnabled");
-                    True(((string)r["note"]).Contains("Applying is currently disabled") && ((string)r["note"]).Contains("turn on allowWrites") && !((string)r["note"]).Contains("Call again"), (string)r["note"]);
+                    True(((string)r["note"]).Contains("Applying is currently disabled") && ((string)r["note"]).Contains("turn on " + Switches.Writes) && !((string)r["note"]).Contains("Call again"), (string)r["note"]);
                     Equal(0, rig.Scope.Calls.Count, level + " scope untouched"); Equal(0, op.Applied, level + " not applied");
                     Equal("preview", rig.Audit.Entries.Last().Status, level + " audit");
                     var ex = Throws<RpcException>(() => rig.Run(DR(false), op));
@@ -489,7 +489,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 var rig = new Rig(); // writes on, delete off
                 var a = new FakeOp("a"); var del = new FakeOp("del") { Level = PermissionLevel.Delete };
                 var ex = Throws<RpcException>(() => rig.Run(DR(false), a, del));
-                Equal(ErrorCodes.Disabled, ex.Code, "code"); True(ex.Message.Contains("allowDelete"), ex.Message);
+                Equal(ErrorCodes.Disabled, ex.Code, "code"); True(ex.Message.Contains(Switches.Delete), ex.Message);
                 Equal(0, a.Planned, "first step not planned either");
                 var p = rig.Run(DR(true), a, del);
                 Equal(2, ((List<object>)p["steps"]).Count, "preview has both steps");

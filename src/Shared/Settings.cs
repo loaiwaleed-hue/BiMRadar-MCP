@@ -144,48 +144,104 @@ namespace BIMRadar.Mcp.Shared
         /// Sets (or, with an empty text, removes) only the "teamRoutinesFolder" key and leaves every other key, its value and the key order as they are
         /// (the permission gates are never touched). The Manage window uses this; saving a path is a person's action, so it needs no gate.
         /// The path is stored as typed (environment variables such as %USERPROFILE% stay unexpanded). Returns null when done, otherwise a message and nothing changed.
-        /// A file that is not valid JSON is never overwritten. The write is atomic (temp file in the same folder, then replace) and keeps the previous version as settings.json.bak.
         /// </summary>
         public string SetTeamRoutinesFolder(string folder)
         {
+            string value = folder == null ? "" : folder.Trim();
+            string bad = CheckFolderText(value);
+            return bad ?? Rewrite(d => SetTeamKey(d, value));
+        }
+
+        /// <summary>
+        /// Writes the four switches (the Settings window; a person's action) and, when <paramref name="teamFolder"/> is not null, the team folder
+        /// (an empty text removes the key). Every other key keeps its value and place. Returns null when done, otherwise a message and nothing changed.
+        /// </summary>
+        public string Save(bool writes, bool delete, bool runCode, bool exportOverwrite, string teamFolder)
+        {
+            string value = teamFolder == null ? null : teamFolder.Trim();
+            if (value != null)
+            {
+                string bad = CheckFolderText(value);
+                if (bad != null) { return bad; }
+            }
+            return Rewrite(d =>
+            {
+                d["allowWrites"] = writes;
+                d["allowDelete"] = delete;
+                d["allowRunCode"] = runCode;
+                d["allowExportOverwrite"] = exportOverwrite;
+                // The generated note of earlier builds marks a file that UpgradeOldDefault may switch all on again. A person has now chosen
+                // these switches (possibly all off), so that mark must go, or the next Revit start would undo the choice.
+                object note;
+                if (d.TryGetValue("_note", out note) && string.Equals(note as string, OldDefaultNote, StringComparison.Ordinal)) { d["_note"] = DefaultNote; }
+                if (value != null) { d = SetTeamKey(d, value); }
+                return d;
+            });
+        }
+
+        /// <summary>The team folder exactly as it is written in the file (environment variables not expanded); null when there is none or the file cannot be read.</summary>
+        public string StoredTeamRoutinesFolder()
+        {
             try
             {
-                string value = string.IsNullOrWhiteSpace(folder) ? null : folder.Trim();
-                if (value != null && value.IndexOfAny(new[] { '\0', '\r', '\n', '"' }) >= 0) { return "the folder path contains characters that are not allowed"; }
+                if (!File.Exists(_path)) { return null; }
+                var d = Json.Parse(File.ReadAllText(_path, Encoding.UTF8)) as Dictionary<string, object>;
+                object t;
+                return d != null && d.TryGetValue("teamRoutinesFolder", out t) ? t as string : null;
+            }
+            catch (Exception) { return null; }
+        }
 
-                if (!File.Exists(_path)) { Load(); }   // creates the file with the safe defaults
+        private static string CheckFolderText(string value)
+        {
+            return value.IndexOfAny(new[] { '\0', '\r', '\n', '"' }) >= 0 ? "the folder path contains characters that are not allowed" : null;
+        }
+
+        private static Dictionary<string, object> SetTeamKey(Dictionary<string, object> d, string value)
+        {
+            const string key = "teamRoutinesFolder";
+            if (value.Length > 0) { d[key] = value; return d; }
+            if (!d.ContainsKey(key)) { return d; }
+            // Rebuilt rather than Remove(): a dictionary that had a key removed does not promise to keep its order for later additions.
+            var without = new Dictionary<string, object>();
+            foreach (KeyValuePair<string, object> kv in d) { if (kv.Key != key) { without[kv.Key] = kv.Value; } }
+            return without;
+        }
+
+        /// <summary>
+        /// The one safe write of the settings file. A file that is not valid JSON is never overwritten. The write is atomic (temp file in the same folder,
+        /// then replace) and keeps the previous version as settings.json.bak.
+        /// </summary>
+        private string Rewrite(Func<Dictionary<string, object>, Dictionary<string, object>> change)
+        {
+            try
+            {
+                if (!File.Exists(_path)) { Load(); }   // creates the file with the defaults
                 Dictionary<string, object> current;
                 try { current = Json.Parse(File.ReadAllText(_path, Encoding.UTF8)) as Dictionary<string, object>; }
                 catch (JsonParseException ex) { return "settings.json is not valid JSON (" + ex.Message + "), so it was not changed. Fix the file first."; }
                 if (current == null) { return "settings.json must contain a JSON object, so it was not changed."; }
 
-                const string key = "teamRoutinesFolder";
-                var updated = new Dictionary<string, object>();
-                bool placed = false;
-                foreach (KeyValuePair<string, object> kv in current)
-                {
-                    if (kv.Key != key) { updated[kv.Key] = kv.Value; continue; }
-                    if (value != null) { updated[key] = value; }
-                    placed = true;
-                }
-                if (!placed && value != null) { updated[key] = value; }
-
-                string text = Routines.RoutineJson.WriteIndented(updated);
-                string temp = _path + ".tmp-" + Guid.NewGuid().ToString("N");
-                try
-                {
-                    File.WriteAllText(temp, text, new UTF8Encoding(false));
-                    File.Replace(temp, _path, _path + ".bak");
-                }
-                finally
-                {
-                    try { if (File.Exists(temp)) { File.Delete(temp); } } catch (Exception) { }
-                }
+                WriteAtomic(Routines.RoutineJson.WriteIndented(change(current)));
                 return null;
             }
             catch (Exception ex)
             {
                 return "settings.json could not be changed (" + ex.GetType().Name + ": " + ex.Message + ")";
+            }
+        }
+
+        private void WriteAtomic(string text)
+        {
+            string temp = _path + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(temp, text, new UTF8Encoding(false));
+                File.Replace(temp, _path, _path + ".bak");
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) { File.Delete(temp); } } catch (Exception) { }
             }
         }
 
@@ -276,16 +332,7 @@ namespace BIMRadar.Mcp.Shared
                 try { d = Json.Parse(File.ReadAllText(_path, Encoding.UTF8)) as Dictionary<string, object>; }
                 catch (JsonParseException) { return false; }
                 if (!IsOldGeneratedDefault(d)) { return false; }
-                string temp = _path + ".tmp-" + Guid.NewGuid().ToString("N");
-                try
-                {
-                    File.WriteAllText(temp, DefaultText, new UTF8Encoding(false));
-                    File.Replace(temp, _path, _path + ".bak");
-                }
-                finally
-                {
-                    try { if (File.Exists(temp)) { File.Delete(temp); } } catch (Exception) { }
-                }
+                WriteAtomic(DefaultText);
                 note = "upgraded " + _path + " from the old automatic default (every switch off) to every switch on (previous file: settings.json.bak)";
                 return true;
             }
@@ -296,9 +343,11 @@ namespace BIMRadar.Mcp.Shared
             }
         }
 
+        internal const string DefaultNote = "BIMRadar MCP permission switches. All are on by default; set one to false to turn it off. A missing key means on. Changes apply on the next tool call, no Revit restart needed.";
+
         private const string DefaultText =
                 "{\n"
-                + "  \"_note\": \"BIMRadar MCP permission switches. All are on by default; set one to false to turn it off. A missing key means on. Changes apply on the next tool call, no Revit restart needed.\",\n"
+                + "  \"_note\": \"" + DefaultNote + "\",\n"
                 + "  \"allowWrites\": true,\n"
                 + "  \"allowDelete\": true,\n"
                 + "  \"allowRunCode\": true,\n"

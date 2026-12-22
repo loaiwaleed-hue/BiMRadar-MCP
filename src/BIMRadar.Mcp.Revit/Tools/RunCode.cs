@@ -35,7 +35,7 @@ namespace BIMRadar.Mcp.Revit.Tools
                 return "Compiles and runs C# code inside the open Revit session, for anything the fixed tools do not cover. "
                      + "SAFETY: the code runs with the user's full rights inside Revit (files, network, the Revit process); this tool is NOT a sandbox. "
                      + "A best-effort scan refuses obvious calls (Process.Start, File.Delete outside the temp folder, network, registry, native code, loading assemblies) unless acknowledge_risks=true; it can be bypassed, so only run code you have read. "
-                     + "Every call needs allowRunCode in settings.json (even a preview, because a preview executes the code); applying model changes also needs allowWrites. Every call is audited with the source hash and the first 200 characters. "
+                     + "Every call needs the switch '" + Switches.RunCode + "' in " + Switches.Where + " (even a preview, because a preview executes the code); applying model changes also needs '" + Switches.Writes + "'. Every call is audited with the source hash and the first 200 characters. "
                      + "SCRIPT SHAPE: 'source' is the BODY of a method that returns object: write statements, optionally 'return <value>;'. Available names: doc (Document), uidoc (UIDocument), uiapp (UIApplication), app (Revit Application), "
                      + "parameters (IDictionary<string, object> from the 'parameters' argument), Param<T>(\"name\", fallback), Id(long) (ElementId on every Revit year), Output.WriteLine(...) and Output.Json(value). "
                      + "Usings in place: System, System.Collections.Generic, System.Linq, System.Text, Autodesk.Revit.DB, Autodesk.Revit.UI; extra 'using X;' lines at the very top are allowed. Use local functions for helpers; async/await is not supported. "
@@ -173,8 +173,8 @@ namespace BIMRadar.Mcp.Revit.Tools
             McpSettings settings = SafetyService.Settings();
             if (!req.SkipSettingsGates && !settings.AllowRunCode)
             {
-                string text = "'" + tool + "' is disabled. Nothing was run and nothing was changed. " + tool + " executes C# with the user's full rights, so even dry_run (a preview) is refused until you turn on allowRunCode in settings"
-                    + " (applying changes also needs allowWrites). Changes apply on the next call, no Revit restart needed."
+                string text = "'" + tool + "' is disabled. Nothing was run and nothing was changed. " + tool + " executes C# with the user's full rights, so even dry_run (a preview) is refused until you " + Switches.TurnOn("allowRunCode")
+                    + " (applying changes also needs '" + Switches.Writes + "'). Changes apply on the next call, no Revit restart needed."
                     + (settings.Problem != null ? " Note: " + settings.Problem + "." : "");
                 SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "denied", text, null);
                 throw new RpcException(ErrorCodes.Disabled, text);
@@ -392,7 +392,7 @@ namespace BIMRadar.Mcp.Revit.Tools
                     d["canApply"] = ok;
                     note += canApply
                         ? (req.ApplyAdvice ?? "To apply, call again with the same source, modifies_model=true and dry_run=false: one undo step '" + undoName + "'.")
-                        : "Applying is disabled: turn on allowWrites in settings.";
+                        : "Applying is disabled: " + Switches.TurnOn("allowWrites") + ".";
                 }
                 else
                 {

@@ -29,7 +29,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
                 return "Exports sheets and/or views to PDF with Revit's PDF exporter (up to " + CreateLimits.MaxExportViews + " per call, so the call finishes inside the request timeout; split bigger jobs). "
                      + "views is the list of sheet or view ids. combine=true (default) makes ONE pdf named file_name.pdf; combine=false makes one pdf per view, named by Revit. "
                      + "paper_format and color_depth are optional Revit enum names (an unknown name lists the valid ones); everything else uses Revit's PDF defaults. "
-                     + "Files go into folder (default %USERPROFILE%\\Documents\\BIMRadar\\Exports\\<timestamp>, new for every call). An existing file is NEVER replaced unless overwrite=true AND allowExportOverwrite is true in settings.json; "
+                     + "Files go into folder (default %USERPROFILE%\\Documents\\BIMRadar\\Exports\\<timestamp>, new for every call). An existing file is NEVER replaced unless overwrite=true AND the switch '" + Switches.ExportOverwrite + "' is on in " + Switches.Where + "; "
                      + "overwriting cannot be undone and there is no confirmation dialog, the flag and the setting are the confirmation. dry_run (default true) returns the plan only. "
                      + "The result lists the paths written. Does not change the model. Example: {\"views\":[4001,4002],\"file_name\":\"Set A\",\"dry_run\":false}.";
             }
@@ -141,7 +141,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
             {
                 return "Exports the model to ONE IFC file, file_name.ifc, with Revit's IFC exporter. ifc_version is an optional Revit IFCVersion name (an unknown name lists the valid ones; default: Revit's default). "
                      + "base_quantities=true adds base quantities. view_id (optional) exports only the elements visible in that view. "
-                     + "Files go into folder (default %USERPROFILE%\\Documents\\BIMRadar\\Exports\\<timestamp>, new for every call). An existing file is NEVER replaced unless overwrite=true AND allowExportOverwrite is true in settings.json; "
+                     + "Files go into folder (default %USERPROFILE%\\Documents\\BIMRadar\\Exports\\<timestamp>, new for every call). An existing file is NEVER replaced unless overwrite=true AND the switch '" + Switches.ExportOverwrite + "' is on in " + Switches.Where + "; "
                      + "overwriting cannot be undone and there is no confirmation dialog, the flag and the setting are the confirmation. dry_run (default true) returns the plan only. "
                      + "Large models can take longer than the request timeout (30 s by default); if the call times out, check the folder before repeating it. The model is not changed (the exporter's transaction is rolled back). "
                      + "Example: {\"file_name\":\"Tower-coordination\",\"ifc_version\":\"IFC4\",\"dry_run\":false}.";

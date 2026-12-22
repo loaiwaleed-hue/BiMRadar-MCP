@@ -32,7 +32,7 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
                 return "Deletes up to " + ModifyLimits.MaxElements + " elements by ID. DANGEROUS: Revit also deletes everything that depends on them (hosted doors and windows, tags, dimensions, "
                      + "instances of a deleted type, views of a deleted level ...). The preview lists those dependent elements too ('ALSO DELETED' rows, at most " + ModifyLimits.MaxListedDependents
                      + " listed, the rest counted) and says how many extra elements will go; always show that count to the user before applying. "
-                     + "Applying needs allowDelete (and allowWrites). It is one undo step in this session, but a deleted element is not recoverable once the model is saved and closed, so treat it as hard to reverse. "
+                     + "Applying needs the switches '" + Switches.Delete + "' and '" + Switches.Writes + "' (" + Switches.Where + "). It is one undo step in this session, but a deleted element is not recoverable once the model is saved and closed, so treat it as hard to reverse. "
                      + "If Revit would delete more than the preview showed, the apply is cancelled and nothing changes. Example: {\"elements\":[12345,12346]}.";
             }
         }

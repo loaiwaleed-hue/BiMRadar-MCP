@@ -66,6 +66,46 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
             return found;
         }
 
+        private static readonly Regex OwnTransaction = new Regex(@"\bTransaction(?:Group)?\b", RegexOptions.CultureInvariant);
+
+        private static readonly Rule[] NoTransactionRules =
+        {
+            new Rule { Id = "irreversible", Message = "saves, synchronizes, reloads or unloads, closes or posts a command: Ctrl+Z cannot revert that",
+                Pattern = new Regex(@"\.\s*(?:Save|SaveAs|SaveCloudModel|SaveAsCloudModel|SynchronizeWithCentral|ReloadLatest|Reload|ReloadFrom|LoadFrom|Unload|UnloadLocally|PostCommand|RelinquishOwnership|CheckoutElements|CheckoutWorksets)\s*\(|\b\w*[dD]oc\w*\s*\.\s*Close\s*\(", RegexOptions.CultureInvariant) }
+        };
+
+        /// <summary>
+        /// Extra findings for a run with no transaction open, where calls that Revit refuses inside a transaction
+        /// (save, sync, link reload) start to work. Best-effort like <see cref="Scan"/>.
+        /// </summary>
+        public static IList<DangerFinding> ScanNoTransaction(string source)
+        {
+            var found = new List<DangerFinding>();
+            string[] lines = Blank(ScriptTemplate.Normalize(source)).Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                foreach (Rule r in NoTransactionRules)
+                {
+                    if (r.Pattern.IsMatch(lines[i])) { found.Add(new DangerFinding { Rule = r.Id, Line = i + 1, Message = r.Message }); }
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// The first line that names Transaction or TransactionGroup, 0 when none does. With no transaction open a script
+        /// could start its own and change the model for good, so such a script may not run in that mode.
+        /// </summary>
+        public static int OwnTransactionLine(string source)
+        {
+            string[] lines = Blank(ScriptTemplate.Normalize(source)).Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (OwnTransaction.IsMatch(lines[i])) { return i + 1; }
+            }
+            return 0;
+        }
+
         /// <summary>Comments and the insides of string and char literals become spaces (newlines stay), so text in them is not matched.</summary>
         public static string Blank(string text)
         {

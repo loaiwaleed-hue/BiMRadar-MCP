@@ -203,6 +203,44 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(!s.Truncated, "not truncated");
             });
 
+            Add("result shaper: anonymous objects become JSON objects, nested with lists and dictionaries", () =>
+            {
+                var value = new
+                {
+                    path = "C:\\a.nwc", n = 2, none = (string)null, empty = new { },
+                    items = new[] { new { id = 1, day = DayOfWeek.Friday } },
+                    map = new Dictionary<string, object> { { "k", new { v = true } } }
+                };
+                ShapedValue s = ResultShaper.Shape(value, null, null);
+                Equal("{\"path\":\"C:\\\\a.nwc\",\"n\":2,\"none\":null,\"empty\":{},\"items\":[{\"id\":1,\"day\":\"Friday\"}],\"map\":{\"k\":{\"v\":true}}}",
+                    Json.Serialize(s.Value), "json");
+                True(!s.Truncated, "not truncated");
+                ShapedValue conv = ResultShaper.Shape(new { id = new TestId { N = 7 } }, new TestConverter(), null);
+                Equal("{\"id\":7}", Json.Serialize(conv.Value), "the host converter applies inside");
+            });
+
+            Add("result shaper: anonymous objects obey the depth, item and total size limits; other objects stay text", () =>
+            {
+                ShapedValue deep = ResultShaper.Shape(new { a = new { b = new { c = 1 } } }, null, new ShapeLimits { MaxDepth = 1 });
+                True(deep.Truncated && Json.Serialize(deep.Value).Contains("nested too deep"), "depth");
+                ShapedValue wide = ResultShaper.Shape(new { a = 1, b = 2, c = 3 }, null, new ShapeLimits { MaxItems = 2 });
+                True(wide.Truncated && ((Dictionary<string, object>)wide.Value).ContainsKey("..."), "items");
+                var row = new List<object> { 1, 2, 3, 4 };
+                ShapedValue many = ResultShaper.Shape(new[] { row, row, row }, null, new ShapeLimits { MaxNodes = 8 });
+                True(many.Truncated && Json.Serialize(many.Value).Contains("result too large"), "total");
+                Equal("System.Version", ResultShaper.Shape(new System.Text.StringBuilder("System.Version"), null, null).Value, "a plain object is not reflected over");
+            });
+
+            Add("danger scan: a no-transaction run refuses own transactions and flags save, sync and reload", () =>
+            {
+                Equal(2, DangerScan.OwnTransactionLine("var a = 1;\nusing (var t = new Transaction(doc, \"x\")) { }"), "own transaction");
+                Equal(1, DangerScan.OwnTransactionLine("var g = new Autodesk.Revit.DB.TransactionGroup(doc);"), "group");
+                Equal(0, DangerScan.OwnTransactionLine("// Transaction\nreturn \"TransactionGroup\";"), "comments and text do not count");
+                Equal(3, DangerScan.ScanNoTransaction("doc.Save();\ndoc.SynchronizeWithCentral(a, b);\nlinkType.Unload(null);").Count, "flagged");
+                Equal(0, DangerScan.ScanNoTransaction("doc.Export(folder, name, options);\nwriter.Close();").Count, "an export is not flagged");
+                Equal(1, DangerScan.ScanNoTransaction("doc.Close(false);").Count, "closing the document is");
+            });
+
             Add("result shaper: long lists and strings are cut and flagged", () =>
             {
                 var limits = new ShapeLimits { MaxItems = 3, MaxStringChars = 5 };

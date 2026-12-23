@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Revit.CodeEngine
@@ -18,6 +20,8 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
         public int MaxDepth = 8;
         public int MaxItems = 500;
         public int MaxStringChars = 4000;
+        /// <summary>Most values (at any depth) one result may hold, so nesting cannot multiply the per-list limit.</summary>
+        public int MaxNodes = 50000;
         /// <summary>Longest JSON text a result may have; bigger results are replaced by a short preview.</summary>
         public int MaxJsonChars = 100000;
     }
@@ -31,7 +35,8 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
 
     /// <summary>
     /// Turns whatever a script returns into a bounded value the in-repo Json writer accepts: numbers, strings, lists and
-    /// dictionaries are kept, enums and unknown objects become text, collections and strings are cut at the limits.
+    /// dictionaries are kept, anonymous objects become dictionaries of their properties, enums and other unknown objects
+    /// become text, collections and strings are cut at the limits.
     /// </summary>
     public static class ResultShaper
     {
@@ -63,12 +68,14 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
             public IValueConverter Converter;
             public ShapeLimits Limits;
             public bool Truncated;
+            public int Nodes;
         }
 
         private static object Convert(object v, int depth, State st)
         {
             if (v == null) { return null; }
             if (depth > st.Limits.MaxDepth) { st.Truncated = true; return "(nested too deep)"; }
+            if (++st.Nodes > st.Limits.MaxNodes) { st.Truncated = true; return "(result too large)"; }
 
             string s = v as string;
             if (s != null) { return Cut(s, st); }
@@ -125,10 +132,34 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
                 return list;
             }
 
+            if (IsAnonymous(v.GetType()))
+            {
+                var d = new Dictionary<string, object>();
+                foreach (PropertyInfo p in v.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public))
+                {
+                    if (p.GetIndexParameters().Length > 0) { continue; }
+                    if (d.Count >= st.Limits.MaxItems) { st.Truncated = true; d["..."] = "(more entries not shown)"; break; }
+                    object value;
+                    try { value = p.GetValue(v, null); }
+                    catch (Exception ex) { value = "(error: " + (ex.InnerException ?? ex).GetType().Name + ")"; }
+                    d[p.Name] = Convert(value, depth + 1, st);
+                }
+                return d;
+            }
+
             string text;
             try { text = v.ToString(); }
             catch (Exception) { text = v.GetType().Name; }
             return Cut(text ?? "", st);
+        }
+
+        /// <summary>
+        /// The compiler's "new { a, b }" types. Only these are reflected over: a general object (a Revit API object in
+        /// particular) can have getters that throw, do work or lead into a huge graph.
+        /// </summary>
+        private static bool IsAnonymous(Type t)
+        {
+            return t.Name.Contains("AnonymousType") && t.IsDefined(typeof(CompilerGeneratedAttribute), false);
         }
 
         private static string KeyText(object key)

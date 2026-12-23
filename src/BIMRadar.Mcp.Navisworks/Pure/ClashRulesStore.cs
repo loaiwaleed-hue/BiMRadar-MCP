@@ -18,6 +18,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string PersonalFolder;
         /// <summary>Files under this folder are temporary exports: nothing is kept next to them.</summary>
         public string TempFolder;
+        /// <summary>BIMRadar's own export folder. Every export gets a new dated folder in it, so nothing is kept there either.</summary>
+        public string ExportsFolder;
     }
 
     /// <summary>What was found. With a problem, <see cref="Rules"/> is empty: a damaged file counts as no rules.</summary>
@@ -82,10 +84,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         private bool IsTemporary(string folder)
         {
-            if (string.IsNullOrEmpty(_places.TempFolder)) { return false; }
-            string temp = _places.TempFolder.TrimEnd('\\', '/');
-            return folder.Equals(temp, StringComparison.OrdinalIgnoreCase)
-                || (folder.StartsWith(temp, StringComparison.OrdinalIgnoreCase) && (folder[temp.Length] == '\\' || folder[temp.Length] == '/'));
+            return IsUnder(folder, _places.TempFolder) || IsUnder(folder, _places.ExportsFolder);
+        }
+
+        private static bool IsUnder(string folder, string parent)
+        {
+            if (string.IsNullOrEmpty(parent)) { return false; }
+            string root = parent.TrimEnd('\\', '/');
+            return folder.Equals(root, StringComparison.OrdinalIgnoreCase)
+                || (folder.StartsWith(root, StringComparison.OrdinalIgnoreCase) && (folder[root.Length] == '\\' || folder[root.Length] == '/'));
         }
 
         /// <summary>A folder name for this document, or null.</summary>

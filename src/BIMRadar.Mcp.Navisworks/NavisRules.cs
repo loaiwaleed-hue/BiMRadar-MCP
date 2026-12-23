@@ -20,7 +20,8 @@ namespace BIMRadar.Mcp.Navisworks
                 TeamFolder = settings.TeamRoutinesFolder,
                 PersonalFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                     "Documents", "BIMRadar", "ClashRules"),
-                TempFolder = Path.GetTempPath()
+                TempFolder = Path.GetTempPath(),
+                ExportsFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "BIMRadar", "Exports")
             });
         }
 

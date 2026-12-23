@@ -20,7 +20,7 @@ The service / wall-floor-roof-ceiling category lists that decide which side **na
 ```
 
 - Unknown keys, a priority that is not listed, or any other mistake make the whole file count as **no rules**, with the reason shown. It is never overwritten in that state. Ignoring a misspelt condition would silently widen a rule.
-- **Lookup order** (first existing file): next to the open model (not when that folder is under `%TEMP%`); `<team folder>\clash-rules\<project>\`; `Documents\BIMRadar\ClashRules\<project>\`. When none exists, a save creates it in the first of these that can be written. `<project>` is the model's file name without extension, so two projects with the same file name share a team / personal file. The team folder is the existing `teamRoutinesFolder` setting.
+- **Lookup order** (first existing file): next to the open model (not when that folder is under `%TEMP%` or `Documents\BIMRadar\Exports`, where every export gets a new dated folder); `<team folder>\clash-rules\<project>\`; `Documents\BIMRadar\ClashRules\<project>\`. When none exists, a save creates it in the first of these that can be written. `<project>` is the model's file name without extension, so two projects with the same file name share a team / personal file. The team folder is the existing `teamRoutinesFolder` setting.
 - Writes: temporary file then replace, previous version kept as `.bak`; refused when the file changed since it was read. Navisworks Undo does not cover it.
 
 ## Matching

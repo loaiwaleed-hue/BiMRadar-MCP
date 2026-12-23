@@ -174,7 +174,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Func<string, string, ClashRulesFile> load = (document, title) => new ClashRulesStore(new ClashRulesPlaces
                 {
                     DocumentFile = document, DocumentTitle = title, TeamFolder = team,
-                    PersonalFolder = Path.Combine(root, "personal"), TempFolder = Path.Combine(root, "temp") + Path.DirectorySeparatorChar
+                    PersonalFolder = Path.Combine(root, "personal"), TempFolder = Path.Combine(root, "temp") + Path.DirectorySeparatorChar,
+                    ExportsFolder = Path.Combine(root, "Exports")
                 }).Load();
                 Directory.CreateDirectory(Path.Combine(root, "temp", "x"));
                 string nwc = Path.Combine(root, "temp", "x", "Tower.nwc");
@@ -182,6 +183,14 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Directory.CreateDirectory(team);
                 Equal(Path.Combine(team, "clash-rules", "Tower", ClashRulesStore.FileName), load(nwc, "").Path, "team folder");
                 Equal("team folder", load(Path.Combine(root, "missing", "Tower.nwd"), "").Place, "model folder cannot be written");
+                foreach (string stamp in new[] { "20261223-093707", "20261224-101500" })
+                {
+                    Directory.CreateDirectory(Path.Combine(root, "Exports", stamp));
+                    Equal(Path.Combine(team, "clash-rules", "Tower", ClashRulesStore.FileName),
+                        load(Path.Combine(root, "Exports", stamp, "Tower.nwc"), "").Path, "every export of a model shares its rules");
+                }
+                Directory.CreateDirectory(Path.Combine(root, "Exports2"));
+                Equal("next to the model", load(Path.Combine(root, "Exports2", "Tower.nwd"), "").Place, "a similar folder name is not the export folder");
                 Equal("team folder", load("", "Tower.nwf").Place, "never saved: by the title");
                 True(load("", "").Path == null && load("", "").Problem.Contains("save the Navisworks file"), "nothing to go by");
                 Equal("A_B", ClashRulesStore.Project(@"C:\p\A?B.nwf", null), "file name characters");

@@ -14,7 +14,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
     /// The only code that touches the Clash API (assumptions: docs/verification/N1c.md). Edits go through
     /// DocumentClashTests and items are looked up again after every edit. Main thread only.
     /// </summary>
-    internal sealed class NavisClashStore : IClashStore<ModelItem>
+    internal sealed class NavisClashStore : IClashTestStore<ModelItem>
     {
         private const string TestPrefix = "test:";
         private const string ResultPrefix = "result:";
@@ -200,6 +200,66 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                 var to = (ClashResultGroup)ChildList(found)[IndexOfGroup(found, groupName)];
                 Data.TestsMove(from, move.Value, to, ChildList(to).Count);
             }
+        }
+
+        // ------------------------------------------------------------------ creating and changing tests (docs/verification/N2.md)
+
+        public ClashTestSettings Settings(ClashTestEntry test)
+        {
+            int index;
+            ClashTest found = FindTest(test.Id, out index);
+            return Optional(() => ReadSettings(found));
+        }
+
+        public void SaveTest(ClashTestSpec<ModelItem> spec)
+        {
+            if (spec.ExistingId == null)
+            {
+                var created = new ClashTest();
+                created.DisplayName = spec.Name;
+                Fill(created, spec);
+                Data.TestsAddCopy(created);
+                return;
+            }
+            int index;
+            ClashTest existing = FindTest(spec.ExistingId, out index);
+            var copy = (ClashTest)existing.CreateCopy();
+            Fill(copy, spec);
+            Data.TestsEditTestFromCopy(existing, copy);
+        }
+
+        private void Fill(ClashTest test, ClashTestSpec<ModelItem> spec)
+        {
+            // Parsed by name so that no numeric enum value is compiled in from our stubs.
+            if (spec.Type != null) { test.TestType = (ClashTestType)Enum.Parse(typeof(ClashTestType), spec.Type); }
+            if (spec.Tolerance.HasValue) { test.Tolerance = spec.Tolerance.Value; }
+            Fill(test.SelectionA, spec.A);
+            Fill(test.SelectionB, spec.B);
+        }
+
+        private void Fill(ClashSelection side, SideSpec<ModelItem> spec)
+        {
+            if (spec.Set != null)
+            {
+                // A selection source keeps the test linked to the set, so a search set is re-evaluated on every run.
+                var sources = new SelectionSourceCollection();
+                sources.Add(_doc.SelectionSets.CreateSelectionSource(new NavisSetStore(_doc).Item(spec.Set)));
+                side.Selection.CopyFrom(sources);
+            }
+            else if (spec.Items != null)
+            {
+                var items = new ModelItemCollection();
+                foreach (ModelItem item in spec.Items) { items.Add(item); }
+                side.Selection.CopyFrom(items);
+            }
+            if (spec.SelfIntersect.HasValue) { side.SelfIntersect = spec.SelfIntersect.Value; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ClashTestSettings ReadSettings(ClashTest t)
+        {
+            object type = t.TestType;
+            return new ClashTestSettings { Type = type.ToString(), Tolerance = t.Tolerance };
         }
 
         // ------------------------------------------------------------------ helpers

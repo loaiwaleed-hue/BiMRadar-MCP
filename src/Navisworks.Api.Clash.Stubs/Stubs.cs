@@ -23,18 +23,32 @@ namespace Autodesk.Navisworks.Api.Clash
         public void TestsEditResultAssignedTo(IClashResult result, string assignedTo) { throw null; }
         public void TestsEditResultComments(IClashResult result, CommentCollection comments) { throw null; }
         public void TestsAddCopy(GroupItem parent, SavedItem item) { throw null; }
+        public void TestsAddCopy(ClashTest test) { throw null; }
+        public void TestsEditTestFromCopy(ClashTest test, ClashTest newValues) { throw null; }
         public void TestsMove(GroupItem oldParent, int oldIndex, GroupItem newParent, int newIndex) { throw null; }
     }
 
     // Read with ToString() and written with Enum.Parse, so no member values are compiled in from here.
     public enum ClashResultStatus { }
     public enum ClashTestStatus { }
+    public enum ClashTestType { }
+
+    public class ClashSelection
+    {
+        private ClashSelection() { }
+        public Selection Selection { get { throw null; } }
+        public bool SelfIntersect { get { throw null; } set { throw null; } }
+    }
 
     public interface IClashResult { }
 
     public class ClashTest : GroupItem
     {
-        private ClashTest() { }
+        public ClashTest() { }
+        public ClashTestType TestType { get { throw null; } set { throw null; } }
+        public double Tolerance { get { throw null; } set { throw null; } }
+        public ClashSelection SelectionA { get { throw null; } }
+        public ClashSelection SelectionB { get { throw null; } }
         public ClashTestStatus Status { get { throw null; } }
         public DateTime? LastRun { get { throw null; } }
     }

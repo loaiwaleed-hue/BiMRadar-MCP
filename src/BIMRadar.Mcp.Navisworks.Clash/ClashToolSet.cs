@@ -31,6 +31,12 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                     doc => new CommentClashOp<ModelItem>(), ClashWriteOp<ModelItem>.Tidy),
                 Write("group_clashes", ClashSchemas.GroupDescription, ClashSchemas.Group(), false, RunTimeoutMs,
                     doc => new GroupClashesOp<ModelItem>(new NavisModel(doc), ScanBudget.Default()), ClashWriteOp<ModelItem>.Tidy),
+                TestWrite("create_clash_test", ClashSchemas.CreateTestDescription, ClashSchemas.CreateTest(), false,
+                    (s, m, p, b) => new CreateClashTestOp<ModelItem>(s, m, p, b)),
+                TestWrite("update_clash_test", ClashSchemas.UpdateTestDescription, ClashSchemas.UpdateTest(), false,
+                    (s, m, p, b) => new UpdateClashTestOp<ModelItem>(s, m, p, b)),
+                TestWrite("clash_between", ClashSchemas.BetweenDescription, ClashSchemas.Between(), true,
+                    (s, m, p, b) => new ClashBetweenOp<ModelItem>(s, m, p, b)),
                 Read("export_clash_report", ClashSchemas.ExportDescription, ClashSchemas.Export(), Export)
             };
         }
@@ -55,6 +61,15 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                 });
             }
             return result;
+        }
+
+        private static INavisTool TestWrite(string name, string description, Dictionary<string, object> schema, bool irreversible,
+            Func<ISetStore<ModelItem>, INavisModel<ModelItem>, PathCache, ScanBudget, IWriteOp<IClashTestStore<ModelItem>>> op)
+        {
+            return new Tool(name, description, schema, PermissionLevel.Write, irreversible, RunTimeoutMs,
+                (doc, a) => ClashTestOp<ModelItem>.Tidied(NavisWrites.Run<IClashTestStore<ModelItem>>(doc, new NavisClashStore(doc),
+                    op(new NavisSetStore(doc), new NavisModel(doc), ReadToolList.Paths, ScanBudget.Default()),
+                    a ?? new Dictionary<string, object>())));
         }
 
         private static INavisTool Read(string name, string description, Dictionary<string, object> schema,

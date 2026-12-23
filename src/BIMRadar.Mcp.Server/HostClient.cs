@@ -40,6 +40,9 @@ namespace BIMRadar.Mcp.Server
             _isRunning = isRunning ?? App.IsRunning;
         }
 
+        /// <summary>A second, unattached client of the same application, to reach another session without moving this one.</summary>
+        internal HostClient Sibling() { return new HostClient(_catalog, _factory, _log, _isRunning, App); }
+
         internal SessionInfo Attached { get; private set; }
         internal bool Connected { get { return _link != null; } }
 

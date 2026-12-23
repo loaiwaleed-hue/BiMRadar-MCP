@@ -44,10 +44,14 @@ namespace BIMRadar.Mcp.Server.Tests
             }).ToList();
         }
 
+        /// <summary>When set, answers every tool call instead of the canned replies.</summary>
+        public Func<string, Dictionary<string, object>, object> Handler;
+
         public object CallTool(string name, Dictionary<string, object> arguments)
         {
             Executed++;
             LastArguments = arguments;
+            if (Handler != null) { return Handler(name, arguments); }
             switch (name)
             {
                 case "busy": throw new RpcException(ErrorCodes.Busy, "Revit is busy (a modal dialog is open)");

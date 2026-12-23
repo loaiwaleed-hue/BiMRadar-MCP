@@ -92,7 +92,7 @@ namespace BIMRadar.Mcp.Server.Tests
                 var h = new Harness();
                 var r = h.Send("tools/list")[0];
                 var names = Harness.ToolNames(r);
-                Equal("list_sessions,attach_session,list_revit_tools,call_revit_tool,list_navisworks_tools,call_navisworks_tool", string.Join(",", names), "own tools");
+                Equal("list_sessions,attach_session,list_revit_tools,call_revit_tool,list_navisworks_tools,call_navisworks_tool,clash_to_revit", string.Join(",", names), "own tools");
                 var attach = Obj(((List<object>)Harness.Result(r)["tools"])[1]);
                 var pidSchema = Obj(Obj(Obj(attach["inputSchema"])["properties"])["pid"]);
                 Equal("integer", pidSchema["type"], "pid schema");

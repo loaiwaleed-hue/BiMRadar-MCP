@@ -14,17 +14,25 @@ namespace BIMRadar.Mcp.Navisworks
     /// </summary>
     internal static class NavisWrites
     {
+        /// <summary>The write path's runner (also used by the Clashes panel).</summary>
+        internal static WriteRunner<TCtx> Runner<TCtx>()
+        {
+            var settings = new SettingsStore(SettingsStore.DefaultPath());
+            return new WriteRunner<TCtx>(settings.Load, new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()),
+                new DialogConfirm(), () => Environment.UserName, "Navisworks");
+        }
+
+        /// <summary>One Navisworks transaction of this document as the runner's undo scope.</summary>
+        internal static IUndoScope Scope(Document doc) { return new TransactionUndoScope(new DocumentTransactionHost(doc)); }
+
         /// <summary>Runs one write op; <paramref name="ctx"/> is what the op works on, <paramref name="doc"/> holds the transaction.</summary>
         internal static Dictionary<string, object> Run<TCtx>(Document doc, TCtx ctx, IWriteOp<TCtx> op, Dictionary<string, object> arguments)
         {
-            var settings = new SettingsStore(SettingsStore.DefaultPath());
-            var runner = new WriteRunner<TCtx>(settings.Load, new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()),
-                new DialogConfirm(), () => Environment.UserName, "Navisworks");
             var steps = new List<WriteStep<TCtx>>
             {
                 new WriteStep<TCtx> { Op = op, Arguments = WriteRunner<TCtx>.WithoutDryRun(arguments) }
             };
-            return runner.Execute(ctx, new TransactionUndoScope(new DocumentTransactionHost(doc)), doc.Title,
+            return Runner<TCtx>().Execute(ctx, Scope(doc), doc.Title,
                 op.Name, arguments, op.ActionTitle, steps);
         }
 

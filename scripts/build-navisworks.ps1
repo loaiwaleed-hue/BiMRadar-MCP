@@ -26,7 +26,7 @@ $ribbonFiles = [ordered]@{
     'BIMRadar.Mcp.xaml'       = @('BIMRadar.Mcp.xaml', 'en-US/BIMRadar.Mcp.xaml')
     'en-US/BIMRadar.Mcp.name' = @('en-US/BIMRadar.Mcp.name')
 }
-foreach ($name in 'start', 'stop', 'status') {
+foreach ($name in 'clashes', 'start', 'stop', 'status') {
     foreach ($size in 16, 32) { $ribbonFiles["Images/$name$size.png"] = @("Images/$name$size.png") }
 }
 

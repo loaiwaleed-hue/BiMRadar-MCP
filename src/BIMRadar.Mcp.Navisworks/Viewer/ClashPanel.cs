@@ -1,0 +1,469 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.Windows.Forms;
+using BIMRadar.Mcp.Navisworks.Pure;
+using BIMRadar.Mcp.Shared;
+using Autodesk.Navisworks.Api.Plugins;
+// Aliases, not the whole namespace: it has its own Application and Color.
+using Application = Autodesk.Navisworks.Api.Application;
+using Document = Autodesk.Navisworks.Api.Document;
+using ModelItem = Autodesk.Navisworks.Api.ModelItem;
+
+namespace BIMRadar.Mcp.Navisworks.Viewer
+{
+    /// <summary>
+    /// The content of the Clashes pane: a test picker, one plain line, the cards. Everything runs on the Navisworks
+    /// main thread; results are read in small pieces on a timer so that the window stays usable.
+    /// </summary>
+    internal sealed class ClashPanel : UserControl
+    {
+        private const int SliceMs = 50;
+        private const string NoTests = "There are no clash tests yet.\n\nOpen Clash Detective, add a test and run it. Then press Refresh.";
+
+        private readonly DockPanePlugin _plugin;
+        private readonly PanelList<ModelItem> _list = new PanelList<ModelItem>();
+        private readonly NavisFocus _focus = new NavisFocus();
+
+        private readonly Label _heading = new Label();
+        private readonly ComboBox _tests = new ComboBox();
+        private readonly Label _summary = new Label();
+        private readonly Label _detail = new Label();
+        private readonly Button _refresh;
+        private readonly Button _run;
+        private readonly Button _showAll;
+        private readonly Button _cancel;
+        private readonly Button _previous;
+        private readonly Button _next;
+        private readonly CardList _cards;
+        private readonly Timer _load = new Timer { Interval = 15 };
+        private readonly Timer _watch = new Timer { Interval = 1000 };
+
+        private PanelReader<ModelItem> _reader;
+        private IList<ClashTestEntry> _entries = new List<ClashTestEntry>();
+        private string _documentKey;
+        private bool _filling;
+        private bool _busy;
+
+        internal ClashPanel(DockPanePlugin plugin)
+        {
+            _plugin = plugin;
+            AutoScaleMode = AutoScaleMode.None; // Arrange() sizes everything from the screen's DPI itself
+            BackColor = PanelTheme.Back;
+            ForeColor = PanelTheme.Text;
+            Font = PanelTheme.Body;
+
+            _heading.Text = "Clashes";
+            _heading.Font = PanelTheme.Header;
+            _summary.Font = PanelTheme.Title;
+            _summary.AutoEllipsis = true;
+            _detail.ForeColor = PanelTheme.Muted;
+            _detail.AutoEllipsis = true;
+            _tests.DropDownStyle = ComboBoxStyle.DropDownList;
+            _tests.FlatStyle = FlatStyle.Flat;
+            _tests.BackColor = PanelTheme.Card;
+            _tests.ForeColor = PanelTheme.Text;
+            _refresh = Flat("Refresh");
+            _run = Flat("Run again");
+            _showAll = Flat("Show all");
+            _cancel = Flat("Cancel");
+            _previous = Flat("\u2039 Previous");
+            _next = Flat("Next \u203A");
+            _showAll.BackColor = PanelTheme.Accent;
+            _cancel.Visible = false;
+            _cards = new CardList(_list);
+
+            Controls.AddRange(new Control[] { _heading, _refresh, _tests, _summary, _detail, _cancel, _run, _showAll, _cards, _previous, _next });
+
+            _tests.SelectedIndexChanged += (s, e) => { if (!_filling) { Safe(StartReading); } };
+            _refresh.Click += (s, e) => Safe(Reload);
+            _run.Click += (s, e) => Safe(RunAgain);
+            _showAll.Click += (s, e) => Safe(ShowAll);
+            _cancel.Click += (s, e) => Safe(CancelReading);
+            _previous.Click += (s, e) => Safe(() => Step(-1));
+            _next.Click += (s, e) => Safe(() => Step(1));
+            _cards.StepRequested += d => Safe(() => Step(d));
+            _cards.ShowAllRequested += () => Safe(ShowAll);
+            _cards.LowClicked += () => Safe(() => { _list.ToggleLow(); _cards.Rebuild(); });
+            _cards.CardClicked += g => Safe(() => ToggleCard(g));
+            _cards.ActionClicked += (a, p) => Safe(() => Act(a, p));
+            _load.Tick += (s, e) => Safe(ReadSome);
+            _watch.Tick += (s, e) => Safe(Watch);
+            _watch.Start();
+        }
+
+        private static Button Flat(string text)
+        {
+            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = PanelTheme.Card, ForeColor = PanelTheme.Text };
+            b.FlatAppearance.BorderColor = PanelTheme.Line;
+            return b;
+        }
+
+        /// <summary>No exception may reach the host from a panel event.</summary>
+        private void Safe(Action action)
+        {
+            try { action(); }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Clashes panel: " + ex);
+                _load.Stop();
+                _reader = null;
+                _cancel.Visible = false;
+                _summary.Text = "";
+                _detail.Text = "Something went wrong: " + ex.Message + " Press Refresh.";
+            }
+        }
+
+        // ------------------------------------------------------------------ layout
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Arrange();
+        }
+
+        private void Arrange()
+        {
+            if (_cards == null) { return; } // a resize while the controls are still being made
+            float scale;
+            using (Graphics g = CreateGraphics()) { scale = g.DpiX / 96f; }
+            Func<int, int> px = v => (int)Math.Round(v * scale);
+            int pad = px(8), width = Math.Max(px(200), Width - 2 * pad), button = px(30), half = (width - pad) / 2;
+            int y = pad;
+            _heading.SetBounds(pad, y, width - px(96), button);
+            _refresh.SetBounds(pad + width - px(88), y, px(88), button);
+            y += button + pad;
+            _tests.SetBounds(pad, y, width, button);
+            y += _tests.Height + pad;
+            _summary.SetBounds(pad, y, width, px(24));
+            y += px(24);
+            _detail.SetBounds(pad, y, width - (_cancel.Visible ? px(80) : 0), px(36));
+            _cancel.SetBounds(pad + width - px(72), y, px(72), button);
+            y += px(36) + px(4);
+            _run.SetBounds(pad, y, half, button);
+            _showAll.SetBounds(pad + half + pad, y, half, button);
+            y += button + pad;
+            int footer = Height - button - pad;
+            _cards.SetBounds(0, y, Width, Math.Max(0, footer - y - pad));
+            _previous.SetBounds(pad, footer, half, button);
+            _next.SetBounds(pad + half + pad, footer, half, button);
+        }
+
+        // ------------------------------------------------------------------ document and pane
+
+        private static Document Current()
+        {
+            Document doc = Application.ActiveDocument;
+            return doc == null || doc.IsClear ? null : doc;
+        }
+
+        private static string Key(Document doc)
+        {
+            if (doc == null) { return ""; }
+            int models = 0;
+            foreach (object model in (System.Collections.IEnumerable)doc.Models) { models++; }
+            return doc.FileName + "|" + doc.Title + "|" + models.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Once a second: was the pane closed, or another document opened?</summary>
+        private void Watch()
+        {
+            if (!PaneShown())
+            {
+                if (_focus.Active) { ShowAll(); }
+                return;
+            }
+            if (!_busy && Key(Current()) != _documentKey) { Reload(); }
+        }
+
+        /// <summary>The pane's own state where it can be read: an auto-hidden pane is still open.</summary>
+        private bool PaneShown()
+        {
+            object value;
+            string problem;
+            return LooseMember.TryRead(_plugin, "Visible", out value, out problem) && value is bool ? (bool)value : Visible;
+        }
+
+        /// <summary>The pane is being destroyed: take our colours off.</summary>
+        internal void Shutdown()
+        {
+            _watch.Stop();
+            _load.Stop();
+            _reader = null;
+            _focus.Clear();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                Shutdown();
+                _watch.Dispose();
+                _load.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        // ------------------------------------------------------------------ reading
+
+        private void Reload()
+        {
+            string selected = SelectedTest();
+            Document doc = Current();
+            string key = Key(doc);
+            bool sameDocument = key == _documentKey;
+            _documentKey = key;
+            Stop();
+            _focus.Clear();
+            if (!sameDocument) { _list.Clear(); selected = null; }
+            _entries = new List<ClashTestEntry>();
+
+            if (!NavisworksProduct.IsManage) { Empty("Clash results need Navisworks Manage.", false); return; }
+            if (doc == null) { Empty("Open a model to see its clashes.", true); return; }
+            IClashStore<ModelItem> store = ClashLoader.Store(doc);
+            if (store == null) { Empty(ClashLoader.Note ?? "Clash results are not available.", true); return; }
+
+            _entries = store.Tests();
+            _filling = true;
+            try
+            {
+                _tests.Items.Clear();
+                int index = 0;
+                foreach (ClashTestEntry t in _entries)
+                {
+                    if (t.Id == selected) { index = _tests.Items.Count; }
+                    _tests.Items.Add(t.Name);
+                }
+                if (_entries.Count > 0) { _tests.SelectedIndex = index; }
+            }
+            finally { _filling = false; }
+            if (_entries.Count == 0) { Empty(NoTests, true); return; }
+            StartReading();
+        }
+
+        private void Empty(string message, bool canRefresh)
+        {
+            _list.Clear();
+            _summary.Text = "";
+            _detail.Text = "";
+            foreach (Control c in new Control[] { _tests, _run, _showAll, _previous, _next }) { c.Visible = false; }
+            _refresh.Visible = canRefresh;
+            _cards.Message = message;
+        }
+
+        private string SelectedTest()
+        {
+            int i = _tests.SelectedIndex;
+            return i >= 0 && i < _entries.Count ? _entries[i].Id : null;
+        }
+
+        private void StartReading()
+        {
+            Document doc = Current();
+            string id = SelectedTest();
+            if (doc == null || id == null) { return; }
+            Stop();
+            _focus.Clear();
+            IClashStore<ModelItem> store = ClashLoader.Store(doc);
+            _reader = new PanelReader<ModelItem>(store, new NavisModel(doc), ClashArgs.FindTest(store.Tests(), id));
+            foreach (Control c in new Control[] { _tests, _refresh, _run, _showAll, _previous, _next }) { c.Visible = true; }
+            _list.Set(new List<PanelGroup<ModelItem>>());
+            _cards.Message = "Reading\u2026";
+            _summary.Text = "Reading clashes";
+            _cancel.Visible = true;
+            Progress();
+            Arrange();
+            _load.Start();
+        }
+
+        private void Progress()
+        {
+            _detail.Text = _reader.Done.ToString("N0", CultureInfo.CurrentCulture) + " of " + _reader.Total.ToString("N0", CultureInfo.CurrentCulture);
+        }
+
+        private void ReadSome()
+        {
+            if (_reader == null || _busy) { return; }
+            if (Key(Current()) != _documentKey) { Reload(); return; }
+            var watch = Stopwatch.StartNew();
+            _reader.Read(() => watch.ElapsedMilliseconds < SliceMs);
+            Progress();
+            if (!_reader.Finished) { return; }
+            _load.Stop();
+            _cancel.Visible = false;
+            Arrange();
+            Regroup();
+        }
+
+        private void CancelReading()
+        {
+            Stop();
+            _summary.Text = "Stopped";
+            _detail.Text = "Press Refresh to read the clashes.";
+            _cards.Message = "";
+        }
+
+        private void Stop()
+        {
+            _load.Stop();
+            _reader = null;
+            _cancel.Visible = false;
+        }
+
+        private void Regroup()
+        {
+            _list.Set(PanelGrouping.Build(_reader.Clashes));
+            int open = 0;
+            foreach (PanelClash<ModelItem> c in _reader.Clashes) { if (c.Open) { open++; } }
+            _summary.Text = _list.Summary;
+            _detail.Text = _reader.Total.ToString("N0", CultureInfo.CurrentCulture) + (_reader.Total == 1 ? " clash" : " clashes") + " in this test, "
+                + open.ToString("N0", CultureInfo.CurrentCulture) + " open.";
+            _cards.Message = _reader.Total == 0 ? "This test has no results. Press Run again." : _list.Rows.Count == 0 ? "Everything here is approved or resolved." : null;
+        }
+
+        // ------------------------------------------------------------------ cards
+
+        private void ToggleCard(PanelGroup<ModelItem> group)
+        {
+            if (_list.OpenKey == group.Key)
+            {
+                _list.Close();
+                _focus.Clear();
+                _cards.Rebuild();
+                return;
+            }
+            _list.Select(group.Key);
+            ShowClash(group);
+        }
+
+        private void Step(int direction)
+        {
+            PanelGroup<ModelItem> group = _list.Step(direction);
+            if (group != null) { ShowClash(group); }
+        }
+
+        private void ShowClash(PanelGroup<ModelItem> group)
+        {
+            _cards.Rebuild();
+            _cards.ShowOpenCard();
+            Document doc = Current();
+            if (doc == null || Key(doc) != _documentKey) { Reload(); return; }
+            string problem = _focus.Show(doc, Items(group, true), Items(group, false));
+            if (problem != null) { _detail.Text = problem; }
+        }
+
+        private static IList<ModelItem> Items(PanelGroup<ModelItem> group, bool first)
+        {
+            var items = new List<ModelItem>();
+            foreach (ElementInfo<ModelItem> e in group.Elements(first)) { items.Add(e.Item); }
+            return items;
+        }
+
+        private void ShowAll()
+        {
+            _focus.Clear();
+            _list.Close();
+            _cards.Rebuild();
+        }
+
+        // ------------------------------------------------------------------ changes
+
+        private void Act(CardAction action, Point at)
+        {
+            if (_busy || _list.Open == null) { return; }
+            if (action == CardAction.Status)
+            {
+                var menu = new ContextMenuStrip();
+                foreach (string status in ClashStatus.All)
+                {
+                    string chosen = status;
+                    menu.Items.Add(chosen).Click += (s, e) => Safe(() => Busy(group =>
+                        Change(group, () => new SetClashStatusOp<ModelItem>(), "status", chosen, c => c.Status = chosen)));
+                }
+                menu.Show(_cards, at);
+                return;
+            }
+            bool assign = action == CardAction.Assign;
+            Busy(group =>
+            {
+                string count = group.Clashes.Count == 1 ? "1 clash" : group.Clashes.Count + " clashes";
+                string text = TextPrompt.Ask(assign ? "Assign" : "Comment",
+                    assign ? "Assign " + count + " to (leave empty to clear):" : "Comment to add to " + count + ":",
+                    assign ? AssignClashOp<ModelItem>.MaxName : CommentClashOp<ModelItem>.MaxComment);
+                if (text == null || (!assign && text.Trim().Length == 0)) { return; }
+                string value = text.Trim();
+                if (assign) { Change(group, () => new AssignClashOp<ModelItem>(), "assigned_to", value, c => c.AssignedTo = value); }
+                else { Change(group, () => new CommentClashOp<ModelItem>(), "comment", value, null); }
+            });
+        }
+
+        /// <summary>Runs an action on the open card with the watch and the reader held off (dialogs pump messages).</summary>
+        private void Busy(Action<PanelGroup<ModelItem>> action)
+        {
+            PanelGroup<ModelItem> open = _list.Open;
+            if (_busy || open == null) { return; }
+            _busy = true;
+            try { action(open); }
+            finally { _busy = false; }
+        }
+
+        /// <summary>One write through the same path as the tools: settings switches, undo step, audit log.</summary>
+        private void Change(PanelGroup<ModelItem> group, Func<IWriteOp<IClashStore<ModelItem>>> op, string argument, string value,
+            Action<PanelClash<ModelItem>> remember)
+        {
+            Document doc = Current();
+            string test = SelectedTest();
+            if (doc == null || test == null || _reader == null || Key(doc) != _documentKey) { return; }
+            IList<string> ids = group.Ids;
+            if (ids.Count > PanelActions.ConfirmAbove && MessageBox.Show("This changes " + ids.Count + " clashes. Continue?", "BIMRadar Clashes",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
+            try
+            {
+                _detail.Text = "Saving\u2026";
+                _detail.Refresh();
+                PanelActions.Run(NavisWrites.Runner<IClashStore<ModelItem>>(), ClashLoader.Store(doc), NavisWrites.Scope(doc), doc.Title,
+                    op, test, ids, argument, value);
+            }
+            catch (RpcException ex)
+            {
+                _detail.Text = "Not saved.";
+                MessageBox.Show(ex.Message, "BIMRadar Clashes");
+                return;
+            }
+            if (remember != null) { foreach (PanelClash<ModelItem> c in group.Clashes) { remember(c); } }
+            Regroup();
+            if (_list.Open == null) { _focus.Clear(); }
+            _detail.Text = "Saved " + ids.Count + (ids.Count == 1 ? " clash." : " clashes.");
+        }
+
+        private void RunAgain()
+        {
+            Document doc = Current();
+            string test = SelectedTest();
+            if (doc == null || test == null || _busy) { return; }
+            Stop();
+            _busy = true;
+            try
+            {
+                ShowAll();
+                _summary.Text = "Running the test\u2026";
+                _detail.Text = "";
+                Refresh();
+                // Irreversible: the runner asks the user to confirm.
+                NavisWrites.Run<IClashStore<ModelItem>>(doc, ClashLoader.Store(doc), new RunClashTestOp<ModelItem>(),
+                    new Dictionary<string, object> { { "test", test }, { "dry_run", false } });
+            }
+            catch (RpcException ex)
+            {
+                MessageBox.Show(ex.Message, "BIMRadar Clashes");
+            }
+            finally { _busy = false; }
+            Reload();
+        }
+    }
+}

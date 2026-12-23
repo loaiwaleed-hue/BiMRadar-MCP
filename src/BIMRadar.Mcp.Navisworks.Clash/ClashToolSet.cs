@@ -12,6 +12,9 @@ namespace BIMRadar.Mcp.Navisworks.Clash
         /// <summary>Below the server's 45 s; running tests and confirming takes longer than a read.</summary>
         private const int RunTimeoutMs = 40000;
 
+        /// <summary>For the Clashes panel (found by name by ClashLoader).</summary>
+        internal static IClashStore<ModelItem> Store(Document doc) { return new NavisClashStore(doc); }
+
         internal static INavisTool[] Create()
         {
             return new INavisTool[]

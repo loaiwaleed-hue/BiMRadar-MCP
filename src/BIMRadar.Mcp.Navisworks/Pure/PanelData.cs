@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+
+namespace BIMRadar.Mcp.Navisworks.Pure
+{
+    /// <summary>One side of one clash as the Clashes panel needs it. Null members mean the file does not say.</summary>
+    public sealed class PanelSide<T> where T : class
+    {
+        public ElementInfo<T> Element;
+        public string SystemName;
+        public string Level;
+    }
+
+    /// <summary>
+    /// One clash result as plain data. No host result object is kept: those go stale when a test is run or edited.
+    /// </summary>
+    public sealed class PanelClash<T> where T : class
+    {
+        public string Id;
+        public string Status;
+        /// <summary>Overlap depth in mm, 0 when the items do not overlap; null when unknown.</summary>
+        public double? DepthMm;
+        public string AssignedTo;
+        public PanelSide<T> First;
+        public PanelSide<T> Second;
+
+        public bool Open
+        {
+            get
+            {
+                return !string.Equals(Status, "Resolved", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(Status, "Approved", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reads the results of one test in small pieces, so that the caller can give Navisworks the main thread back
+    /// between them. Main thread only.
+    /// </summary>
+    public sealed class PanelReader<T> where T : class
+    {
+        private static readonly string[][] SystemRules =
+        {
+            new[] { "Element", "System Name" }, new[] { "Element Properties", "System Name" }
+        };
+
+        private readonly IClashStore<T> _store;
+        private readonly INavisModel<T> _model;
+        private readonly ElementResolver<T> _resolver;
+        private readonly double _mm;
+        private readonly List<ClashResultEntry> _entries;
+        private readonly Dictionary<ElementInfo<T>, PanelSide<T>> _sides = new Dictionary<ElementInfo<T>, PanelSide<T>>();
+        private int _next;
+
+        public readonly List<PanelClash<T>> Clashes = new List<PanelClash<T>>();
+
+        public PanelReader(IClashStore<T> store, INavisModel<T> model, ClashTestEntry test)
+        {
+            _store = store;
+            _model = model;
+            _resolver = new ElementResolver<T>(model, new ItemLocator<T>(model, new PathCache()));
+            _mm = LengthUnits.RequireMillimetres(store.Units);
+            _entries = new List<ClashResultEntry>(store.Results(test));
+        }
+
+        public int Total { get { return _entries.Count; } }
+        public int Done { get { return _next; } }
+        public bool Finished { get { return _next >= _entries.Count; } }
+
+        /// <summary>Reads results while <paramref name="keepGoing"/> says so, at least one.</summary>
+        public void Read(Func<bool> keepGoing)
+        {
+            while (!Finished)
+            {
+                ClashResultEntry entry = _entries[_next++];
+                ClashDetails<T> d = _store.Details(entry);
+                Clashes.Add(new PanelClash<T>
+                {
+                    Id = entry.Id,
+                    Status = entry.Status,
+                    DepthMm = d.Distance.HasValue ? Math.Max(0, -d.Distance.Value * _mm) : (double?)null,
+                    AssignedTo = d.AssignedTo,
+                    First = Side(d.Item1),
+                    Second = Side(d.Item2)
+                });
+                if (!keepGoing()) { return; }
+            }
+        }
+
+        private PanelSide<T> Side(T item)
+        {
+            if (item == null) { return null; }
+            ElementInfo<T> element = _resolver.Resolve(item);
+            PanelSide<T> side;
+            if (!_sides.TryGetValue(element, out side))
+            {
+                _sides[element] = side = new PanelSide<T>
+                {
+                    Element = element,
+                    SystemName = ClashGrouping.FromItem(_model, element.Item, SystemRules),
+                    Level = ClashGrouping.Level(_model, element.Item)
+                };
+            }
+            return side;
+        }
+    }
+}

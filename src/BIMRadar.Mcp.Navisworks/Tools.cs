@@ -327,6 +327,7 @@ namespace BIMRadar.Mcp.Navisworks
             var list = new List<INavisTool>(ReadToolList.Create());
             list.AddRange(SetTool.Create());
             list.AddRange(FileTool.Create());
+            list.AddRange(RulesTool.Create());
             list.AddRange(ClashLoader.Load());
             return list.ToArray();
         }
@@ -354,7 +355,8 @@ namespace BIMRadar.Mcp.Navisworks
                 {
                     { "name", t.Name },
                     // The file tools word their permission themselves: the shared text promises an undo step.
-                    { "description", t is FileTool ? t.Description : ToolDescriptions.Decorate(t.Description, t.Level, false) },
+                    // The rules tools too: their file is not part of the document's Undo.
+                    { "description", t is FileTool || t is RulesTool ? t.Description : ToolDescriptions.Decorate(t.Description, t.Level, false) },
                     { "inputSchema", t.InputSchema },
                     { "readOnly", t.Level == PermissionLevel.Read },
                     { "permission", PermissionGate.Label(t.Level) },

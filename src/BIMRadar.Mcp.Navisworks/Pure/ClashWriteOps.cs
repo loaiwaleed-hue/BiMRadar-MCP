@@ -161,6 +161,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public override string ActionTitle { get { return "Run clash test"; } }
         public override bool Irreversible { get { return true; } }
 
+        /// <summary>The project's clash rules: where 'priority' and 'responsible' of a test are kept.</summary>
+        public ClashRulesStore Rules;
+
         protected override void Build(IClashStore<T> store, Dictionary<string, object> arguments, Plan plan)
         {
             string wanted = ReadArgs.Text(arguments, "test", false);
@@ -169,6 +172,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if ((wanted != null) == all) { throw ClashArgs.Bad("Give either 'test' (name or id) or 'all': true."); }
             IList<ClashTestEntry> tests = store.Tests();
             if (wanted != null) { tests = new[] { ClashArgs.FindTest(tests, wanted) }; }
+            if (all && TestRuleChange.Asked(arguments)) { throw ClashArgs.Bad("'priority' and 'responsible' are set for one test: give 'test', not 'all'."); }
             foreach (ClashTestEntry t in tests)
             {
                 int total;
@@ -182,21 +186,27 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     State = t
                 });
             }
+            if (wanted != null) { plan.State = TestRuleChange.Plan(Rules, arguments, tests[0].Name, plan); }
             plan.Warnings.Add(RunWarning);
         }
 
         public override Dictionary<string, object> Apply(IClashStore<T> store, Plan plan)
         {
             var ran = new List<object>();
+            var change = plan.State as TestRuleChange;
+            if (change != null) { change.Write(); } // first: a run cannot be taken back
             foreach (PlanItem item in plan.Items)
             {
-                var test = (ClashTestEntry)item.State;
+                var test = item.State as ClashTestEntry;
+                if (test == null) { continue; } // the rules entry
                 store.RunTest(test);
                 int total;
                 Dictionary<string, object> counts = ClashStatus.Count(store.Results(test), out total);
                 ran.Add(new Dictionary<string, object> { { "id", test.Id }, { "name", test.Name }, { "resultCount", total }, { "resultsByStatus", counts } });
             }
-            return new Dictionary<string, object> { { "ran", ran } };
+            var result = new Dictionary<string, object> { { "ran", ran } };
+            if (change != null) { result["rulesFile"] = change.Path; }
+            return result;
         }
 
         /// <summary>The runner's standard note promises a clean undo, which is not true for a test run.</summary>
@@ -206,6 +216,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (result.TryGetValue("applied", out applied) && applied is bool && (bool)applied)
             {
                 result["note"] = "Ran. " + RunWarning;
+                object summary;
+                var map = result.TryGetValue("result", out summary) ? summary as Dictionary<string, object> : null;
+                if (map != null && map.ContainsKey("rulesFile"))
+                {
+                    result["note"] = result["note"] + " The priority / responsible entry in the rules file is not part of Undo.";
+                }
             }
             return Tidy(result);
         }

@@ -5,66 +5,22 @@ using System.Globalization;
 namespace BIMRadar.Mcp.Navisworks.Pure
 {
     /// <summary>Ordered: a lower value sorts first.</summary>
-    public enum PanelPriority { High, Medium, Low }
-
-    /// <summary>
-    /// THE priority rules of the Clashes panel (docs/decisions/N3-clash-viewer.md). Fixed, simple, no settings.
-    /// Only open clashes (not Resolved, not Approved) are counted before this is asked.
-    /// </summary>
-    public static class PriorityRules
-    {
-        public const double VeryDeepMm = 100;
-        public const double DeepMm = 25;
-        public const int ManyPairs = 10;
-
-        /// <summary>Category display names counted as structure (English exports).</summary>
-        public static readonly string[] StructuralCategories =
-        {
-            "Structural Framing", "Structural Columns", "Structural Foundations", "Structural Connections",
-            "Structural Trusses", "Structural Stiffeners", "Structural Rebar"
-        };
-
-        public static bool IsStructural(string category) { return Contains(StructuralCategories, category); }
-
-        internal static bool Contains(string[] list, string value)
-        {
-            foreach (string s in list)
-            {
-                if (string.Equals(s, value, StringComparison.OrdinalIgnoreCase)) { return true; }
-            }
-            return false;
-        }
-
-        /// <param name="depthMm">Deepest overlap; null when unknown.</param>
-        public static PanelPriority Decide(bool structural, double? depthMm, int pairs, out string reason)
-        {
-            double depth = depthMm ?? 0;
-            string deep = "overlap up to " + Math.Round(depth).ToString("0", CultureInfo.InvariantCulture) + " mm";
-            if (depth >= VeryDeepMm) { reason = "High: deep " + deep + "."; return PanelPriority.High; }
-            if (structural && depth >= DeepMm) { reason = "High: hits structure, " + deep + "."; return PanelPriority.High; }
-            if (structural && depth > 0) { reason = "Medium: touches structure, " + deep + "."; return PanelPriority.Medium; }
-            if (depth >= DeepMm) { reason = "Medium: " + deep + "."; return PanelPriority.Medium; }
-            if (pairs >= ManyPairs) { reason = "Medium: " + pairs + " different element pairs."; return PanelPriority.Medium; }
-            reason = "Low: " + (depthMm.HasValue ? (depth > 0 ? "small " + deep : "no overlap") : "depth not known")
-                + ", " + pairs + (pairs == 1 ? " element pair." : " element pairs.");
-            return PanelPriority.Low;
-        }
-    }
-
     /// <summary>One card: the open clashes of (level, main run or element, the other side's category).</summary>
     public sealed class PanelGroup<T> where T : class
     {
         public string Key;
         public string Title;
         public string Level;
-        public PanelPriority Priority;
+        /// <summary>The most important priority a rule gave one of the clashes; null when none did (or there are no rules).</summary>
+        public ClashPriority Priority;
+        /// <summary>Which rule gave it, for the tooltip; null without rules.</summary>
         public string Reason;
+        public string Responsible;
         /// <summary>Element id of the main element when the card is about one element; else null.</summary>
         public long? MainElementId;
         public readonly List<PanelClash<T>> Clashes = new List<PanelClash<T>>();
 
         public double? DepthMm { get; internal set; }
-        public int Pairs { get; internal set; }
 
         public string Subtitle
         {
@@ -181,12 +137,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private sealed class Draft<T> where T : class
         {
             internal PanelGroup<T> Group;
-            internal bool Structural;
-            internal readonly HashSet<string> Pairs = new HashSet<string>(StringComparer.Ordinal);
+            internal RuleHit Best;
+            internal int Ruled;
         }
 
-        /// <summary>Cards of the open clashes: High first, then Medium, then Low; bigger and deeper first.</summary>
-        public static List<PanelGroup<T>> Build<T>(IList<PanelClash<T>> clashes) where T : class
+        /// <summary>
+        /// Cards of the open clashes. With <paramref name="rules"/> (the outcome of the project's rules for one clash):
+        /// in the order of the priorities, cards no rule matches last. Without: by number of clashes, largest first.
+        /// </summary>
+        public static List<PanelGroup<T>> Build<T>(IList<PanelClash<T>> clashes, Func<PanelClash<T>, RuleHit> rules = null) where T : class
         {
             // How many open clashes each run or element is in: breaks the tie when neither side is clearly the run.
             var weight = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -218,28 +177,44 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 PanelGroup<T> group = draft.Group;
                 group.Clashes.Add(c);
                 if (c.DepthMm.HasValue && (!group.DepthMm.HasValue || c.DepthMm.Value > group.DepthMm.Value)) { group.DepthMm = c.DepthMm; }
-                draft.Structural |= (main != null && PriorityRules.IsStructural(main.Element.Category)) || PriorityRules.IsStructural(category);
-                draft.Pairs.Add((c.First == null ? "" : c.First.Element.Key) + "\n" + (c.Second == null ? "" : c.Second.Element.Key));
+                RuleHit hit = rules == null ? null : rules(c);
+                if (hit == null) { continue; }
+                if (hit.Priority != null)
+                {
+                    draft.Ruled++;
+                    if (draft.Best == null || draft.Best.Priority == null || hit.Priority.Order < draft.Best.Priority.Order) { draft.Best = hit; }
+                }
+                else if (draft.Best == null) { draft.Best = hit; } // only who is responsible
             }
 
             var list = new List<PanelGroup<T>>();
             foreach (Draft<T> draft in drafts.Values)
             {
                 PanelGroup<T> group = draft.Group;
-                group.Pairs = draft.Pairs.Count;
-                group.Priority = PriorityRules.Decide(draft.Structural, group.DepthMm, group.Pairs, out group.Reason);
+                if (draft.Best != null)
+                {
+                    group.Priority = draft.Best.Priority;
+                    group.Responsible = draft.Best.Responsible;
+                }
+                if (rules != null)
+                {
+                    group.Reason = group.Priority == null ? "No rule matches these clashes."
+                        : draft.Best.Reason + (draft.Ruled < group.Clashes.Count
+                            ? " " + draft.Ruled + " of " + group.Clashes.Count + " clashes have a priority." : "");
+                }
                 list.Add(group);
             }
             list.Sort((a, b) =>
             {
-                int c = a.Priority.CompareTo(b.Priority);
-                if (c == 0) { c = b.Pairs.CompareTo(a.Pairs); }
-                if (c == 0) { c = (b.DepthMm ?? -1).CompareTo(a.DepthMm ?? -1); }
+                int c = Rank(a).CompareTo(Rank(b));
+                if (c == 0) { c = b.Clashes.Count.CompareTo(a.Clashes.Count); }
                 if (c == 0) { c = string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase); }
                 return c != 0 ? c : string.CompareOrdinal(a.Key, b.Key);
             });
             return list;
         }
+
+        private static int Rank<T>(PanelGroup<T> group) where T : class { return group.Priority == null ? int.MaxValue : group.Priority.Order; }
 
         /// <summary>The system name when the file has one (the same run across many elements), else the element.</summary>
         private static string MainKey<T>(PanelSide<T> side) where T : class
@@ -260,24 +235,31 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         private static bool IsService<T>(PanelSide<T> side) where T : class
         {
-            return side.SystemName != null || PriorityRules.Contains(ServiceCategories, side.Element.Category);
+            return side.SystemName != null || Contains(ServiceCategories, side.Element.Category);
         }
 
         private static bool FirstIsMain<T>(PanelClash<T> c, Dictionary<string, int> weight) where T : class
         {
             if (c.First == null) { return c.Second == null; }
             if (c.Second == null) { return true; }
-            // 1. the side with a system name, 2. the service, 3. not the structure, 4. the side in more clashes.
+            // 1. the side with a system name, 2. the service, 3. the side in more clashes.
             bool a = c.First.SystemName != null, b = c.Second.SystemName != null;
             if (a != b) { return a; }
             a = IsService(c.First); b = IsService(c.Second);
             if (a != b) { return a; }
-            a = PriorityRules.IsStructural(c.First.Element.Category); b = PriorityRules.IsStructural(c.Second.Element.Category);
-            if (a != b) { return b; }
             return weight[MainKey(c.First)] >= weight[MainKey(c.Second)];
         }
 
-        /// <summary>"Supply Air 6 through structural framing". Only words the file gave, or a plain "unnamed".</summary>
+        private static bool Contains(string[] list, string value)
+        {
+            foreach (string s in list)
+            {
+                if (string.Equals(s, value, StringComparison.OrdinalIgnoreCase)) { return true; }
+            }
+            return false;
+        }
+
+        /// <summary>"Supply Air 6 through walls". Only words the file gave, or a plain "unnamed".</summary>
         private static string Title<T>(PanelSide<T> main, PanelSide<T> other) where T : class
         {
             string name = main == null ? null : main.SystemName ?? main.Element.Name;
@@ -288,8 +270,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 return name + " against " + (string.IsNullOrEmpty(other.Element.Name) ? "an unnamed item" : other.Element.Name);
             }
-            bool through = main != null && IsService(main)
-                && (PriorityRules.IsStructural(category) || PriorityRules.Contains(BuildingCategories, category));
+            bool through = main != null && IsService(main) && Contains(BuildingCategories, category);
             return name + (through ? " through " : " against ") + category.ToLowerInvariant();
         }
     }

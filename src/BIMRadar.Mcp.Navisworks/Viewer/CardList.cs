@@ -28,7 +28,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private string _message;
 
         internal event Action<PanelGroup<ModelItem>> CardClicked;
-        internal event Action LowClicked;
         internal event Action<CardAction, Point> ActionClicked;
         internal event Action<int> StepRequested;
         internal event Action ShowAllRequested;
@@ -68,7 +67,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             {
                 foreach (PanelRow<ModelItem> row in _list.Rows)
                 {
-                    heights.Add(row.Group == null ? Px(40) : CardHeight(row.Group, width) + Px(8));
+                    heights.Add(row.Group == null ? Px(32) : CardHeight(row.Group, width) + Px(8));
                 }
             }
             _rows.Set(heights);
@@ -132,8 +131,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 PanelGroup<ModelItem> group = _list.Rows[row].Group;
                 if (group == null)
                 {
-                    TextRenderer.DrawText(g, _list.LowText + (_list.LowExpanded ? "  \u25B4" : "  \u25BE"), PanelTheme.Bold, at, PanelTheme.Muted,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                    TextRenderer.DrawText(g, _list.NoRuleText, PanelTheme.Bold, at, PanelTheme.Muted,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                     continue;
                 }
                 using (var back = new SolidBrush(PanelTheme.Card)) { g.FillRectangle(back, at); }
@@ -150,8 +149,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             int pad = Px(12), x = at.Left + pad, width = at.Width - 2 * pad, y = at.Top + pad;
 
-            if (g != null) { Badge(g, group.Priority, new Point(x, y)); }
-            y += Px(22);
+            if (group.Priority != null)
+            {
+                if (g != null) { Badge(g, group.Priority, new Point(x, y)); }
+                y += Px(22);
+            }
             y += Block(g, group.Title, PanelTheme.Title, PanelTheme.Text, x, y, width, 2) + Px(4);
             y += Block(g, group.Subtitle, PanelTheme.Body, PanelTheme.Muted, x, y, width, 2);
 
@@ -162,7 +164,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 y += SideLine(g, PanelTheme.Side2, group.Names(false, 4), x, y, width) + Px(10);
                 y += Block(g, "Deepest overlap: " + group.DepthText, PanelTheme.Body, PanelTheme.Text, x, y, width, 2) + Px(2);
                 y += Block(g, "Status: " + group.StatusText, PanelTheme.Body, PanelTheme.Text, x, y, width, 2) + Px(2);
-                y += Block(g, "Assigned to: " + group.AssignedText, PanelTheme.Body, PanelTheme.Text, x, y, width, 2) + Px(10);
+                y += Block(g, "Assigned to: " + group.AssignedText, PanelTheme.Body, PanelTheme.Text, x, y, width, 2);
+                if (group.Responsible != null)
+                {
+                    y += Px(2) + Block(g, "Responsible: " + group.Responsible, PanelTheme.Body, PanelTheme.Text, x, y + Px(2), width, 2);
+                }
+                y += Px(10);
 
                 int gap = Px(6), each = (width - 2 * gap) / 3, height = Px(30);
                 DrawButton(g, CardAction.Status, "Status \u25BE", new Rectangle(x, y, each, height));
@@ -190,13 +197,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             return Block(g, names, PanelTheme.Body, PanelTheme.Text, x + Px(16), y, width - Px(16), 3);
         }
 
-        private void Badge(Graphics g, PanelPriority priority, Point at)
+        private void Badge(Graphics g, ClashPriority priority, Point at)
         {
-            string text = priority.ToString();
-            Color back = priority == PanelPriority.High ? PanelTheme.High : priority == PanelPriority.Medium ? PanelTheme.Medium : PanelTheme.Low;
-            var box = new Rectangle(at.X, at.Y, TextRenderer.MeasureText(text, PanelTheme.Bold).Width + Px(10), Px(18));
+            Color back = PanelTheme.Of(priority.Color);
+            var box = new Rectangle(at.X, at.Y, TextRenderer.MeasureText(priority.Name, PanelTheme.Bold).Width + Px(10), Px(18));
             using (var brush = new SolidBrush(back)) { g.FillRectangle(brush, box); }
-            TextRenderer.DrawText(g, text, PanelTheme.Bold, box, priority == PanelPriority.Medium ? PanelTheme.Back : Color.White,
+            TextRenderer.DrawText(g, priority.Name, PanelTheme.Bold, box, PanelTheme.On(back),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
 
@@ -219,7 +225,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             int row = RowUnder(e.Location);
             if (row < 0 || row >= _list.Rows.Count) { return; }
             PanelGroup<ModelItem> group = _list.Rows[row].Group;
-            if (group == null) { if (LowClicked != null) { LowClicked(); } return; }
+            if (group == null) { return; } // the "No rule" heading
             if (group.Key == _list.OpenKey)
             {
                 foreach (var button in _buttons)
@@ -240,7 +246,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             string key = group == null ? null : group.Key;
             if (key == _tipKey) { return; }
             _tipKey = key;
-            _tip.SetToolTip(this, group == null ? "" : group.Reason);
+            _tip.SetToolTip(this, group == null ? "" : group.Reason ?? "");
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)

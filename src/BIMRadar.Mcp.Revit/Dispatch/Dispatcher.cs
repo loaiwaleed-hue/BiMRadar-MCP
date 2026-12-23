@@ -71,6 +71,8 @@ namespace BIMRadar.Mcp.Revit.Dispatch
         /// <summary>Called from a pipe thread. Blocks until the tool finished on the API thread or the timeout hits.</summary>
         internal object Execute(ITool tool, Dictionary<string, object> args, int timeoutMs)
         {
+            var slow = tool as ILongRunningTool;
+            int runMs = slow == null ? 0 : slow.RunTimeoutSeconds * 1000;
             return _queue.Submit(tool.Name, app =>
             {
                 try
@@ -81,7 +83,7 @@ namespace BIMRadar.Mcp.Revit.Dispatch
                 {
                     throw new RpcException(te.Code, te.Message);
                 }
-            }, timeoutMs);
+            }, timeoutMs, runMs);
         }
 
         // IExternalEventHandler - runs on Revit's API thread.

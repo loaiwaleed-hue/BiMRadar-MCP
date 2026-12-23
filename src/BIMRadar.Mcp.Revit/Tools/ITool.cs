@@ -24,4 +24,10 @@ namespace BIMRadar.Mcp.Revit.Tools
 
         object Run(UIApplication app, Dictionary<string, object> arguments);
     }
+
+    /// <summary>A tool that may run longer than the request timeout once started (the server is told, and waits for it).</summary>
+    internal interface ILongRunningTool
+    {
+        int RunTimeoutSeconds { get; }
+    }
 }

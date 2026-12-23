@@ -38,6 +38,12 @@ namespace BIMRadar.Mcp.Server
     }
 
     /// <summary>Opens connections. This is the seam that tests replace with a fake.</summary>
+    /// <summary>A link that can wait longer for one answer (a tool that reports a long run limit).</summary>
+    internal interface ITimedLink : IRevitLink
+    {
+        string Send(string requestLine, int responseTimeoutMs);
+    }
+
     internal interface ILinkFactory
     {
         /// <summary>Throws <see cref="LinkBusyException"/> or <see cref="LinkUnavailableException"/>.</summary>
@@ -54,7 +60,7 @@ namespace BIMRadar.Mcp.Server
     }
 
     /// <summary>Real named-pipe client (Windows). One request at a time; replies are bounded newline-delimited lines.</summary>
-    internal sealed class PipeLink : IRevitLink
+    internal sealed class PipeLink : ITimedLink
     {
         private const int ConnectTimeoutMs = 2000;
         private const int ResponseTimeoutMs = 45000; // Revit's own per-request timeout is 30 s
@@ -116,7 +122,9 @@ namespace BIMRadar.Mcp.Server
             }
         }
 
-        public string Send(string requestLine)
+        public string Send(string requestLine) { return Send(requestLine, ResponseTimeoutMs); }
+
+        public string Send(string requestLine, int responseTimeoutMs)
         {
             try
             {
@@ -129,7 +137,7 @@ namespace BIMRadar.Mcp.Server
 
             Task<string> read = Task.Run(() => _lines.ReadLine());
             bool finished;
-            try { finished = read.Wait(ResponseTimeoutMs); }
+            try { finished = read.Wait(responseTimeoutMs); }
             catch (AggregateException ex)
             {
                 Dispose();
@@ -138,7 +146,7 @@ namespace BIMRadar.Mcp.Server
             if (!finished)
             {
                 Dispose();
-                throw new LinkClosedException("No answer from " + _app + " within " + (ResponseTimeoutMs / 1000) + " s.");
+                throw new LinkClosedException("No answer from " + _app + " within " + (responseTimeoutMs / 1000) + " s.");
             }
             if (read.Result == null)
             {

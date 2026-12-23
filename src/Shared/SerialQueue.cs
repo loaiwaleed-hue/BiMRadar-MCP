@@ -49,7 +49,9 @@ namespace BIMRadar.Mcp.Shared
         public long Served { get { return Interlocked.Read(ref _served); } }
 
         /// <summary>Called from any caller thread. Blocks until the work ran on the worker or the timeout hit.</summary>
-        public object Submit(string name, Func<TContext, object> work, int timeoutMs)
+        /// <param name="timeoutMs">How long the request may wait to START; also the run limit unless runTimeoutMs is longer.</param>
+        /// <param name="runTimeoutMs">Optional longer limit (from the submit) for work that is known to run long; 0 = timeoutMs.</param>
+        public object Submit(string name, Func<TContext, object> work, int timeoutMs, int runTimeoutMs = 0)
         {
             var item = new Item { Name = name, Work = work };
             _queue.Enqueue(item);
@@ -77,9 +79,13 @@ namespace BIMRadar.Mcp.Shared
                 {
                     throw BusyError(timeoutMs);
                 }
-                // Already started on the worker but still running.
-                throw new RpcException(ErrorCodes.Timeout,
-                    "Tool '" + name + "' started but did not finish within " + (timeoutMs / 1000) + " s.");
+                // Already started on the worker but still running: a long tool gets the rest of its run limit.
+                int total = Math.Max(timeoutMs, runTimeoutMs);
+                if (total == timeoutMs || !item.Done.Wait(total - timeoutMs))
+                {
+                    throw new RpcException(ErrorCodes.Timeout,
+                        "Tool '" + name + "' started but did not finish within " + (total / 1000) + " s.");
+                }
             }
 
             if (item.Error != null) { throw item.Error; }

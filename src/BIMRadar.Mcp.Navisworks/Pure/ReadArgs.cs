@@ -50,7 +50,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             object v;
             var list = args != null && args.TryGetValue(name, out v) ? v as List<object> : null;
-            if (list == null) { throw Bad("'" + name + "' is required and must be an array of item ids."); }
+            if (list == null) { throw Bad("'" + name + "' is required and must be an array of strings."); }
             if (list.Count > max) { throw Bad("'" + name + "' takes at most " + max + " ids (got " + list.Count + ")."); }
             var ids = new List<string>();
             foreach (object item in list)

@@ -39,3 +39,6 @@ No web check was made for this ticket: **every row is from general knowledge of 
 - Which category and property names Revit-sourced files use for ElementId and UniqueId (`docs/decisions/N1b-item-ids.md`). UniqueId may not be exported at all.
 - Lengths, areas, volumes and angles are reported as the raw numbers Navisworks holds (expected: document units; angle unit unknown).
 - Walking large models through .NET is fast enough for the 20 s budget.
+
+## Confirmed live in 2024
+Navisworks Manage 2024 (API 21.0.0.0), first live run: **confirmed live in 2024**: selection tree, `Search` (search_items), item properties. **Not confirmed**: selection from code (`select_items`). This covers 2024 only.

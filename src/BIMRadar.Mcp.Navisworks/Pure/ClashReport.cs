@@ -211,7 +211,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (d.Item1 != null) { Item(model, locator, d.Item1, out row.Item1, out row.Item1ElementId, out row.Item1UniqueId); }
             if (d.Item2 != null) { Item(model, locator, d.Item2, out row.Item2, out row.Item2ElementId, out row.Item2UniqueId); }
             var comments = new List<string>();
-            foreach (ClashComment c in store.Comments(r)) { comments.Add((c.Author ?? "") + ": " + TextLimit.Cap(c.Body ?? "", 500)); }
+            try
+            {
+                foreach (ClashComment c in store.Comments(r)) { comments.Add((c.Author ?? "") + ": " + TextLimit.Cap(c.Body ?? "", 500)); }
+            }
+            catch (CommentsUnavailableException ex) { comments.Add("(" + ex.Message + ")"); }
             row.Comments = string.Join("\n", comments);
             return row;
         }

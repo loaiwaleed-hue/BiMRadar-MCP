@@ -354,7 +354,7 @@ namespace BIMRadar.Mcp.Server
             d["name"] = "clash_to_revit";
             d["description"] = "Takes up to " + ClashToRevit.MaxResults + " Navisworks clash results to Revit. find (default) reports for item1 and item2: "
                 + "found, not_found, document_not_open or linked_model_not_open, with the Revit document, category and label. select selects the "
-                + "elements in Revit; show_3d creates a 3D view with a section box around them; color paints item1 red and item2 yellow in the active view. "
+                + "elements in Revit; show_3d creates a 3D view with a section box around them; color paints item1 red and item2 green (as Navisworks does) in the active view. "
                 + "Needs a Navisworks Manage session and the models open as the active document of running Revit sessions. Revit's own write "
                 + "switches and undo apply.";
             d["inputSchema"] = new Dictionary<string, object>

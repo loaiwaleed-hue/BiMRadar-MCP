@@ -140,7 +140,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         // A comment is always added, never replaced, so there is no "already as requested".
         protected override string Before(IClashStore<T> store, ClashResultEntry r)
         {
-            return store.Comments(r).Count + " comment(s)";
+            try { return store.Comments(r).Count + " comment(s)"; }
+            catch (CommentsUnavailableException) { return "comments cannot be read"; }
         }
 
         protected override bool IsSame(string before, string after) { return false; }

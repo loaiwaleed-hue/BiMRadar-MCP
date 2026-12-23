@@ -188,6 +188,25 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
             PageWindow page = PageWindow.Create(args, matching.Count, DefaultResultLimit, MaxResultLimit);
             var locator = new ItemLocator<T>(model, cache);
+            if (GroupByElement(args))
+            {
+                ElementPairs<T> pairs = ElementPairs<T>.Build(store, model, locator, matching, budget);
+                PageWindow window = PageWindow.Create(args, pairs.Count, DefaultResultLimit, MaxResultLimit);
+                var grouped = new Dictionary<string, object>
+                {
+                    { "testId", test.Id }, { "test", test.Name }, { "resultTotal", matching.Count }, { "pairTotal", pairs.Count },
+                    { "pairs", pairs.Rows(window.Offset, window.Returned, mm) }
+                };
+                window.AddTo(grouped);
+                if (!pairs.Complete)
+                {
+                    grouped["complete"] = false;
+                    grouped["resultsExamined"] = pairs.Examined;
+                    grouped["note"] = "Stopped early to stay within the request time: pairs cover only the first " + pairs.Examined
+                        + " of " + matching.Count + " results. Filter by status or group.";
+                }
+                return grouped;
+            }
             var list = new List<object>();
             for (int i = page.Offset; i < page.Offset + page.Returned; i++)
             {
@@ -206,6 +225,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 result["note"] = "Stopped early to stay within the request time; continue with nextOffset.";
             }
             return result;
+        }
+
+        internal static bool GroupByElement(Dictionary<string, object> args)
+        {
+            object v;
+            if (args == null || !args.TryGetValue("group_by_element", out v) || v == null) { return false; }
+            if (!(v is bool)) { throw ClashArgs.Bad("'group_by_element' must be true or false."); }
+            return (bool)v;
         }
 
         public static Dictionary<string, object> Describe(IClashStore<T> store, INavisModel<T> model, ItemLocator<T> locator,
@@ -236,7 +263,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             d["assignedTo"] = details.AssignedTo ?? "";
             if (!string.IsNullOrEmpty(details.ApprovedBy)) { d["approvedBy"] = details.ApprovedBy; }
             if (details.Created.HasValue) { d["created"] = Time(details.Created); }
-            AddComments(d, store.Comments(r));
+            try { AddComments(d, store.Comments(r)); }
+            catch (CommentsUnavailableException ex) { d["commentsError"] = ex.Message; }
             return d;
         }
 

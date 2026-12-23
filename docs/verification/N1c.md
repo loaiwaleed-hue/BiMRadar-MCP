@@ -39,3 +39,6 @@ Not proven: that any member below exists with this signature or behaves as descr
 - Status, assignment and comment edits do not reorder results; `TestsAddCopy` appends at the end.
 - Result GUIDs exist and are stable until the test is run again.
 - Loading the clash DLL with `Assembly.LoadFrom` from the plugin folder binds to the already loaded plugin assembly.
+
+## Confirmed live in 2024
+Navisworks Manage 2024 (API 21.0.0.0), first live run: **confirmed live in 2024**: reading clash results (distance, centre, items, created time) and `TestsRunTest`. **Failed live**: `Comment.CreationDate` is not `DateTime?` (now read by name, `LooseMember`; to re-check). **Not confirmed**: set status, assign, comment, grouping, report, and undo of any change. This covers 2024 only.

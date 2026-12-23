@@ -24,7 +24,7 @@ Setup: install the CI build (server and both plugins together), open the NWF/NWD
 - [ ] Check the property names of a duct in the Properties window; adjust the recipe in `docs/decisions/N2-sets-clash-recipes.md` if they differ.
 - [ ] `save_recipe` the recipe "clash ducts on {{level}} vs structural framing, 10 mm, then clash_to_revit color". Files appear under `%APPDATA%\BIMRadar\Mcp\recipes`.
 - [ ] `run_recipe` with a level, default dry run: step 1 previews, step 2 skipped, nothing changes.
-- [ ] `dry_run=false`: confirm in Navisworks; ducts red and framing yellow in the active Revit view. Note the time per step.
+- [ ] `dry_run=false`: confirm in Navisworks; ducts red and framing green in the active Revit view. Note the time per step.
 - [ ] A level with no clashes: step 2 skipped, run ok.
 - [ ] Revit writes switched off: step 2 fails with the switch named; step 1 stays.
 - [ ] Undo: one Ctrl+Z in Revit removes the colours only.

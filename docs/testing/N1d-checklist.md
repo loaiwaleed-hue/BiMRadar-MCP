@@ -9,6 +9,6 @@ Do the N1c checklist first. Use **copies**: two Revit models (A links B), an NWC
 5. Combined NWD of both NWCs: still `found`.
 6. `select`: the elements are selected in both sessions.
 7. `show_3d`: preview changes nothing; apply creates one view per document with a box around the elements; one Ctrl+Z removes it. Run again: the name gets ` (2)`.
-8. `color`: preview, apply; red item1, yellow item2 in the active view; one Ctrl+Z removes both colours.
+8. `color`: preview, apply; red item1, green item2 in the active view; one Ctrl+Z removes both colours.
 9. Turn the write switch off: find and previews work, apply is refused.
 10. 50 results: note how long find takes.

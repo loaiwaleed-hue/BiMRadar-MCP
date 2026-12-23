@@ -31,3 +31,6 @@ Namespace `Autodesk.Navisworks.Api.Plugins` unless stated.
 | Relative `Icon` / `LargeIcon` paths resolve against the DLL folder | medium-high | tab works with blank icons |
 | `.name` file: name `BIMRadar.Mcp.name`, `$utf8` header, `<id>.<property>=value` lines | low | ignored (attributes hold the same texts); a parse error is possible |
 | 2027 (redesigned UI in places) accepts the same ribbon layout | low-medium | no tab on 2027 |
+
+## Confirmed live in 2024
+Navisworks Manage 2024 (API 21.0.0.0), first live run: **confirmed live in 2024**: the BIMRadar ribbon. This covers 2024 only.

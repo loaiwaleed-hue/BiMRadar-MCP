@@ -24,7 +24,7 @@
 ## Revit ids (`Pure/Properties.cs`, `RevitIds`)
 Category and property display names, ignoring case and surrounding spaces; first rule with a well-formed value wins.
 - `elementId` (positive whole number): `Element ID`/`Value`, `Element ID`/`Id`, `Element`/`Id`, `Revit`/`Id`.
-- `uniqueId` (GUID + `-` + 8 hex): `UniqueId` in `Element`, then `Revit`, then `Element ID`.
+- `uniqueId` (GUID + `-` + 8 hex): `UniqueId` in `Element Properties`, then `Element`, `Revit`, `Element ID` (never another category: see live-fixes-1.md).
 - When the item has neither, its ancestors are checked, nearest first, stopping at the first that has one (`foundOnAncestorId`).
 
 These names are what Revit-sourced files are expected to use; localised Navisworks or other export settings may differ (to verify).

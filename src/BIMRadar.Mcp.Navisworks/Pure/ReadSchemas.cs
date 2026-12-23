@@ -16,7 +16,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public const string ItemPropertiesDescription =
             "Property categories and values of one item, as display strings (paged over the properties). 'revit' holds the Revit ElementId and UniqueId "
-            + "when the file carries them, taken from the item or else its nearest ancestor that has them.";
+            + "when the file carries them, taken from the item or else its nearest ancestor that has them. categories (display names, any case) "
+            + "returns only those; total and paging then count the filtered properties. 'revit' is found either way.";
 
         public const string SearchDescription =
             "Finds items by one property: category and property are the display names exactly as in the Properties window; op equals | contains | exists; "
@@ -43,7 +44,17 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public static Dictionary<string, object> ItemProperties()
         {
-            return Paged(new Dictionary<string, object> { { "item_id", Str(IdHelp) } }, 200, 1000, "item_id");
+            var props = new Dictionary<string, object>
+            {
+                { "item_id", Str(IdHelp) },
+                { "categories", new Dictionary<string, object>
+                    {
+                        { "type", "array" }, { "items", new Dictionary<string, object> { { "type", "string" } } },
+                        { "description", "Only these property categories, by display name, e.g. [\"Element\", \"Element Properties\"]." }
+                    }
+                }
+            };
+            return Paged(props, 200, 1000, "item_id");
         }
 
         public static Dictionary<string, object> Search()

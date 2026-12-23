@@ -36,6 +36,93 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             + "optionally filtered by status and group. dry_run (default true) only shows the path and count. An existing file is replaced "
             + "only with overwrite=true and allowExportOverwrite on. At most 5000 clashes.";
 
+        public const string CreateTestDescription =
+            "Creates a clash test. selection_a / selection_b: a set name or path (the test stays linked to the set), or a list of item ids. "
+            + "type hard | hard_conservative | clearance | duplicates (default hard), tolerance_mm (default 0). An existing test of this name is "
+            + "changed only with overwrite=true. run=true also runs it and returns counts; Navisworks then asks the user to confirm, because "
+            + "running may not be undoable." + WriteNote;
+
+        public const string UpdateTestDescription =
+            "Changes an existing clash test: sets or items, type, tolerance_mm, self-intersect flags. Results stay until the test is run again." + WriteNote;
+
+        public const string BetweenDescription =
+            "Clashes A against B in one call. a and b: each an existing set name/path, or a list of conditions {category, property, op: "
+            + "equals|contains|exists|not_equals, value} (ANDed; a list of lists is OR of groups). Creates or replaces the search sets "
+            + "(default names 'BIMRadar \u2013 <name> \u2013 A' and '... B'), creates or updates the test <name>, runs it, and returns counts by status, "
+            + "resultIds and the first results. Replaces previous results and may not be undoable, so Navisworks asks the user to confirm. "
+            + "dry_run (default true) counts the items of both sides without changing anything.";
+
+        public static Dictionary<string, object> CreateTest()
+        {
+            var props = new Dictionary<string, object>
+            {
+                { "name", Str("Test name.") },
+                { "run", Bool("Also run the test.") },
+                { "overwrite", Bool("Change the test of this name if there is one.") }
+            };
+            TestSettings(props);
+            DryRun(props);
+            return Obj(props, "name", "selection_a", "selection_b");
+        }
+
+        public static Dictionary<string, object> UpdateTest()
+        {
+            var props = new Dictionary<string, object> { { "test", Str("Test name or id.") } };
+            TestSettings(props);
+            DryRun(props);
+            return Obj(props, "test");
+        }
+
+        public static Dictionary<string, object> Between()
+        {
+            var props = new Dictionary<string, object>
+            {
+                { "name", Str("Test name; also used in the default set names (no '/').") },
+                { "a", SideOrConditions() },
+                { "b", SideOrConditions() },
+                { "a_name", Str("Name of the search set made from a's conditions.") },
+                { "b_name", Str("Name of the search set made from b's conditions.") },
+                { "folder", Str("Folder path for the search sets.") },
+                { "results", new Dictionary<string, object>
+                    {
+                        { "type", "integer" }, { "minimum", 1 }, { "maximum", 50 }, { "description", "How many results to return (default 20)." }
+                    }
+                }
+            };
+            TypeAndTolerance(props);
+            DryRun(props);
+            return Obj(props, "name", "a", "b");
+        }
+
+        private static Dictionary<string, object> SideOrConditions()
+        {
+            return new Dictionary<string, object>
+            {
+                { "type", new List<object> { "string", "array" } },
+                { "description", "An existing set name or path, or a list of conditions (a list of lists for OR groups)." }
+            };
+        }
+
+        private static void TestSettings(Dictionary<string, object> props)
+        {
+            foreach (string side in new[] { "selection_a", "selection_b" })
+            {
+                props[side] = new Dictionary<string, object>
+                {
+                    { "type", new List<object> { "string", "array" } }, { "description", "A set name or path, or a list of item ids." }
+                };
+            }
+            TypeAndTolerance(props);
+        }
+
+        private static void TypeAndTolerance(Dictionary<string, object> props)
+        {
+            props["type"] = new Dictionary<string, object> { { "type", "string" }, { "enum", new List<object>(ClashTestTypes.Names) } };
+            props["tolerance_mm"] = new Dictionary<string, object> { { "type", "number" }, { "minimum", 0 } };
+            props["self_intersect_a"] = Bool("Also clash side A against itself.");
+            props["self_intersect_b"] = Bool("Also clash side B against itself.");
+        }
+
         public static Dictionary<string, object> ListTests()
         {
             var props = new Dictionary<string, object>();

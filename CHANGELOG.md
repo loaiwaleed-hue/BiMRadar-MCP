@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (N2: sets, clash tests and recipes, #53; not yet run in Navisworks or Revit)
+- Navisworks: `list_sets`, `create_search_set`, `create_selection_set`, `delete_set`. Writes preview by default.
+- Navisworks Manage: `create_clash_test`, `update_clash_test` and `clash_between` (two searches, one test, one run in one call). Anything that runs a test asks for confirmation.
+- Recipes: `save_recipe`, `list_recipes`, `get_recipe`, `run_recipe`, `delete_recipe` repeat a list of tool calls and routines without AI, with parameters and results passed between steps. Previews by default; each step is its own undo step. Stored beside the routines.
+
 ### Added (N1d: clash to Revit, #45; not yet run in Revit or Navisworks)
 - `clash_to_revit`: takes up to 50 Navisworks clash results to the running Revit sessions. Reports each side as found, not found, document not open or linked model not open, and can select the elements, create section-boxed 3D views, or colour item 1 red and item 2 yellow. `show_3d` and `color` preview by default; each change is one undo step per Revit document.
 - `get_clash_results` can be limited to `result_ids`.

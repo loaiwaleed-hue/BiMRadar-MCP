@@ -108,6 +108,7 @@ namespace BIMRadar.Mcp.Shared.Routines
             {
                 string name = Path.GetFileName(dir);
                 if (name.StartsWith(".", StringComparison.Ordinal)) { continue; }   // .trash, .tmp-* work folders
+                if (IsRecipeContainer(dir, name)) { continue; }
                 RoutineEntry e = ReadFolder(dir, name);
                 e.StoreWritable = writable;
                 list.Add(e);
@@ -119,10 +120,17 @@ namespace BIMRadar.Mcp.Shared.Routines
         public RoutineEntry Read(string id)
         {
             string dir = FolderFor(id);
-            if (!Directory.Exists(dir)) { return null; }
+            if (!Directory.Exists(dir) || IsRecipeContainer(dir, id)) { return null; }
             RoutineEntry e = ReadFolder(dir, id);
             e.StoreWritable = IsWritable();
             return e;
+        }
+
+        /// <summary>A team folder also holds "recipes" (docs/decisions/N2-sets-clash-recipes.md): not a routine.</summary>
+        private static bool IsRecipeContainer(string dir, string name)
+        {
+            return string.Equals(name, Recipes.RecipeStore.FolderName, StringComparison.OrdinalIgnoreCase)
+                && !File.Exists(Path.Combine(dir, MetaFile)) && !File.Exists(Path.Combine(dir, CodeFile));
         }
 
         private RoutineEntry ReadFolder(string dir, string name)
@@ -165,6 +173,7 @@ namespace BIMRadar.Mcp.Shared.Routines
 
             string dest = FolderFor(d.Id);
             bool exists = Directory.Exists(dest);
+            if (exists && IsRecipeContainer(dest, d.Id)) { throw new RoutineException("the id '" + d.Id + "' is taken by the folder that holds the recipes; choose another id"); }
             if (exists && !overwrite)
             {
                 throw new RoutineException("a routine with the id '" + d.Id + "' already exists in the " + _label + " store. Use overwrite=true to replace it (the old version is kept in " + TrashFolder + ").");
@@ -224,7 +233,7 @@ namespace BIMRadar.Mcp.Shared.Routines
         public string MoveToTrash(string id)
         {
             string dest = FolderFor(id);
-            if (!Directory.Exists(dest)) { throw new RoutineException("there is no routine '" + id + "' in the " + _label + " store"); }
+            if (!Directory.Exists(dest) || IsRecipeContainer(dest, id)) { throw new RoutineException("there is no routine '" + id + "' in the " + _label + " store"); }
             string reason;
             if (!IsWritable(out reason)) { throw new RoutineException("the " + _label + " routines store is read-only: " + reason); }
             string target = UniqueTrashPath(id, "deleted");

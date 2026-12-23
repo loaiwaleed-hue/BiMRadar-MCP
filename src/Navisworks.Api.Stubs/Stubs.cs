@@ -21,6 +21,7 @@ namespace Autodesk.Navisworks.Api
         public DocumentParts.DocumentCurrentSelection CurrentSelection { get { throw null; } }
         public Transaction BeginTransaction(string displayName) { throw null; }
         public DocumentParts.DocumentGrids Grids { get { throw null; } }
+        public DocumentParts.DocumentSelectionSets SelectionSets { get { throw null; } }
         public void Rollback() { throw null; }
         public void Dispose() { throw null; }
     }
@@ -100,6 +101,10 @@ namespace Autodesk.Navisworks.Api
     public class VariantData
     {
         private VariantData() { }
+        public static VariantData FromDisplayString(string value) { throw null; }
+        public static VariantData FromBoolean(bool value) { throw null; }
+        public static VariantData FromInt32(int value) { throw null; }
+        public static VariantData FromDouble(double value) { throw null; }
         public bool IsNone { get { throw null; } }
         public bool IsDisplayString { get { throw null; } }
         public bool IsIdentifierString { get { throw null; } }
@@ -132,6 +137,33 @@ namespace Autodesk.Navisworks.Api
         public string DisplayName { get { throw null; } set { throw null; } }
         public Guid Guid { get { throw null; } }
         public CommentCollection Comments { get { throw null; } }
+        public SavedItem CreateCopy() { throw null; }
+    }
+
+    // Selection sets, search sets and their folders (docs/verification/N2.md).
+    public class FolderItem : GroupItem
+    {
+        public FolderItem() { }
+    }
+
+    public class SelectionSet : SavedItem
+    {
+        public SelectionSet(Search search) { }
+        public SelectionSet(ModelItemCollection selectedItems) { }
+        public bool HasSearch { get { throw null; } }
+        public Search Search { get { throw null; } }
+        public ModelItemCollection ExplicitModelItems { get { throw null; } }
+    }
+
+    public class SelectionSource
+    {
+        private SelectionSource() { }
+    }
+
+    public class SelectionSourceCollection
+    {
+        public SelectionSourceCollection() { }
+        public void Add(SelectionSource item) { throw null; }
     }
 
     public class GroupItem : SavedItem
@@ -211,6 +243,8 @@ namespace Autodesk.Navisworks.Api
     {
         private Selection() { }
         public void SelectAll() { throw null; }
+        public void CopyFrom(System.Collections.Generic.IEnumerable<ModelItem> items) { throw null; }
+        public void CopyFrom(SelectionSourceCollection sources) { throw null; }
     }
 
     // Parsed by name at run time, so no member values are needed (and none can be baked in wrongly).
@@ -220,12 +254,16 @@ namespace Autodesk.Navisworks.Api
     {
         private SearchConditionCollection() { }
         public void Add(SearchCondition item) { throw null; }
+        public void AddGroup(System.Collections.Generic.IEnumerable<SearchCondition> group) { throw null; }
     }
 
     public class SearchCondition
     {
         private SearchCondition() { }
         public static SearchCondition HasPropertyByDisplayName(string categoryDisplayName, string propertyDisplayName) { throw null; }
+        public SearchCondition EqualValue(VariantData value) { throw null; }
+        public SearchCondition DisplayStringContains(string value) { throw null; }
+        public SearchCondition Negate() { throw null; }
     }
 }
 
@@ -291,5 +329,18 @@ namespace Autodesk.Navisworks.Api.Plugins
     {
         public abstract void OnLoaded();
         public abstract void OnUnloading();
+    }
+}
+
+namespace Autodesk.Navisworks.Api.DocumentParts
+{
+    public class DocumentSelectionSets
+    {
+        private DocumentSelectionSets() { }
+        public FolderItem RootItem { get { throw null; } }
+        public void InsertCopy(GroupItem parent, int index, SavedItem item) { throw null; }
+        public void ReplaceWithCopy(GroupItem parent, int index, SavedItem item) { throw null; }
+        public bool Remove(GroupItem parent, SavedItem item) { throw null; }
+        public SelectionSource CreateSelectionSource(SavedItem item) { throw null; }
     }
 }

@@ -88,6 +88,55 @@ namespace BIMRadar.Mcp.Navisworks
         }
     }
 
+    /// <summary>The set tools: document check, then the Revit-free logic in Pure/SetOps.cs.</summary>
+    internal sealed class SetTool : INavisTool, INavisToolTraits
+    {
+        private readonly Func<Document, Dictionary<string, object>, object> _run;
+
+        internal SetTool(string name, string description, Dictionary<string, object> schema, PermissionLevel level,
+            Func<Document, Dictionary<string, object>, object> run)
+        {
+            Name = name;
+            Description = description;
+            InputSchema = schema;
+            Level = level;
+            _run = run;
+        }
+
+        public string Name { get; private set; }
+        public string Description { get; private set; }
+        public Dictionary<string, object> InputSchema { get; private set; }
+        public PermissionLevel Level { get; private set; }
+        public bool Irreversible { get { return false; } }
+        /// <summary>Running searches over a large model takes longer than a read.</summary>
+        public int TimeoutMs { get { return 40000; } }
+
+        public object Run(Dictionary<string, object> arguments) { return _run(ActiveDocument.Require(), arguments); }
+
+        internal static INavisTool[] Create()
+        {
+            return new INavisTool[]
+            {
+                new SetTool("list_sets", SetSchemas.ListDescription, SetSchemas.List(), PermissionLevel.Read,
+                    (doc, a) => SetQueries<ModelItem>.List(new NavisSetStore(doc), a, ScanBudget.Default())),
+                Write("create_search_set", SetSchemas.CreateSearchDescription, SetSchemas.CreateSearch(), PermissionLevel.Write,
+                    doc => new CreateSearchSetOp<ModelItem>()),
+                Write("create_selection_set", SetSchemas.CreateSelectionDescription, SetSchemas.CreateSelection(), PermissionLevel.Write,
+                    doc => new CreateSelectionSetOp<ModelItem>(new NavisModel(doc), ReadToolList.Paths, ScanBudget.Default())),
+                Write("delete_set", SetSchemas.DeleteDescription, SetSchemas.Delete(), PermissionLevel.Delete,
+                    doc => new DeleteSetOp<ModelItem>())
+            };
+        }
+
+        private static INavisTool Write(string name, string description, Dictionary<string, object> schema, PermissionLevel level,
+            Func<Document, IWriteOp<ISetStore<ModelItem>>> op)
+        {
+            return new SetTool(name, description, schema, level,
+                (doc, a) => ClashWriteOp<ModelItem>.Tidy(NavisWrites.Run<ISetStore<ModelItem>>(doc, new NavisSetStore(doc), op(doc),
+                    a ?? new Dictionary<string, object>())));
+        }
+    }
+
     internal static class ActiveDocument
     {
         internal static Document Require()
@@ -212,6 +261,7 @@ namespace BIMRadar.Mcp.Navisworks
         private static INavisTool[] AllTools()
         {
             var list = new List<INavisTool>(ReadToolList.Create());
+            list.AddRange(SetTool.Create());
             list.AddRange(ClashLoader.Load());
             return list.ToArray();
         }

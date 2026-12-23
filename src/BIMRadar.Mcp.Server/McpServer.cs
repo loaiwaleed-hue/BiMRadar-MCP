@@ -20,13 +20,17 @@ namespace BIMRadar.Mcp.Server
             + "then call the Revit tools, for example get_project_info. If your client does not show the Revit tools directly, "
             + "use list_revit_tools to see them and call_revit_tool to run one by name. "
             + "Navisworks tools are separate: use list_navisworks_tools and call_navisworks_tool. One Revit and one Navisworks "
-            + "session can be attached at the same time. clash_to_revit takes Navisworks clash results to their elements in Revit.";
+            + "session can be attached at the same time. clash_to_revit takes Navisworks clash results to their elements in Revit. "
+            + "save_recipe and run_recipe store a sequence of tool calls and routines and repeat it without AI.";
 
         private static readonly string[] OwnToolNames =
         {
             "list_sessions", "attach_session", "list_revit_tools", "call_revit_tool",
-            "list_navisworks_tools", "call_navisworks_tool", "clash_to_revit"
+            "list_navisworks_tools", "call_navisworks_tool", "clash_to_revit",
+            "save_recipe", "list_recipes", "get_recipe", "run_recipe", "delete_recipe"
         };
+
+        private readonly RecipeService _recipes;
 
         private readonly HostClient _revit;
         private readonly HostClient _navisworks;
@@ -34,8 +38,9 @@ namespace BIMRadar.Mcp.Server
         private readonly ILog _log;
         private string _advertisedSignature; // null until the client asked for tools/list
 
-        internal McpServer(HostClient revit, HostClient navisworks, string version, ILog log)
+        internal McpServer(HostClient revit, HostClient navisworks, string version, ILog log, RecipeEnvironment recipes = null)
         {
+            _recipes = new RecipeService(revit, navisworks, recipes ?? new RecipeEnvironment(), RunServerStep, ServerStepSchema);
             _revit = revit;
             _navisworks = navisworks;
             _version = version;
@@ -173,6 +178,7 @@ namespace BIMRadar.Mcp.Server
             list.Add(ListNavisworksToolsTool());
             list.Add(CallNavisworksToolTool());
             list.Add(ClashToRevitTool());
+            list.AddRange(RecipeSchemas.All());
             foreach (object t in _revit.Tools)
             {
                 string name = HostClient.ToolName(t);
@@ -398,6 +404,14 @@ namespace BIMRadar.Mcp.Server
                     case "list_navisworks_tools": return ListAppTools(_navisworks);
                     case "call_navisworks_tool": return CallAppToolByName(_navisworks, args);
                     case "clash_to_revit": return RunClashToRevit(args);
+                    case "save_recipe": return Reply(_recipes.Save(args), false);
+                    case "list_recipes": return Reply(_recipes.List(args), false);
+                    case "get_recipe": return Reply(_recipes.Get(args), false);
+                    case "run_recipe":
+                        bool failed;
+                        Dictionary<string, object> run = _recipes.Run(args, out failed);
+                        return Reply(run, failed);
+                    case "delete_recipe": return Reply(_recipes.Delete(args), false);
                     default: return CallRevitTool(name, args);
                 }
             }
@@ -405,6 +419,34 @@ namespace BIMRadar.Mcp.Server
             {
                 return ToolResult(ex.Message, null, true);
             }
+            catch (BIMRadar.Mcp.Shared.Recipes.RecipeException ex)
+            {
+                return ToolResult(ex.Message, null, true);
+            }
+        }
+
+        private static object Reply(Dictionary<string, object> data, bool isError)
+        {
+            return ToolResult(PrettyJson.Format(data), data, isError);
+        }
+
+        /// <summary>A recipe step that calls one of this server's own tools.</summary>
+        private BIMRadar.Mcp.Shared.Recipes.RecipeCallResult RunServerStep(string tool, Dictionary<string, object> args)
+        {
+            var result = (Dictionary<string, object>)(tool == "clash_to_revit" ? RunClashToRevit(args) : ListSessions());
+            object data, error;
+            result.TryGetValue("structuredContent", out data);
+            bool failed = result.TryGetValue("isError", out error) && error is bool && (bool)error;
+            return new BIMRadar.Mcp.Shared.Recipes.RecipeCallResult
+            {
+                Data = data, Error = failed ? "a Revit action failed (see result)" : null
+            };
+        }
+
+        private static Dictionary<string, object> ServerStepSchema(string tool)
+        {
+            Dictionary<string, object> d = tool == "clash_to_revit" ? ClashToRevitTool() : ListSessionsTool();
+            return (Dictionary<string, object>)d["inputSchema"];
         }
 
         private object ListSessions()

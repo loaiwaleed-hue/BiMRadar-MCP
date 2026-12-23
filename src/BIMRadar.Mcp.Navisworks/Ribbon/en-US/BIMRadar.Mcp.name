@@ -1,0 +1,10 @@
+$utf8
+# English display strings of the BIMRadar ribbon tab. Same texts as Plugins.cs and BIMRadar.Mcp.xaml,
+# so the ribbon reads the same whether Navisworks uses this file or not. Key format to verify.
+ID_BIMRadarTab.DisplayName=BIMRadar
+ID_BIMRadarStart.DisplayName=Start
+ID_BIMRadarStart.ToolTip=Start the BIMRadar MCP listener
+ID_BIMRadarStop.DisplayName=Stop
+ID_BIMRadarStop.ToolTip=Stop the BIMRadar MCP listener
+ID_BIMRadarStatus.DisplayName=Status
+ID_BIMRadarStatus.ToolTip=Show the BIMRadar MCP listener status

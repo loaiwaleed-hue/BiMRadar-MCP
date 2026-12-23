@@ -14,8 +14,10 @@ Writes:
   src/BIMRadar.Mcp.Revit/Resources/stop16.png, stop32.png        (Stop button: same artwork, orange-red male plug, no sparks)
   .../MCP.panel/Start.pushbutton and Stop.pushbutton icon.png / icon.dark.png
   docs/assets/plug-icon-preview.png
+  src/BIMRadar.Mcp.Navisworks/Ribbon/Images/{start,stop,status}{16,32}.png   (only these with --navisworks)
 """
 import os
+import sys
 from PIL import Image, ImageDraw
 
 S = 768  # working canvas (24 work px per grid unit); downsampled with LANCZOS
@@ -35,6 +37,7 @@ SPARK = (224, 80, 0, 255)             # sparks, orange #e05000
 STOP_FILL = (224, 80, 0, 255)         # "stop" variant: male plug turns orange-red
 STOP_SHADE = (160, 48, 0, 255)
 STOP_LIGHT = (244, 160, 112, 255)
+STATUS_SHADE = (64, 80, 96, 255)      # "status" variant (Navisworks): male plug turns slate
 
 # stroke-width multiplier per output size (outline is 2 grid units * multiplier)
 STROKE = {96: 0.75, 32: 1.0, 16: 1.3}
@@ -72,12 +75,14 @@ def render(size, outline, variant="plug"):
         rr(16, y0, 22.5, y0 + 4, 1.2, GOLD, 1.0)
     if variant == "stop":
         body(21, 7, 31, 25, 26, STOP_FILL, STOP_LIGHT, STOP_SHADE)
+    elif variant == "status":
+        body(21, 7, 31, 25, 26, SLATE_SHADE, SLATE, STATUS_SHADE)
     else:
         body(21, 7, 31, 25, 26, BLUE, BLUE_LIGHT, BLUE_SHADE)      # male plug
     body(1, 7, 11.5, 25, 6, SLATE, SLATE_LIGHT, SLATE_SHADE)      # socket body
     rr(10.5, 5.5, 14.5, 26.5, 1.5, SLATE, 1.6)  # socket lip
     # one spark tick above and one below the gap
-    if variant == "plug":  # the stop variant has no sparks: the connection is cut
+    if variant != "stop":  # the stop variant has no sparks: the connection is cut
         line(15.5, 1.8, 15.5, 4.2, 2.0, SPARK)
         line(15.5, 27.8, 15.5, 30.2, 2.0, SPARK)
 
@@ -122,6 +127,14 @@ def preview(path):
     save(sheet, path)
 
 
+def navisworks():
+    """Ribbon icons of the Navisworks plugin: Start (blue), Stop (orange), Status (slate)."""
+    folder = os.path.join(ROOT, "src", "BIMRadar.Mcp.Navisworks", "Ribbon", "Images")
+    for name, variant in (("start", "plug"), ("stop", "stop"), ("status", "status")):
+        for size in (16, 32):
+            save(render(size, CHARCOAL, variant), os.path.join(folder, "%s%d.png" % (name, size)))
+
+
 def main():
     res = os.path.join(ROOT, "src", "BIMRadar.Mcp.Revit", "Resources")
     save(render(16, CHARCOAL), os.path.join(res, "plug16.png"))
@@ -142,4 +155,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--navisworks" in sys.argv[1:]:
+        navisworks()  # only the Navisworks icons; the Revit and pyRevit files are left alone
+    else:
+        main()
+        navisworks()

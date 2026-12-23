@@ -19,6 +19,17 @@ if (Test-Path $bundle) { Remove-Item $bundle -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 Copy-Item 'deploy/navisworks/BIMRadar.Mcp.bundle/PackageContents.xml' $bundle
 
+# Ribbon files, found by Navisworks relative to the plugin DLL's folder (docs/decisions/N1f-ribbon.md).
+# source (under src/BIMRadar.Mcp.Navisworks/Ribbon) -> destination(s) in each year's plugin folder
+$ribbon = 'src/BIMRadar.Mcp.Navisworks/Ribbon'
+$ribbonFiles = [ordered]@{
+    'BIMRadar.Mcp.xaml'       = @('BIMRadar.Mcp.xaml', 'en-US/BIMRadar.Mcp.xaml')
+    'en-US/BIMRadar.Mcp.name' = @('en-US/BIMRadar.Mcp.name')
+}
+foreach ($name in 'start', 'stop', 'status') {
+    foreach ($size in 16, 32) { $ribbonFiles["Images/$name$size.png"] = @("Images/$name$size.png") }
+}
+
 $server = 'src/BIMRadar.Mcp.Server/BIMRadar.Mcp.Server.csproj'
 dotnet build $server -c Release --nologo -o dist/retarget
 if ($LASTEXITCODE -ne 0) { throw 'server build failed' }
@@ -37,6 +48,20 @@ foreach ($year in $Years) {
         Copy-Item "dist/Nw$short/$dll" $target
         dotnet dist/retarget/BIMRadar.Mcp.Server.dll --retarget-navisworks "$target/$dll" --version "$major.0.0.0"
         if ($LASTEXITCODE -ne 0) { throw "Navisworks $year retarget of $dll failed" }
+    }
+    foreach ($source in $ribbonFiles.Keys) {
+        foreach ($destination in $ribbonFiles[$source]) {
+            $file = Join-Path $target $destination
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $file) | Out-Null
+            Copy-Item (Join-Path $ribbon $source) $file
+        }
+    }
+}
+
+foreach ($year in $Years) {
+    foreach ($destination in @($ribbonFiles.Values | ForEach-Object { $_ })) {
+        $file = Join-Path $bundle "Contents/v$($year - 2003)/$destination"
+        if (-not (Test-Path $file)) { throw "Missing ribbon file in the bundle: $file" }
     }
 }
 

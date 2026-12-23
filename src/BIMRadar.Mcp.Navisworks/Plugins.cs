@@ -21,35 +21,46 @@ namespace BIMRadar.Mcp.Navisworks
         }
     }
 
-    [Plugin("BIMRadar.Mcp.Start", "BIMR", DisplayName = "BIMRadar MCP Start", ToolTip = "Start the BIMRadar MCP listener")]
-    [AddInPlugin(AddInLocation.AddIn)]
-    public sealed class StartCommand : AddInPlugin
+    /// <summary>
+    /// The BIMRadar ribbon tab: panel MCP with Start, Stop and Status. The layout is Ribbon\BIMRadar.Mcp.xaml; its tab and
+    /// button ids must match the ids below (docs/decisions/N1f-ribbon.md). Icon paths are relative to this DLL's folder.
+    /// CanExecuteCommand is not overridden: the three buttons are always available (docs/verification/N1f.md).
+    /// </summary>
+    [Plugin("BIMRadar.Mcp.Ribbon", "BIMR", DisplayName = "BIMRadar MCP")]
+    [RibbonLayout("BIMRadar.Mcp.xaml")]
+    [RibbonTab(TabId, DisplayName = "BIMRadar")]
+    [Command(StartId, DisplayName = "Start", Icon = @"Images\start16.png", LargeIcon = @"Images\start32.png",
+        ToolTip = "Start the BIMRadar MCP listener")]
+    [Command(StopId, DisplayName = "Stop", Icon = @"Images\stop16.png", LargeIcon = @"Images\stop32.png",
+        ToolTip = "Stop the BIMRadar MCP listener")]
+    [Command(StatusId, DisplayName = "Status", Icon = @"Images\status16.png", LargeIcon = @"Images\status32.png",
+        ToolTip = "Show the BIMRadar MCP listener status")]
+    public sealed class RibbonCommands : CommandHandlerPlugin
     {
-        public override int Execute(params string[] parameters)
-        {
-            MessageBox.Show(Host.Start(), "BIMRadar MCP");
-            return 0;
-        }
-    }
+        private const string TabId = "ID_BIMRadarTab";
+        private const string StartId = "ID_BIMRadarStart";
+        private const string StopId = "ID_BIMRadarStop";
+        private const string StatusId = "ID_BIMRadarStatus";
 
-    [Plugin("BIMRadar.Mcp.Stop", "BIMR", DisplayName = "BIMRadar MCP Stop", ToolTip = "Stop the BIMRadar MCP listener")]
-    [AddInPlugin(AddInLocation.AddIn)]
-    public sealed class StopCommand : AddInPlugin
-    {
-        public override int Execute(params string[] parameters)
+        public override int ExecuteCommand(string commandId, params string[] parameters)
         {
-            MessageBox.Show(Host.Stop(), "BIMRadar MCP");
-            return 0;
-        }
-    }
-
-    [Plugin("BIMRadar.Mcp.Status", "BIMR", DisplayName = "BIMRadar MCP Status", ToolTip = "Show the BIMRadar MCP listener status")]
-    [AddInPlugin(AddInLocation.AddIn)]
-    public sealed class StatusCommand : AddInPlugin
-    {
-        public override int Execute(params string[] parameters)
-        {
-            MessageBox.Show(Host.Status(), "BIMRadar MCP");
+            try
+            {
+                string message;
+                switch (commandId)
+                {
+                    case StartId: message = Host.Start(); break;
+                    case StopId: message = Host.Stop(); break;
+                    case StatusId: message = Host.Status(); break;
+                    default: return 0;
+                }
+                MessageBox.Show(message, "BIMRadar MCP");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Ribbon command " + commandId + " failed: " + ex);
+                MessageBox.Show("BIMRadar MCP: " + ex.Message, "BIMRadar MCP");
+            }
             return 0;
         }
     }

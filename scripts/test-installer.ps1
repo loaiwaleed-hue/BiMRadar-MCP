@@ -79,6 +79,9 @@ function Assert-Bundle([string]$what) {
     foreach ($dll in 'BIMRadar.Mcp.Navisworks.dll', 'BIMRadar.Mcp.Navisworks.Clash.dll') {
         Assert ((Get-BoundVersion (Join-Path $bundle "Contents\v22\$dll")) -eq $nwApiVersion) "$what : $dll bound to the installed API version"
     }
+    foreach ($name in 'BIMRadar.Mcp.xaml', 'en-US\BIMRadar.Mcp.xaml', 'en-US\BIMRadar.Mcp.name', 'Images\start32.png', 'Images\stop32.png', 'Images\status32.png') {
+        Assert (Test-Path (Join-Path $bundle "Contents\v22\$name")) "$what : ribbon file $name"
+    }
     Assert (@(Get-ChildItem (Join-Path $bundle 'Contents') -Directory).Count -eq 1) "$what : only the 2025 folder"
     $xml = [xml](Get-Content (Join-Path $bundle 'PackageContents.xml') -Raw)
     $components = @($xml.ApplicationPackage.Components)

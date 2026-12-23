@@ -374,16 +374,16 @@ namespace BIMRadar.Mcp.Server
             return Dicts(preview, "items").Any(i => (Str(i, "error") ?? "").IndexOf("already exists", StringComparison.Ordinal) >= 0);
         }
 
-        /// <summary>Red for item 1, yellow for item 2, in one batch so that it is one undo step.</summary>
+        /// <summary>Red for item 1, green for item 2 (as in Navisworks), in one batch so that it is one undo step.</summary>
         private void Color(Request request, RevitDoc doc, List<Side> sides, bool dryRun, Dictionary<string, object> entry)
         {
             List<object> red = sides.Where(s => s.Index == 0).Select(s => Value(s.Element, "uniqueId")).Distinct().ToList();
-            List<object> yellow = sides.Where(s => s.Index == 1).Select(s => Value(s.Element, "uniqueId")).Distinct().ToList();
-            int both = yellow.RemoveAll(red.Contains);
+            List<object> green = sides.Where(s => s.Index == 1).Select(s => Value(s.Element, "uniqueId")).Distinct().ToList();
+            int both = green.RemoveAll(red.Contains);
             if (both > 0) { _notes.Add(both + " element(s) are item 1 in one clash and item 2 in another (or both); they are coloured red."); }
 
             var calls = new List<object>();
-            foreach (var set in new[] { new KeyValuePair<string, List<object>>(Item1Color, red), new KeyValuePair<string, List<object>>(Item2Color, yellow) })
+            foreach (var set in new[] { new KeyValuePair<string, List<object>>(Item1Color, red), new KeyValuePair<string, List<object>>(Item2Color, green) })
             {
                 if (set.Value.Count == 0) { continue; }
                 var a = new Dictionary<string, object> { { "elements", set.Value }, { "color", set.Key } };

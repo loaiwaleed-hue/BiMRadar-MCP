@@ -114,7 +114,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             string id = ReadArgs.Text(args, "item_id", true);
             PageWindow.Create(args, 0, 200, 1000);
             Located<T> found = locator.Resolve(new[] { id }, budget)[0];
-            IList<PropertyRow> rows = model.Properties(found.Item);
+            IList<PropertyRow> all = model.Properties(found.Item);
+            IList<PropertyRow> rows = InCategories(all, args);
             PageWindow page = PageWindow.Create(args, rows.Count, 200, 1000);
 
             var categories = new List<object>();
@@ -133,7 +134,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
 
             Dictionary<string, object> result = Describe(model, locator, found.Item, found.Path);
-            Dictionary<string, object> revit = RevitBlock(model, locator, found.Item, rows);
+            Dictionary<string, object> revit = RevitBlock(model, locator, found.Item, all);
             if (revit != null) { result["revit"] = revit; }
             result["categories"] = categories;
             page.AddTo(result);
@@ -227,6 +228,20 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         // ------------------------------------------------------------------ helpers
+
+        /// <summary>The rows of the wanted categories ('categories', any case); all rows when it is not given.</summary>
+        private static IList<PropertyRow> InCategories(IList<PropertyRow> rows, Dictionary<string, object> args)
+        {
+            object v;
+            if (!args.TryGetValue("categories", out v) || v == null) { return rows; }
+            IList<string> names = ReadArgs.Ids(args, "categories", 100);
+            if (names.Count == 0) { throw new RpcException(ErrorCodes.InvalidParams, "'categories' must not be empty; omit it for every category."); }
+            var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in names) { wanted.Add(name.Trim()); }
+            var kept = new List<PropertyRow>();
+            foreach (PropertyRow row in rows) { if (wanted.Contains(row.Category.Trim())) { kept.Add(row); } }
+            return kept;
+        }
 
         /// <summary>One item as the read tools describe it, plus its Revit ids (N1b rules). Used by the clash tools.</summary>
         public static Dictionary<string, object> DescribeWithRevit(INavisModel<T> model, ItemLocator<T> locator, T item)

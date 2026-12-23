@@ -42,5 +42,5 @@ Compared without folder, ignoring case, best first:
 - One call per document, so one undo step per document.
 - `select`: `select_elements` has no preview and changes nothing in the model, so it runs unless `dry_run: true` is given explicitly.
 - `show_3d`: one view per document with one section box around all its found clash elements (default 500 mm padding). If the two sides are in different documents, each view frames only its own side. A taken default name gets ` (2)` to ` (9)`.
-- `color`: item1 `#E60000`, item2 `#FFD600`, both in one `batch`. An element that is on both sides is red.
+- `color`: item1 `#FF0000` (red), item2 `#00FF00` (green), as in Navisworks,, both in one `batch`. An element that is on both sides is red.
 - A failed Revit call is reported per document and marks the result as an error; other documents may already have changed.

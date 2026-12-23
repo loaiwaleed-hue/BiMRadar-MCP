@@ -37,7 +37,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     /// Finds the Revit ids among an item's properties. Category and property names are compared ignoring case and
     /// surrounding spaces; the first rule that yields a well-formed value wins.
     /// ElementId (a positive whole number): "Element ID"/"Value", "Element ID"/"Id", "Element"/"Id", "Revit"/"Id".
-    /// UniqueId (GUID-8hex): property "UniqueId" in "Element", then "Revit", then "Element ID".
+    /// UniqueId (GUID-8hex): property "UniqueId" in "Element Properties" (seen on a real NWC), then "Element", "Revit",
+    /// "Element ID". Only these: a "UniqueId" in another category (e.g. "WallType") belongs to the element's TYPE.
     /// </summary>
     public static class RevitIds
     {
@@ -48,7 +49,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         private static readonly string[][] UniqueIdRules =
         {
-            new[] { "Element", "UniqueId" }, new[] { "Revit", "UniqueId" }, new[] { "Element ID", "UniqueId" }
+            new[] { "Element Properties", "UniqueId" }, new[] { "Element", "UniqueId" }, new[] { "Revit", "UniqueId" }, new[] { "Element ID", "UniqueId" }
         };
 
         private static readonly Regex UniqueIdShape =

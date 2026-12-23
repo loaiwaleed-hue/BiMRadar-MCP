@@ -358,6 +358,7 @@ namespace BIMRadar.Mcp.Navisworks
             foreach (INavisTool tool in Tools)
             {
                 if (tool.Name != name) { continue; }
+                ArgumentCheck.Check(tool.InputSchema, arguments);
                 var traits = tool as INavisToolTraits;
                 var slow = tool as ILongRunningNavisTool;
                 return _dispatcher.Execute(name, () => tool.Run(arguments), Math.Max(_timeoutMs(), traits == null ? 0 : traits.TimeoutMs),

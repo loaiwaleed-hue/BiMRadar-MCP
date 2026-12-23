@@ -347,6 +347,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             internal Half A, B;
             internal ClashTestSpec<T> Spec;
             internal int Results;
+            internal bool ByElement;
         }
 
         protected override void Build(IClashTestStore<T> store, Dictionary<string, object> arguments, Plan plan)
@@ -360,6 +361,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             var state = new State
             {
                 Results = ReadArgs.Whole(arguments, "results", DefaultResults, 1, MaxResults),
+                ByElement = ClashQueries<T>.GroupByElement(arguments),
                 Spec = new ClashTestSpec<T> { Name = name, Type = ClashTestTypes.ToHost(typeName), Tolerance = tolerance }
             };
             List<string> folder = SetPaths.Folder(ReadArgs.Text(arguments, "folder", false));
@@ -441,15 +443,21 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             var locator = new ItemLocator<T>(Model, Cache);
             var results = new List<object>();
             var ids = new List<object>();
-            int seen = 0;
-            foreach (ClashResultEntry r in store.Results(test))
+            var every = new List<ClashResultEntry>(store.Results(test));
+            for (int i = 0; i < every.Count && i < state.Results; i++)
             {
-                if (seen++ >= state.Results) { break; }
-                ids.Add(r.Id);
-                if (Budget.Take()) { results.Add(ClashQueries<T>.Describe(store, Model, locator, r, mm)); }
+                ids.Add(every[i].Id);
+                if (!state.ByElement && Budget.Take()) { results.Add(ClashQueries<T>.Describe(store, Model, locator, every[i], mm)); }
             }
             result["resultIds"] = ids;
-            result["results"] = results;
+            if (state.ByElement)
+            {
+                ElementPairs<T> pairs = ElementPairs<T>.Build(store, Model, locator, every, Budget);
+                result["pairCount"] = pairs.Count;
+                result["pairs"] = pairs.Rows(0, state.Results, mm);
+                if (!pairs.Complete) { result["pairsFromFirstResults"] = pairs.Examined; }
+            }
+            else { result["results"] = results; }
             return result;
         }
 

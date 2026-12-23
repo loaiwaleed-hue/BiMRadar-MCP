@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (after the first live run in Navisworks Manage 2024)
+- Clash comments could not be read (`Comment.CreationDate`). They are now read whatever the date type is; if they cannot be read, the result says `commentsError` instead of showing none, and a missing member is logged once.
+- Navisworks tools refuse unknown arguments and name the expected ones.
+- The Revit UniqueId is read from `Element Properties`; a type's UniqueId is never used.
+- `clash_to_revit` colours item 2 green (was yellow), matching Navisworks.
+
+### Added
+- `get_item_properties`: optional `categories` filter.
+- `get_clash_results` and `clash_between`: `group_by_element` collapses results to unique element pairs.
+
 ### Added (T57: NWC export and Navisworks file loading, #57; not yet run in Revit or Navisworks)
 - Revit: `export_nwc` (model, 3D view or selection) writes a Navisworks cache file outside any transaction. Needs Autodesk's NWC export utility.
 - Revit: `run_code` takes `transaction: "auto" | "none"`; `none` is for calls Revit only allows with no transaction open, and never changes the model.

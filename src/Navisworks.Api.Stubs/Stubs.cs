@@ -196,7 +196,7 @@ namespace Autodesk.Navisworks.Api
         public Comment(string body, CommentStatus status) { }
         public string Body { get { throw null; } }
         public string Author { get { throw null; } }
-        public DateTime? CreationDate { get { throw null; } }
+        // CreationDate is read by name (its real type is not DateTime? in 2024): docs/verification/N1c.md.
     }
 
     public class Point3D

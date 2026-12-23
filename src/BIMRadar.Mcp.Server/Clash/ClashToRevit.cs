@@ -14,8 +14,9 @@ namespace BIMRadar.Mcp.Server
     internal sealed partial class ClashToRevit
     {
         internal const int MaxResults = 50;
-        internal const string Item1Color = "#E60000";
-        internal const string Item2Color = "#FFD600";
+        // The colours Navisworks Clash Detective uses for the two sides.
+        internal const string Item1Color = "#FF0000";
+        internal const string Item2Color = "#00FF00";
 
         private const string Found = "found";
         private const string NotFound = "not_found";

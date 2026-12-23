@@ -106,8 +106,12 @@ namespace BIMRadar.Mcp.Navisworks.Clash
 
         public IList<ClashComment> Comments(ClashResultEntry entry)
         {
-            ClashResult r = Read(entry);
-            return Optional(() => ReadComments(r)) ?? new List<ClashComment>();
+            try { return ReadComments(Read(entry)); }
+            catch (CommentsUnavailableException ex) { throw Unavailable(ex.Message); }
+            catch (Exception ex) when (ex is MissingMemberException || ex is InvalidCastException || ex is TypeLoadException)
+            {
+                throw Unavailable(ex.Message);
+            }
         }
 
         public string GridName(ClashResultEntry entry)
@@ -344,13 +348,27 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             return g == System.Guid.Empty ? fallback : g.ToString("D");
         }
 
+        private static CommentsUnavailableException Unavailable(string problem)
+        {
+            LogOnce("comments", "Clash comments cannot be read: " + problem);
+            return new CommentsUnavailableException("Comments could not be read in this Navisworks version: " + problem);
+        }
+
+        private static readonly OnceOnly Reported = new OnceOnly();
+
+        /// <summary>One log line per problem, however many clash results hit it.</summary>
+        private static void LogOnce(string key, string message)
+        {
+            if (Reported.First(key)) { Logger.Error("nw", message); }
+        }
+
         /// <summary>A member that may not exist in this Navisworks version must not take the whole tool down.</summary>
         private static TValue Optional<TValue>(Func<TValue> read)
         {
             try { return read(); }
             catch (MissingMemberException ex)
             {
-                Logger.Error("nw", "Clash member not available: " + ex.Message);
+                LogOnce(ex.Message, "Clash member not available: " + ex.Message);
                 return default(TValue);
             }
         }
@@ -375,8 +393,13 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             if (r.Comments == null) { return list; }
             foreach (object o in (IEnumerable)r.Comments)
             {
-                var c = (Comment)o;
-                list.Add(new ClashComment { Author = c.Author, Body = c.Body, Created = c.CreationDate });
+                // By name: the installed property types are not certain (CreationDate is not DateTime? in 2024).
+                object body, author, created;
+                string problem;
+                if (!LooseMember.TryRead(o, "Body", out body, out problem)) { throw new CommentsUnavailableException(problem); }
+                if (!LooseMember.TryRead(o, "Author", out author, out problem)) { LogOnce("Comment.Author", "Clash comment author not available: " + problem); }
+                if (!LooseMember.TryRead(o, "CreationDate", out created, out problem)) { LogOnce("Comment.CreationDate", "Clash comment date not available: " + problem); }
+                list.Add(new ClashComment { Author = author as string, Body = body as string, Created = LooseMember.AsDate(created) });
             }
             return list;
         }

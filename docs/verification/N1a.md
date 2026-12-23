@@ -29,3 +29,6 @@ Sources: "docs 2027" = the 2027 Navisworks .NET reference on apidocs.co (`apidoc
 | 2027 only loads bundles, not the legacy Plugins folder | reported | Autodesk forum |
 | Navisworks process name `Roamer` (used to tell "MCP stopped" from "closed") | **to verify** | general knowledge |
 | Clash API file `Autodesk.Navisworks.Clash.dll`, absent in Simulate | **to verify** (if Simulate ships it, `isManage` is wrong) | general knowledge |
+
+## Confirmed live in 2024
+Navisworks Manage 2024 (API 21.0.0.0), first live run: **confirmed live in 2024**: plugin load, the pipe, document info. Not confirmed: undo. This covers 2024 only.

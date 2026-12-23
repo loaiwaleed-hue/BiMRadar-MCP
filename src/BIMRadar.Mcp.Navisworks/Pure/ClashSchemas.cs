@@ -13,7 +13,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public const string GetResultsDescription =
             "Results of one clash test, paged, optionally filtered by status, group and result ids: id, name, status, group, distanceMm, centerMm, "
-            + "item1 and item2 (item id, name, class, Revit elementId / uniqueId when the file carries them), assignedTo and comments.";
+            + "item1 and item2 (item id, name, class, Revit elementId / uniqueId when the file carries them), assignedTo and comments "
+            + "(commentsError when they cannot be read). group_by_element=true collapses results to unique element pairs (clashes often sit on "
+            + "pieces of an element, such as wall layers): pairs with both elements, result count and ids, deepest distance, statuses and level, "
+            + "plus resultTotal and pairTotal; limit / offset then count pairs.";
 
         public const string RunTestDescription =
             "Runs one clash test (test = name or id) or all of them (all = true). Replaces their results; this may not be undoable, "
@@ -50,7 +53,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             + "equals|contains|exists|not_equals, value} (ANDed; a list of lists is OR of groups). Creates or replaces the search sets "
             + "(default names 'BIMRadar \u2013 <name> \u2013 A' and '... B'), creates or updates the test <name>, runs it, and returns counts by status, "
             + "resultIds and the first results. Replaces previous results and may not be undoable, so Navisworks asks the user to confirm. "
-            + "dry_run (default true) counts the items of both sides without changing anything.";
+            + "dry_run (default true) counts the items of both sides without changing anything. group_by_element=true returns unique element "
+            + "pairs ('pairs', at most 'results') instead of raw results.";
 
         public static Dictionary<string, object> CreateTest()
         {
@@ -83,6 +87,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 { "a_name", Str("Name of the search set made from a's conditions.") },
                 { "b_name", Str("Name of the search set made from b's conditions.") },
                 { "folder", Str("Folder path for the search sets.") },
+                { "group_by_element", Bool("Return unique element pairs instead of raw results.") },
                 { "results", new Dictionary<string, object>
                     {
                         { "type", "integer" }, { "minimum", 1 }, { "maximum", 50 }, { "description", "How many results to return (default 20)." }
@@ -98,7 +103,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             return new Dictionary<string, object>
             {
-                { "type", new List<object> { "string", "array" } },
+                { "type", new List<object> { "string", "array" } }, { "items", SetSchemas.Condition() },
                 { "description", "An existing set name or path, or a list of conditions (a list of lists for OR groups)." }
             };
         }
@@ -135,6 +140,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             var props = new Dictionary<string, object> { { "test", Str("Test name or id.") } };
             Filter(props);
             props["result_ids"] = Ids();
+            props["group_by_element"] = Bool("Collapse results to unique element pairs (default false).");
             Paging(props, 50);
             return Obj(props, "test");
         }

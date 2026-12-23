@@ -286,7 +286,7 @@ namespace BIMRadar.Mcp.Server.Tests
                 Equal(2, ((List<object>)Structured(r)["actions"]).Count, "two documents");
             });
 
-            Add("clash_to_revit color: preview by default; red and yellow in one batch", () =>
+            Add("clash_to_revit color: preview by default; red and green in one batch", () =>
             {
                 var h = new Harness();
                 var clashes = AddClashes(h);
@@ -301,9 +301,9 @@ namespace BIMRadar.Mcp.Server.Tests
                 ClashCall(h, "action", "color", "result_ids", List("c1", "c2"), "dry_run", false);
                 Equal(false, doc.Last("batch")["dry_run"], "apply");
                 var calls = ((List<object>)doc.Last("batch")["calls"]).Select(c => Obj(Obj(c)["arguments"])).ToList();
-                Equal("#E60000", calls[0]["color"], "red");
+                Equal("#FF0000", calls[0]["color"], "red");
                 Equal(WallUid, ((List<object>)calls[0]["elements"]).Single(), "wall once, red");
-                Equal("#FFD600", calls[1]["color"], "yellow");
+                Equal("#00FF00", calls[1]["color"], "green");
                 Equal(PipeUid, ((List<object>)calls[1]["elements"]).Single(), "pipe");
                 Equal(4, doc.Count("get_element"), "each element looked up once per call (two calls)");
             });

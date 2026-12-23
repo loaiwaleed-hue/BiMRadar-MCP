@@ -55,6 +55,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         IList<ClashTestEntry> Tests();
         IEnumerable<ClashResultEntry> Results(ClashTestEntry test);
         ClashDetails<T> Details(ClashResultEntry result);
+        /// <summary>Throws <see cref="CommentsUnavailableException"/> when they cannot be read: never an empty list instead.</summary>
         IList<ClashComment> Comments(ClashResultEntry result);
         /// <summary>Name of the grid intersection nearest to the clash point, or null.</summary>
         string GridName(ClashResultEntry result);

@@ -1,6 +1,6 @@
 # N1a checklist: Navisworks plugin (owner, real Navisworks)
 
-Use a copy of a small coordination model. Unzip the release, close Navisworks, run `navisworks\install-navisworks.ps1` in PowerShell, then update the server with `install.ps1` (or point Claude at the new server exe). Do the steps on the oldest and newest Navisworks you have, and on Simulate if possible.
+Use a copy of a small coordination model. Unzip the release, close Navisworks, run the Setup wizard with the Navisworks task ticked (or `install.ps1`; `navisworks\install-navisworks.ps1` installs only the plugin). Do the steps on the oldest and newest Navisworks you have, and on Simulate if possible.
 Logs: `%LOCALAPPDATA%\BIMRadar\Mcp\logs\mcp-nw-<date>.log`.
 
 ## A. Loading

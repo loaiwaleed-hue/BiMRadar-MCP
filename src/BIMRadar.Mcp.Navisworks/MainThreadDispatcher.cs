@@ -30,7 +30,7 @@ namespace BIMRadar.Mcp.Navisworks
 
         internal long RequestsServed { get { return _queue.Served; } }
 
-        internal object Execute(string name, Func<object> work, int timeoutMs)
+        internal object Execute(string name, Func<object> work, int timeoutMs, int runTimeoutMs = 0)
         {
             return _queue.Submit(name, ignored =>
             {
@@ -39,7 +39,7 @@ namespace BIMRadar.Mcp.Navisworks
                     throw new RpcException(ErrorCodes.Busy, "Navisworks is busy (a dialog is open); close it, then retry.");
                 }
                 return work();
-            }, timeoutMs);
+            }, timeoutMs, runTimeoutMs);
         }
 
         /// <summary>Releases waiting callers. The control stays: it belongs to the main thread for the process lifetime.</summary>

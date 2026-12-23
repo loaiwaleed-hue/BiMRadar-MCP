@@ -1,4 +1,4 @@
-// Declarations only (see the project file). Signatures and their verification status: docs/verification/N1a.md, N1b.md and N1c.md.
+// Declarations only (see the project file). Signatures and their verification status: docs/verification/N1a.md, N1b.md, N1c.md and T57.md.
 using System;
 
 namespace Autodesk.Navisworks.Api
@@ -20,6 +20,8 @@ namespace Autodesk.Navisworks.Api
         public bool IsUndoDisabled { get { throw null; } }
         public DocumentParts.DocumentCurrentSelection CurrentSelection { get { throw null; } }
         public Transaction BeginTransaction(string displayName) { throw null; }
+        public bool TryOpenFile(string fileName) { throw null; }
+        public bool TryAppendFile(string fileName) { throw null; }
         public DocumentParts.DocumentGrids Grids { get { throw null; } }
         public DocumentParts.DocumentSelectionSets SelectionSets { get { throw null; } }
         public void Rollback() { throw null; }

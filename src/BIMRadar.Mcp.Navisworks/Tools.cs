@@ -26,6 +26,56 @@ namespace BIMRadar.Mcp.Navisworks
         int TimeoutMs { get; }
     }
 
+    /// <summary>A tool that may run for minutes once started; the server is told and waits for it.</summary>
+    internal interface ILongRunningNavisTool
+    {
+        int RunTimeoutSeconds { get; }
+    }
+
+    /// <summary>open_file and append_files: the Revit-free logic is in Pure/FileOps.cs.</summary>
+    internal sealed class FileTool : INavisTool, INavisToolTraits, ILongRunningNavisTool, IFileStore
+    {
+        private readonly bool _append;
+
+        private FileTool(bool append) { _append = append; }
+
+        internal static INavisTool[] Create() { return new INavisTool[] { new FileTool(false), new FileTool(true) }; }
+
+        public string Name { get { return _append ? FileOps.AppendName : FileOps.OpenName; } }
+        public string Description { get { return (_append ? FileOps.AppendDescription : FileOps.OpenDescription) + FileOps.PermissionText; } }
+        public Dictionary<string, object> InputSchema { get { return FileOps.Schema(_append); } }
+        public PermissionLevel Level { get { return PermissionLevel.Write; } }
+        public bool Irreversible { get { return true; } }
+        public int TimeoutMs { get { return 0; } }
+        public int RunTimeoutSeconds { get { return 600; } }
+
+        public object Run(Dictionary<string, object> arguments)
+        {
+            // Unlike the other tools these work on an empty document too.
+            if (Application.ActiveDocument == null) { throw new RpcException(ErrorCodes.NoDocument, "Navisworks has no document window to load into."); }
+            var settings = new SettingsStore(SettingsStore.DefaultPath());
+            var ops = new FileOps(settings.Load, new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()), new NavisWrites.DialogConfirm(), () => Environment.UserName);
+            return ops.Run(this, _append, arguments);
+        }
+
+        // Read the document each time: loading a file may replace it.
+        public bool HasContent { get { return !Application.ActiveDocument.IsClear; } }
+        public string Title { get { return Application.ActiveDocument.Title; } }
+        public bool TryOpen(string path) { return Application.ActiveDocument.TryOpenFile(path); }
+        public bool TryAppend(string path) { return Application.ActiveDocument.TryAppendFile(path); }
+
+        public IList<string> ModelFiles()
+        {
+            var files = new List<string>();
+            foreach (object item in (System.Collections.IEnumerable)Application.ActiveDocument.Models)
+            {
+                var model = (Model)item;
+                files.Add(string.IsNullOrEmpty(model.SourceFileName) ? model.FileName : model.SourceFileName);
+            }
+            return files;
+        }
+    }
+
     internal sealed class GetDocumentInfoTool : INavisTool
     {
         public string Name { get { return "get_document_info"; } }
@@ -262,6 +312,7 @@ namespace BIMRadar.Mcp.Navisworks
         {
             var list = new List<INavisTool>(ReadToolList.Create());
             list.AddRange(SetTool.Create());
+            list.AddRange(FileTool.Create());
             list.AddRange(ClashLoader.Load());
             return list.ToArray();
         }
@@ -284,16 +335,20 @@ namespace BIMRadar.Mcp.Navisworks
             foreach (INavisTool t in Tools)
             {
                 var traits = t as INavisToolTraits;
-                list.Add(new Dictionary<string, object>
+                var slow = t as ILongRunningNavisTool;
+                var d = new Dictionary<string, object>
                 {
                     { "name", t.Name },
-                    { "description", ToolDescriptions.Decorate(t.Description, t.Level, false) },
+                    // The file tools word their permission themselves: the shared text promises an undo step.
+                    { "description", t is FileTool ? t.Description : ToolDescriptions.Decorate(t.Description, t.Level, false) },
                     { "inputSchema", t.InputSchema },
                     { "readOnly", t.Level == PermissionLevel.Read },
                     { "permission", PermissionGate.Label(t.Level) },
                     { "irreversible", traits != null && traits.Irreversible },
                     { "enabled", PermissionGate.IsOpen(t.Level, settings) }
-                });
+                };
+                if (slow != null) { d["timeoutSeconds"] = slow.RunTimeoutSeconds; }
+                list.Add(d);
             }
             return list;
         }
@@ -304,7 +359,9 @@ namespace BIMRadar.Mcp.Navisworks
             {
                 if (tool.Name != name) { continue; }
                 var traits = tool as INavisToolTraits;
-                return _dispatcher.Execute(name, () => tool.Run(arguments), Math.Max(_timeoutMs(), traits == null ? 0 : traits.TimeoutMs));
+                var slow = tool as ILongRunningNavisTool;
+                return _dispatcher.Execute(name, () => tool.Run(arguments), Math.Max(_timeoutMs(), traits == null ? 0 : traits.TimeoutMs),
+                    slow == null ? 0 : slow.RunTimeoutSeconds * 1000);
             }
             throw new RpcException(ErrorCodes.InvalidParams, "Unknown tool '" + name + "'. Use tools/list to see the available tools.");
         }

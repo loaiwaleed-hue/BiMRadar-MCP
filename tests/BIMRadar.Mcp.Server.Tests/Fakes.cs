@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using BIMRadar.Mcp.Shared;
 
@@ -11,6 +12,8 @@ namespace BIMRadar.Mcp.Server.Tests
         public void Info(string message) { Lines.Add("INFO " + message); }
         public void Error(string message) { Lines.Add("ERROR " + message); }
     }
+
+    internal sealed class NoAudit : IAuditSink { public string Write(AuditEntry entry) { return null; } }
 
     internal sealed class FakeCatalog : ISessionCatalog
     {
@@ -151,6 +154,8 @@ namespace BIMRadar.Mcp.Server.Tests
         public readonly HostClient Client;
         public readonly HostClient Navisworks;
         public readonly McpServer Server;
+        public readonly RecipeEnvironment Recipes;
+        public McpSettings Settings = McpSettings.AllOn(null);
         private long _id;
 
         /// <summary>Pids the fake process probe reports as a running Revit (default: none, so a missing session means closed).</summary>
@@ -162,7 +167,14 @@ namespace BIMRadar.Mcp.Server.Tests
         {
             Client = new HostClient(Catalog, Factory, Log, pid => RunningRevitPids.Contains(pid));
             Navisworks = new HostClient(Catalog, Factory, Log, pid => RunningNavisworksPids.Contains(pid), AppProfile.Navisworks);
-            Server = new McpServer(Client, Navisworks, "9.9.9", Log);
+            // Recipes and routines go to a folder of their own, never to the real user profile.
+            Recipes = new RecipeEnvironment
+            {
+                Settings = () => Settings,
+                PersonalRoutinesRoot = Path.Combine(Path.GetTempPath(), "bimradar-server-tests-" + Guid.NewGuid().ToString("N"), "routines"),
+                Audit = () => new NoAudit()
+            };
+            Server = new McpServer(Client, Navisworks, "9.9.9", Log, Recipes);
         }
 
         public FakeRevit AddRevit(int pid, string doc = "Doc", params string[] tools)

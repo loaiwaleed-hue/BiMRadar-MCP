@@ -72,6 +72,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         protected readonly PathCache Cache;
         protected readonly ScanBudget Budget;
 
+        /// <summary>The project's clash rules: tolerance when none is given, priority and responsible of the test.</summary>
+        public ClashRulesStore Rules;
+
         protected ClashTestOp(ISetStore<T> sets, INavisModel<T> model, PathCache cache, ScanBudget budget)
         {
             Sets = sets;
@@ -111,7 +114,27 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 throw new RpcException(ErrorCodes.InvalidParams, "'tolerance_mm' must be a number from 0 to " + MaxToleranceMm + ".");
             }
             mm = d;
-            return d / LengthUnits.RequireMillimetres(store.Units);
+            return ToDocument(d, store);
+        }
+
+        protected static double ToDocument(double mm, IClashTestStore<T> store)
+        {
+            return mm / LengthUnits.RequireMillimetres(store.Units);
+        }
+
+        protected sealed class Planned
+        {
+            internal ClashTestSpec<T> Spec;
+            internal ClashTestEntry Test;
+            internal TestRuleChange Change;
+        }
+
+        /// <summary>Writes the rules entry, before any run: a run cannot be taken back.</summary>
+        protected static void Write(TestRuleChange change, Dictionary<string, object> result)
+        {
+            if (change == null) { return; }
+            change.Write();
+            result["rulesFile"] = change.Path;
         }
 
         protected static bool? Optional(Dictionary<string, object> args, string name)
@@ -211,6 +234,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     foreach (var kv in summary) { result[kv.Key] = kv.Value; }
                     result.Remove("result");
                     if (summary.ContainsKey("resultCount")) { result["note"] = "Saved and ran. " + RunClashTestOp<T>.RunWarning; }
+                    if (summary.ContainsKey("rulesFile"))
+                    {
+                        result["note"] = summary.ContainsKey("testChanged")
+                            ? "Saved in the clash rules file; the clash test itself was not changed. Navisworks Undo does not apply to that file."
+                            : result["note"] + " The priority / responsible entry in the rules file is not part of Undo.";
+                    }
                 }
             }
             return ClashWriteOp<T>.Tidy(result);
@@ -235,12 +264,23 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             string typeName = (ReadArgs.Text(arguments, "type", false) ?? "hard").ToLowerInvariant();
             double? mm;
             double? tolerance = Tolerance(arguments, store, out mm);
-            if (!tolerance.HasValue) { tolerance = 0; mm = 0; }
             string textA, textB;
-            var spec = new ClashTestSpec<T> { Name = name, Type = ClashTestTypes.ToHost(typeName), Tolerance = tolerance };
+            var spec = new ClashTestSpec<T> { Name = name, Type = ClashTestTypes.ToHost(typeName) };
             spec.A = Side(arguments, "selection_a", out textA);
             spec.B = Side(arguments, "selection_b", out textB);
             if (textA == null || textB == null) { throw new RpcException(ErrorCodes.InvalidParams, "'selection_a' and 'selection_b' are required."); }
+            if (!tolerance.HasValue)
+            {
+                var facts = new ClashFacts
+                {
+                    Test = name,
+                    A = TestRuleChange.Side(spec.A.Set == null ? null : spec.A.Set.Path, null),
+                    B = TestRuleChange.Side(spec.B.Set == null ? null : spec.B.Set.Path, null)
+                };
+                mm = TestRuleChange.Tolerance(Rules, facts, plan) ?? 0;
+                tolerance = ToDocument(mm.Value, store);
+            }
+            spec.Tolerance = tolerance;
             spec.A.SelfIntersect = SetArgs.Flag(arguments, "self_intersect_a");
             spec.B.SelfIntersect = SetArgs.Flag(arguments, "self_intersect_b");
 
@@ -258,14 +298,17 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 item.Error = "A clash test '" + name + "' already exists. Pass overwrite=true to change it, or use update_clash_test.";
             }
             plan.Items.Add(item);
+            TestRuleChange change = TestRuleChange.Plan(Rules, arguments, name, plan);
             Irreversible = SetArgs.Flag(arguments, "run");
-            plan.State = spec;
+            plan.State = new Planned { Spec = spec, Change = change };
         }
 
         public override Dictionary<string, object> Apply(IClashTestStore<T> store, Plan plan)
         {
-            ClashTestEntry test = Save(store, (ClashTestSpec<T>)plan.State);
+            var planned = (Planned)plan.State;
+            ClashTestEntry test = Save(store, planned.Spec);
             var result = new Dictionary<string, object> { { "test", test.Name }, { "testId", test.Id } };
+            Write(planned.Change, result);
             if (Irreversible)
             {
                 store.RunTest(test);
@@ -300,25 +343,47 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             spec.B = Side(arguments, "selection_b", out textB);
             spec.A.SelfIntersect = Optional(arguments, "self_intersect_a");
             spec.B.SelfIntersect = Optional(arguments, "self_intersect_b");
-            if (spec.Type == null && !spec.Tolerance.HasValue && spec.A.Empty && spec.B.Empty)
+            bool changesTest = spec.Type != null || spec.Tolerance.HasValue || !spec.A.Empty || !spec.B.Empty;
+            if (!changesTest && !TestRuleChange.Asked(arguments))
             {
-                throw new RpcException(ErrorCodes.InvalidParams, "Nothing to change: give type, tolerance_mm, selection_a, selection_b or a self_intersect flag.");
+                throw new RpcException(ErrorCodes.InvalidParams,
+                    "Nothing to change: give type, tolerance_mm, selection_a, selection_b, a self_intersect flag, priority or responsible.");
             }
-            plan.Items.Add(new PlanItem
+            if (changesTest)
             {
-                UniqueId = test.Id,
-                Label = "clash test " + test.Name,
-                Before = Settings(store, test),
-                After = After(typeName, mm, textA, textB)
-            });
-            plan.Warnings.Add("Existing results are not recalculated until the test is run again.");
-            plan.State = spec;
+                // Only a call that changes the test itself may bring its tolerance in line with the rules.
+                if (!spec.Tolerance.HasValue)
+                {
+                    var facts = new ClashFacts
+                    {
+                        Test = test.Name,
+                        A = TestRuleChange.Side(spec.A.Set == null ? null : spec.A.Set.Path, null),
+                        B = TestRuleChange.Side(spec.B.Set == null ? null : spec.B.Set.Path, null)
+                    };
+                    mm = TestRuleChange.Tolerance(Rules, facts, plan);
+                    if (mm.HasValue) { spec.Tolerance = ToDocument(mm.Value, store); }
+                }
+                plan.Items.Add(new PlanItem
+                {
+                    UniqueId = test.Id,
+                    Label = "clash test " + test.Name,
+                    Before = Settings(store, test),
+                    After = After(typeName, mm, textA, textB)
+                });
+                plan.Warnings.Add("Existing results are not recalculated until the test is run again.");
+            }
+            TestRuleChange change = TestRuleChange.Plan(Rules, arguments, test.Name, plan);
+            plan.State = new Planned { Spec = changesTest ? spec : null, Change = change, Test = test };
         }
 
         public override Dictionary<string, object> Apply(IClashTestStore<T> store, Plan plan)
         {
-            ClashTestEntry test = Save(store, (ClashTestSpec<T>)plan.State);
-            return new Dictionary<string, object> { { "test", test.Name }, { "testId", test.Id } };
+            var planned = (Planned)plan.State;
+            ClashTestEntry test = planned.Spec == null ? planned.Test : Save(store, planned.Spec);
+            var result = new Dictionary<string, object> { { "test", test.Name }, { "testId", test.Id } };
+            Write(planned.Change, result);
+            if (planned.Spec == null) { result["testChanged"] = false; }
+            return result;
         }
     }
 
@@ -346,6 +411,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             internal Half A, B;
             internal ClashTestSpec<T> Spec;
+            internal TestRuleChange Change;
             internal int Results;
             internal bool ByElement;
         }
@@ -357,7 +423,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             string typeName = (ReadArgs.Text(arguments, "type", false) ?? "hard").ToLowerInvariant();
             double? mm;
             double? tolerance = Tolerance(arguments, store, out mm);
-            if (!tolerance.HasValue) { tolerance = 0; mm = 0; }
             var state = new State
             {
                 Results = ReadArgs.Whole(arguments, "results", DefaultResults, 1, MaxResults),
@@ -372,6 +437,17 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 throw new RpcException(ErrorCodes.InvalidParams, "'a_name' and 'b_name' must differ.");
             }
+            if (!tolerance.HasValue)
+            {
+                var facts = new ClashFacts
+                {
+                    Test = name,
+                    A = TestRuleChange.Side(state.A.Path, state.A.Spec),
+                    B = TestRuleChange.Side(state.B.Path, state.B.Spec)
+                };
+                mm = TestRuleChange.Tolerance(Rules, facts, plan) ?? 0;
+                state.Spec.Tolerance = ToDocument(mm.Value, store);
+            }
             state.Spec.A.SelfIntersect = SetArgs.Flag(arguments, "self_intersect_a");
             state.Spec.B.SelfIntersect = SetArgs.Flag(arguments, "self_intersect_b");
 
@@ -384,6 +460,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 Before = existing == null ? "does not exist" : Settings(store, existing),
                 After = After(typeName, mm, "set " + state.A.Path, "set " + state.B.Path) + ", then run"
             });
+            state.Change = TestRuleChange.Plan(Rules, arguments, name, plan);
             Irreversible = true;
             plan.State = state;
         }
@@ -429,14 +506,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             state.Spec.B.Set = Saved(tree, state.B);
 
             ClashTestEntry test = Save(store, state.Spec);
-            store.RunTest(test);
-
             var result = new Dictionary<string, object>
             {
                 { "test", test.Name }, { "testId", test.Id },
                 { "setA", state.A.Path }, { "setB", state.B.Path },
                 { "itemsA", state.A.Count }, { "itemsB", state.B.Count }
             };
+            Write(state.Change, result);
+            store.RunTest(test);
             Counts(store, test, result);
 
             double mm = LengthUnits.RequireMillimetres(store.Units);

@@ -23,6 +23,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string AssignedTo;
         public PanelSide<T> First;
         public PanelSide<T> Second;
+        /// <summary>The clashing items themselves (pieces of the elements above), for search set rules.</summary>
+        public T FirstItem;
+        public T SecondItem;
 
         public bool Open
         {
@@ -82,7 +85,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     DepthMm = d.Distance.HasValue ? Math.Max(0, -d.Distance.Value * _mm) : (double?)null,
                     AssignedTo = d.AssignedTo,
                     First = Side(d.Item1),
-                    Second = Side(d.Item2)
+                    Second = Side(d.Item2),
+                    FirstItem = d.Item1,
+                    SecondItem = d.Item2
                 });
                 if (!keepGoing()) { return; }
             }

@@ -25,7 +25,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                     (doc, a) => ClashQueries<ModelItem>.GetResults(new NavisClashStore(doc), new NavisModel(doc),
                         ReadToolList.Paths, a, ScanBudget.Default())),
                 Write("run_clash_test", ClashSchemas.RunTestDescription, ClashSchemas.RunTest(), true, RunTimeoutMs,
-                    doc => new RunClashTestOp<ModelItem>(), RunClashTestOp<ModelItem>.Tidied),
+                    doc => new RunClashTestOp<ModelItem> { Rules = NavisRules.For(doc) }, RunClashTestOp<ModelItem>.Tidied),
                 Write("set_clash_status", ClashSchemas.SetStatusDescription, ClashSchemas.SetStatus(), false, 0,
                     doc => new SetClashStatusOp<ModelItem>(), ClashWriteOp<ModelItem>.Tidy),
                 Write("assign_clash", ClashSchemas.AssignDescription, ClashSchemas.Assign(), false, 0,
@@ -70,9 +70,13 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             Func<ISetStore<ModelItem>, INavisModel<ModelItem>, PathCache, ScanBudget, IWriteOp<IClashTestStore<ModelItem>>> op)
         {
             return new Tool(name, description, schema, PermissionLevel.Write, irreversible, RunTimeoutMs,
-                (doc, a) => ClashTestOp<ModelItem>.Tidied(NavisWrites.Run<IClashTestStore<ModelItem>>(doc, new NavisClashStore(doc),
-                    op(new NavisSetStore(doc), new NavisModel(doc), ReadToolList.Paths, ScanBudget.Default()),
-                    a ?? new Dictionary<string, object>())));
+                (doc, a) =>
+                {
+                    var test = (ClashTestOp<ModelItem>)op(new NavisSetStore(doc), new NavisModel(doc), ReadToolList.Paths, ScanBudget.Default());
+                    test.Rules = NavisRules.For(doc);
+                    return ClashTestOp<ModelItem>.Tidied(NavisWrites.Run<IClashTestStore<ModelItem>>(doc, new NavisClashStore(doc), test,
+                        a ?? new Dictionary<string, object>()));
+                });
         }
 
         private static INavisTool Read(string name, string description, Dictionary<string, object> schema,

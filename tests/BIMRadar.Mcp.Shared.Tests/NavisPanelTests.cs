@@ -63,12 +63,10 @@ namespace BIMRadar.Mcp.Shared.Tests
                     PClash("r3", duct2, beam1, 5, "Resolved"), PClash("r4", duct2, beam2, 500, "Approved")
                 });
                 PanelGroup<Node> g = groups.Single();
-                Equal("Supply Air 6 through structural framing", g.Title, "title");
+                Equal("Supply Air 6 against structural framing", g.Title, "title");
                 Equal("Level 2, 2 clashes", g.Subtitle, "resolved and approved are not counted");
-                Equal(2, g.Pairs, "pairs");
                 Equal(120.0, g.DepthMm.Value, "deepest of the open ones");
-                Equal(PanelPriority.High, g.Priority, "priority");
-                True(g.Reason.Contains("120 mm"), g.Reason);
+                True(g.Priority == null && g.Reason == null, "no rules, no priority");
                 Equal("1 New, 1 Active", g.StatusText, "status");
                 Equal("Sara (1 not assigned)", g.AssignedText, "assigned");
                 Equal("IPE 300, Rectangular Duct", g.Names(true, 4), "item 1 side, as the clash test has it");
@@ -87,7 +85,6 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("Basic Wall (second item not reported)|Unnamed item (second item not reported)|Unnamed item against Mesh 7", titles, "titles");
                 True(groups.All(x => x.Level == null && x.Subtitle.StartsWith("1 clash")), "no level");
                 Equal("not known", groups.First(x => x.Title.Contains("Mesh 7")).DepthText, "depth");
-                True(groups.First(x => x.Title.Contains("Mesh 7")).Reason.Contains("depth not known"), "reason");
                 Equal("Basic Wall against floors", PanelGrouping.Build(new[]
                 {
                     PClash("r", PSide("w", "Basic Wall", "Walls"), PSide("f", "Slab", "Floors"), 1),
@@ -95,38 +92,46 @@ namespace BIMRadar.Mcp.Shared.Tests
                 }).Single().Title, "the element in more clashes leads");
             });
 
-            Add("panel: the priority rules", () =>
+            Add("panel: without rules there is no priority and the biggest group comes first", () =>
             {
-                string why;
-                Equal(PanelPriority.High, PriorityRules.Decide(false, 100, 1, out why), "very deep");
-                Equal(PanelPriority.High, PriorityRules.Decide(true, 25, 1, out why), "structure and deep");
-                Equal(PanelPriority.Medium, PriorityRules.Decide(true, 1, 1, out why), "touches structure");
-                Equal(PanelPriority.Medium, PriorityRules.Decide(false, 25, 1, out why), "deep");
-                Equal(PanelPriority.Medium, PriorityRules.Decide(false, 0, 10, out why), "many pairs");
-                Equal(PanelPriority.Low, PriorityRules.Decide(true, 0, 1, out why), "clearance");
-                Equal(PanelPriority.Low, PriorityRules.Decide(false, 24, 9, out why), "small");
-                True(PriorityRules.IsStructural("structural columns") && !PriorityRules.IsStructural("Walls") && !PriorityRules.IsStructural(null), "categories");
+                PanelSide<Node> duct = PSide("d1", "Duct", "Ducts", "Supply Air 1");
+                PanelSide<Node> pipe = PSide("p1", "Pipe", "Pipes", "Water 1");
+                var groups = PanelGrouping.Build(new[]
+                {
+                    PClash("r1", duct, PSide("b1", "IPE", "Structural Framing"), 900),
+                    PClash("r2", pipe, PSide("w1", "Wall", "Walls"), 1),
+                    PClash("r3", pipe, PSide("w2", "Wall", "Walls"), 1)
+                });
+                Equal("Water 1 through walls|Supply Air 1 against structural framing", string.Join("|", groups.Select(x => x.Title)), "by count, not depth");
+                True(groups.All(x => x.Priority == null && x.Reason == null), "nothing built in");
+                var list = new PanelList<Node>();
+                list.Set(groups);
+                Equal("2 groups", list.Summary, "no attention count");
+                Equal(2, list.Rows.Count, "no heading, nothing folded");
+                True(typeof(PanelGrouping).Assembly.GetTypes().All(t => t.Name != "PriorityRules" && t.Name != "PanelPriority"), "old rules gone");
             });
 
-            Add("panel: list shows High and Medium, collapses Low, steps through all", () =>
+            Add("panel: list keeps the No rule section visible and steps through all", () =>
             {
-                Func<string, PanelPriority, PanelGroup<Node>> group = (k, p) => new PanelGroup<Node> { Key = k, Title = k, Priority = p };
+                var high = new ClashPriority { Name = "A", NeedsAttention = true };
+                var low = new ClashPriority { Name = "C", Order = 1 };
+                Func<string, ClashPriority, PanelGroup<Node>> group = (k, p) => new PanelGroup<Node> { Key = k, Title = k, Priority = p };
                 var list = new PanelList<Node>();
-                list.Set(new[] { group("h", PanelPriority.High), group("m", PanelPriority.Medium), group("l1", PanelPriority.Low), group("l2", PanelPriority.Low) });
-                Equal(3, list.Rows.Count, "two cards and the low line");
-                True(list.Rows[2].Group == null, "low line");
-                Equal("Show 2 lower priority groups", list.LowText, "text");
+                list.Set(new[] { group("h", high), group("l", low), group("n1", null), group("n2", null) }, true, true);
+                Equal(5, list.Rows.Count, "four cards and one heading");
+                True(list.Rows[2].Group == null && list.Rows[3].Group.Key == "n1", "heading before the cards without a rule");
+                Equal("No rule (2 groups)", list.NoRuleText, "heading");
                 Equal("4 groups, 1 needs attention", list.Summary, "summary");
                 Equal("h", list.Step(1).Key, "first");
                 Equal("h", list.Step(-1).Key, "stays at the top");
                 list.Step(1);
-                Equal("l1", list.Step(1).Key, "into low");
-                True(list.LowExpanded && list.Rows.Count == 5 && list.OpenRow == 3, "expanded");
-                list.ToggleLow();
-                True(list.OpenKey == null && list.Rows.Count == 3, "collapsing closes a hidden card");
-                list.Select("m");
-                list.Set(new[] { group("h", PanelPriority.High) });
+                Equal("n1", list.Step(1).Key, "across the heading");
+                Equal(3, list.OpenRow, "row");
+                list.Set(new[] { group("l", low) }, true, true);
                 True(list.OpenKey == null, "a group that is gone is closed");
+                Equal("1 group, none need attention", list.Summary, "marked, none open");
+                list.Set(new[] { group("l", low) }, true, false);
+                Equal("1 group", list.Summary, "the file marks nothing as needing attention");
                 list.Set(new List<PanelGroup<Node>>());
                 True(list.Step(1) == null && list.Summary.StartsWith("No open"), "empty");
             });
@@ -157,8 +162,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                 watch.Stop();
                 True(watch.ElapsedMilliseconds < 5000, "took " + watch.ElapsedMilliseconds + " ms");
                 Equal(many.Count(c => c.Open), groups.Sum(g => g.Clashes.Count), "every open result once");
-                True(groups.Count > 0 && groups.Count <= 40 * 5 && groups.All(g => g.Title.StartsWith("Supply Air ") && g.Title.EndsWith(" through structural framing")), "by system and level: " + groups.Count);
-                True(groups.Zip(groups.Skip(1), (a, b) => a.Priority <= b.Priority).All(x => x), "High first");
+                True(groups.Count > 0 && groups.Count <= 40 * 5 && groups.All(g => g.Title.StartsWith("Supply Air ") && g.Title.EndsWith(" against structural framing")), "by system and level: " + groups.Count);
+                True(groups.Zip(groups.Skip(1), (a, b) => a.Clashes.Count >= b.Clashes.Count).All(x => x), "biggest first");
             });
 
             Add("panel: results are read in slices, pieces of an element are one element", () =>

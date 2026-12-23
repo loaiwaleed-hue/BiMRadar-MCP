@@ -37,6 +37,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Button _cancel;
         private readonly Button _previous;
         private readonly Button _next;
+        private readonly Button _rules;
+        private readonly Label _rulesLine = new Label();
+        private readonly ToolTip _rulesTip = new ToolTip();
+        private int _rulesSeen;
         private readonly CardList _cards;
         private readonly Timer _load = new Timer { Interval = 15 };
         private readonly Timer _watch = new Timer { Interval = 1000 };
@@ -61,6 +65,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _summary.AutoEllipsis = true;
             _detail.ForeColor = PanelTheme.Muted;
             _detail.AutoEllipsis = true;
+            _rulesLine.ForeColor = PanelTheme.Muted;
+            _rulesLine.AutoEllipsis = true;
+            _rules = Flat("Rules");
             _tests.DropDownStyle = ComboBoxStyle.DropDownList;
             _tests.FlatStyle = FlatStyle.Flat;
             _tests.BackColor = PanelTheme.Card;
@@ -75,7 +82,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _cancel.Visible = false;
             _cards = new CardList(_list);
 
-            Controls.AddRange(new Control[] { _heading, _refresh, _tests, _summary, _detail, _cancel, _run, _showAll, _cards, _previous, _next });
+            Controls.AddRange(new Control[] { _heading, _refresh, _tests, _summary, _detail, _rulesLine, _rules, _cancel, _run, _showAll,
+                _cards, _previous, _next });
 
             _tests.SelectedIndexChanged += (s, e) => { if (!_filling) { Safe(StartReading); } };
             _refresh.Click += (s, e) => Safe(Reload);
@@ -86,7 +94,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _next.Click += (s, e) => Safe(() => Step(1));
             _cards.StepRequested += d => Safe(() => Step(d));
             _cards.ShowAllRequested += () => Safe(ShowAll);
-            _cards.LowClicked += () => Safe(() => { _list.ToggleLow(); _cards.Rebuild(); });
+            _rules.Click += (s, e) => Safe(EditRules);
             _cards.CardClicked += g => Safe(() => ToggleCard(g));
             _cards.ActionClicked += (a, p) => Safe(() => Act(a, p));
             _load.Tick += (s, e) => Safe(ReadSome);
@@ -142,6 +150,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _detail.SetBounds(pad, y, width - (_cancel.Visible ? px(80) : 0), px(36));
             _cancel.SetBounds(pad + width - px(72), y, px(72), button);
             y += px(36) + px(4);
+            _rulesLine.SetBounds(pad, y, width - px(72), button + px(4));
+            _rules.SetBounds(pad + width - px(64), y, px(64), button);
+            y += button + px(4) + pad;
             _run.SetBounds(pad, y, half, button);
             _showAll.SetBounds(pad + half + pad, y, half, button);
             y += button + pad;
@@ -176,6 +187,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 return;
             }
             if (!_busy && Key(Current()) != _documentKey) { Reload(); }
+            else if (_rulesSeen != ClashRulesStore.Changes) { RegroupIfRead(); } // saved by a tool
         }
 
         /// <summary>The pane's own state where it can be read: an auto-hidden pane is still open.</summary>
@@ -202,6 +214,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Shutdown();
                 _watch.Dispose();
                 _load.Dispose();
+                _rulesTip.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -248,6 +261,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _list.Clear();
             _summary.Text = "";
             _detail.Text = "";
+            RulesLine("", "", false);
+            _rules.Visible = Current() != null;
             foreach (Control c in new Control[] { _tests, _run, _showAll, _previous, _next }) { c.Visible = false; }
             _refresh.Visible = canRefresh;
             _cards.Message = message;
@@ -268,7 +283,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _focus.Clear();
             IClashStore<ModelItem> store = ClashLoader.Store(doc);
             _reader = new PanelReader<ModelItem>(store, new NavisModel(doc), ClashArgs.FindTest(store.Tests(), id));
-            foreach (Control c in new Control[] { _tests, _refresh, _run, _showAll, _previous, _next }) { c.Visible = true; }
+            foreach (Control c in new Control[] { _tests, _refresh, _run, _showAll, _previous, _next, _rules }) { c.Visible = true; }
             _list.Set(new List<PanelGroup<ModelItem>>());
             _cards.Message = "Reading\u2026";
             _summary.Text = "Reading clashes";
@@ -314,13 +329,79 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private void Regroup()
         {
-            _list.Set(PanelGrouping.Build(_reader.Clashes));
+            Document doc = Current();
+            if (doc == null) { return; }
+            _rulesSeen = ClashRulesStore.Changes;
+            ClashRulesFile file = NavisRules.For(doc).Load();
+            string test = TestName();
+            var rules = new PanelRules<ModelItem>(file.Rules, test, new NavisSetStore(doc), new NavisModel(doc));
+            bool ruled = rules.Ruled;
+            string problem = file.Problem;
+            List<PanelGroup<ModelItem>> groups;
+            try { groups = rules.Build(_reader.Clashes); }
+            catch (Exception ex)
+            {
+                // Most likely a search set of a rule could not be run: show the clashes without priorities and say why.
+                Logger.Error("nw", "Applying the clash rules: " + ex);
+                problem = "The rules could not be applied: " + ex.Message;
+                ruled = false;
+                groups = PanelGrouping.Build(_reader.Clashes);
+            }
+            _list.Set(groups, ruled, rules.MarksAttention);
             int open = 0;
             foreach (PanelClash<ModelItem> c in _reader.Clashes) { if (c.Open) { open++; } }
             _summary.Text = _list.Summary;
             _detail.Text = _reader.Total.ToString("N0", CultureInfo.CurrentCulture) + (_reader.Total == 1 ? " clash" : " clashes") + " in this test, "
                 + open.ToString("N0", CultureInfo.CurrentCulture) + " open.";
             _cards.Message = _reader.Total == 0 ? "This test has no results. Press Run again." : _list.Rows.Count == 0 ? "Everything here is approved or resolved." : null;
+
+            // The path in use is always shown: on the line when there are rules, else in its tooltip.
+            if (problem != null) { RulesLine(problem, problem, true); }
+            else if (!ruled) { RulesLine("No priority rules set for this project", file.Path ?? "", false); }
+            else if (rules.MissingSets.Count > 0)
+            {
+                string missing = "Search set not found: " + string.Join(", ", rules.MissingSets.ToArray()) + ". Rules: " + file.Path;
+                RulesLine(missing, missing, true);
+            }
+            else { RulesLine("Rules: " + file.Path, file.Path, false); }
+        }
+
+        private void RulesLine(string text, string tip, bool warning)
+        {
+            _rulesLine.Text = text;
+            _rulesLine.ForeColor = warning ? PanelTheme.Warning : PanelTheme.Muted;
+            _rulesTip.SetToolTip(_rulesLine, tip);
+        }
+
+        private string TestName()
+        {
+            int i = _tests.SelectedIndex;
+            return i >= 0 && i < _entries.Count ? _entries[i].Name : "";
+        }
+
+        private void EditRules()
+        {
+            Document doc = Current();
+            if (doc == null || _busy) { return; }
+            _busy = true;
+            try
+            {
+                using (var window = new RulesWindow(NavisRules.For(doc)))
+                {
+                    window.ShowDialog();
+                    if (window.Saved) { NavisRules.Audit(doc, window.File); }
+                }
+            }
+            finally { _busy = false; }
+            RegroupIfRead();
+        }
+
+        /// <summary>After the rules changed: only when a test has been read completely.</summary>
+        private void RegroupIfRead()
+        {
+            if (_reader == null || !_reader.Finished || _busy) { return; }
+            Regroup();
+            _cards.Rebuild();
         }
 
         // ------------------------------------------------------------------ cards

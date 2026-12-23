@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace BIMRadar.Mcp.Navisworks.Pure
 {
-    /// <summary>A row of the list: a card, or (Group null) the "N lower priority groups" line.</summary>
+    /// <summary>A row of the list: a card, or (Group null) the "No rule" heading.</summary>
     public struct PanelRow<T> where T : class
     {
         public PanelGroup<T> Group;
@@ -14,14 +14,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     public sealed class PanelList<T> where T : class
     {
         private IList<PanelGroup<T>> _groups = new List<PanelGroup<T>>();
+        private bool _attention;
 
         public readonly List<PanelRow<T>> Rows = new List<PanelRow<T>>();
-        public bool LowExpanded { get; private set; }
         /// <summary>Key of the open card, or null.</summary>
         public string OpenKey { get; private set; }
 
-        public int LowCount { get; private set; }
-        public int HighCount { get; private set; }
+        /// <summary>Cards without a priority although rules apply: they stand under their own heading, never hidden.</summary>
+        public int NoRuleCount { get; private set; }
+        public int AttentionCount { get; private set; }
 
         public PanelGroup<T> Open
         {
@@ -41,89 +42,65 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
         }
 
-        public void Set(IList<PanelGroup<T>> groups)
+        /// <param name="groups">As <see cref="PanelGrouping.Build{T}"/> ordered them.</param>
+        /// <param name="ruled">Priority rules apply to this test.</param>
+        /// <param name="attention">The rules mark at least one priority as needing attention.</param>
+        public void Set(IList<PanelGroup<T>> groups, bool ruled = false, bool attention = false)
         {
             _groups = groups;
-            LowCount = 0;
-            HighCount = 0;
+            _attention = ruled && attention;
+            NoRuleCount = 0;
+            AttentionCount = 0;
+            Rows.Clear();
             foreach (PanelGroup<T> g in groups)
             {
-                if (g.Priority == PanelPriority.Low) { LowCount++; }
-                if (g.Priority == PanelPriority.High) { HighCount++; }
+                if (ruled && g.Priority == null)
+                {
+                    if (NoRuleCount++ == 0) { Rows.Add(new PanelRow<T>()); }
+                }
+                if (g.Priority != null && g.Priority.NeedsAttention) { AttentionCount++; }
+                Rows.Add(new PanelRow<T> { Group = g });
             }
             if (Open == null) { OpenKey = null; }
-            else if (Open.Priority == PanelPriority.Low) { LowExpanded = true; }
-            Layout();
         }
 
         public void Clear()
         {
             OpenKey = null;
-            LowExpanded = false;
             Set(new List<PanelGroup<T>>());
-        }
-
-        public void ToggleLow()
-        {
-            LowExpanded = !LowExpanded;
-            if (!LowExpanded && Open != null && Open.Priority == PanelPriority.Low) { OpenKey = null; }
-            Layout();
         }
 
         public void Select(string key) { OpenKey = key; }
 
         public void Close() { OpenKey = null; }
 
-        /// <summary>Previous / Next: the neighbouring card (+1 or -1), opening the lower priority ones when reached.</summary>
+        /// <summary>Previous / Next: the neighbouring card (+1 or -1).</summary>
         public PanelGroup<T> Step(int direction)
         {
             if (_groups.Count == 0) { return null; }
             int at = -1;
             for (int i = 0; i < _groups.Count; i++) { if (_groups[i].Key == OpenKey) { at = i; break; } }
             int next = at < 0 ? 0 : Math.Max(0, Math.Min(_groups.Count - 1, at + direction));
-            PanelGroup<T> group = _groups[next];
-            OpenKey = group.Key;
-            if (group.Priority == PanelPriority.Low && !LowExpanded)
-            {
-                LowExpanded = true;
-                Layout();
-            }
-            return group;
+            OpenKey = _groups[next].Key;
+            return _groups[next];
         }
 
-        private void Layout()
+        public string NoRuleText { get { return "No rule (" + Count(NoRuleCount) + ")"; } }
+
+        private static string Count(int groups)
         {
-            Rows.Clear();
-            bool lowHeader = false;
-            foreach (PanelGroup<T> g in _groups)
-            {
-                if (g.Priority == PanelPriority.Low)
-                {
-                    if (!lowHeader) { Rows.Add(new PanelRow<T>()); lowHeader = true; }
-                    if (!LowExpanded) { break; }
-                }
-                Rows.Add(new PanelRow<T> { Group = g });
-            }
+            return groups.ToString("N0", CultureInfo.InvariantCulture) + (groups == 1 ? " group" : " groups");
         }
 
-        public string LowText
-        {
-            get
-            {
-                return (LowExpanded ? "Hide " : "Show ") + LowCount.ToString("N0", CultureInfo.InvariantCulture)
-                    + (LowCount == 1 ? " lower priority group" : " lower priority groups");
-            }
-        }
-
-        /// <summary>"122 groups, 3 need attention".</summary>
+        /// <summary>"122 groups", with "3 need attention" only when the rules mark a priority so.</summary>
         public string Summary
         {
             get
             {
                 if (_groups.Count == 0) { return "No open clashes in this test."; }
-                string groups = _groups.Count.ToString("N0", CultureInfo.InvariantCulture) + (_groups.Count == 1 ? " group" : " groups");
-                return groups + (HighCount == 0 ? ", none urgent" : ", " + HighCount.ToString("N0", CultureInfo.InvariantCulture)
-                    + (HighCount == 1 ? " needs attention" : " need attention"));
+                if (!_attention) { return Count(_groups.Count); }
+                return Count(_groups.Count) + (AttentionCount == 0 ? ", none need attention"
+                    : ", " + AttentionCount.ToString("N0", CultureInfo.InvariantCulture) + (AttentionCount == 1 ? " needs attention" : " need attention"));
             }
         }
     }

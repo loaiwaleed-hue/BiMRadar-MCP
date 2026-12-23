@@ -5,25 +5,16 @@ A docked panel for coordinators: clash results as a short list of problems. No A
 ## Where it lives
 - `DockPanePlugin` in the **main** plugin (`src/BIMRadar.Mcp.Navisworks/Viewer/`), so it also loads in Simulate, where it shows "Clash results need Navisworks Manage." No Clash type is referenced there: the panel gets the `IClashStore` adapter from the clash DLL through `ClashLoader`, as the tools do. No new file in the bundle except two icons.
 - **WinForms, not WPF.** WPF would need an `ElementHost`, its known keyboard-focus trouble inside a host window, and a second UI framework that cannot even be type-checked here. The cards are one hand-drawn control (`CardList`), which also gives virtualisation for free: only visible rows are drawn.
-- All logic without a screen is in `Pure/Panel*.cs` and unit-tested: reading, grouping, priority, list state, row positions, writes.
+- All logic without a screen is in `Pure/Panel*.cs` and unit-tested: reading, grouping, list state, row positions, writes.
 
 ## Cards
 - One card per (level, main run or element, the other side's category). Only open clashes (not Resolved, not Approved) count; a card with none disappears.
-- The **main** side is: the one with a `System Name` (category `Element` or `Element Properties`); else the service (ducts, pipes, trays, conduits, their fittings, equipment); else the one that is not structure; else the one that is in more open clashes.
+- The **main** side is: the one with a `System Name` (category `Element` or `Element Properties`); else the service (ducts, pipes, trays, conduits, their fittings, equipment); else the one that is in more open clashes.
 - A run is the system name plus its source file; without a system name, the element (as for `group_by_element`).
-- Titles: "<run or element> through <category>" for a service meeting structure, walls, floors, roofs or ceilings, else "against". Missing data is said plainly ("Unnamed item", "second item not reported"), and a level is shown only when the file has one. A card about a single element shows its Revit id, to tell equal names apart.
+- Titles: "<run or element> through <category>" for a service meeting walls, floors, roofs or ceilings, else "against". Missing data is said plainly ("Unnamed item", "second item not reported"), and a level is shown only when the file has one. A card about a single element shows its Revit id, to tell equal names apart.
 
-## Priority (one place: `PriorityRules`)
-| Priority | Rule, first that matches |
-|---|---|
-| High | deepest overlap 100 mm or more |
-| High | a structural category is involved and overlap 25 mm or more |
-| Medium | a structural category is involved and the items overlap at all |
-| Medium | overlap 25 mm or more |
-| Medium | 10 or more different element pairs |
-| Low | everything else (also clearance results with no overlap, and unknown depth) |
-
-Structural categories are the English Revit names Structural Framing, Columns, Foundations, Connections, Trusses, Stiffeners, Rebar. Floors and walls are not counted (the file does not say whether they are structural). Localised exports will not match. The tooltip gives the reason. "N need attention" counts High.
+## Priority
+The first version had built-in thresholds and a list of structural categories. The owner decided there are no fixed priority rules; both are removed. See [N3b-clash-rules.md](N3b-clash-rules.md).
 
 ## 3D view
 - Opening a card: every root item grey and 85 % see-through, the group's item 2 elements green, item 1 elements red (the clash test's sides, as in Clash Detective, whichever side names the card), all as **temporary** overrides.

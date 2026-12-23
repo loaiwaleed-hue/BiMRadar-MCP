@@ -12,7 +12,7 @@ namespace BIMRadar.Mcp.Navisworks
     /// The only code that touches the Sets API (assumptions: docs/verification/N2.md). Edits go through
     /// DocumentSelectionSets; items are looked up again by position after an edit. Main thread only.
     /// </summary>
-    internal sealed class NavisSetStore : ISetStore<ModelItem>
+    internal sealed class NavisSetStore : ISetStore<ModelItem>, ISetContents<ModelItem>
     {
         private readonly Document _doc;
 
@@ -81,6 +81,12 @@ namespace BIMRadar.Mcp.Navisworks
         {
             var item = (SelectionSet)Item(set);
             return item.HasSearch ? item.Search.FindAll(_doc, false).Count : item.ExplicitModelItems.Count;
+        }
+
+        public IEnumerable<ModelItem> ItemsOf(SetNode set)
+        {
+            var item = (SelectionSet)Item(set);
+            return item.HasSearch ? item.Search.FindAll(_doc, false) : item.ExplicitModelItems;
         }
 
         public void SaveSearchSet(IList<string> folder, string name, SearchSpec spec)

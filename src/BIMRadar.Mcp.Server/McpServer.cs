@@ -20,12 +20,12 @@ namespace BIMRadar.Mcp.Server
             + "then call the Revit tools, for example get_project_info. If your client does not show the Revit tools directly, "
             + "use list_revit_tools to see them and call_revit_tool to run one by name. "
             + "Navisworks tools are separate: use list_navisworks_tools and call_navisworks_tool. One Revit and one Navisworks "
-            + "session can be attached at the same time.";
+            + "session can be attached at the same time. clash_to_revit takes Navisworks clash results to their elements in Revit.";
 
         private static readonly string[] OwnToolNames =
         {
             "list_sessions", "attach_session", "list_revit_tools", "call_revit_tool",
-            "list_navisworks_tools", "call_navisworks_tool"
+            "list_navisworks_tools", "call_navisworks_tool", "clash_to_revit"
         };
 
         private readonly HostClient _revit;
@@ -172,6 +172,7 @@ namespace BIMRadar.Mcp.Server
             list.Add(CallRevitToolTool());
             list.Add(ListNavisworksToolsTool());
             list.Add(CallNavisworksToolTool());
+            list.Add(ClashToRevitTool());
             foreach (object t in _revit.Tools)
             {
                 string name = HostClient.ToolName(t);
@@ -315,6 +316,58 @@ namespace BIMRadar.Mcp.Server
             return d;
         }
 
+        private static Dictionary<string, object> ClashToRevitTool()
+        {
+            Func<string, string, Dictionary<string, object>> prop = (type, description) =>
+                new Dictionary<string, object> { { "type", type }, { "description", description } };
+            var props = new Dictionary<string, object>
+            {
+                { "test", prop("string", "Clash test name or id.") },
+                { "result_ids", new Dictionary<string, object>
+                    {
+                        { "type", "array" }, { "minItems", 1 }, { "maxItems", ClashToRevit.MaxResults },
+                        { "items", new Dictionary<string, object> { { "type", "string" } } },
+                        { "description", "Clash result ids from get_clash_results." }
+                    }
+                },
+                { "action", new Dictionary<string, object>
+                    {
+                        { "type", "string" }, { "enum", new List<object> { "find", "select", "show_3d", "color" } }, { "default", "find" }
+                    }
+                },
+                { "dry_run", prop("boolean", "show_3d and color: true (default) previews, false applies. select applies unless dry_run is true.") },
+                { "view_id", new Dictionary<string, object>
+                    {
+                        { "type", new List<object> { "integer", "string" } }, { "description", "color only: the view to colour (default: the active view)." }
+                    }
+                },
+                { "view_name", prop("string", "show_3d only: name of the new view.") },
+                { "document_map", prop("object", "Only when a source file is not recognised: {\"source file name\": \"Revit document title\"}.") }
+            };
+            var d = new Dictionary<string, object>();
+            d["name"] = "clash_to_revit";
+            d["description"] = "Takes up to " + ClashToRevit.MaxResults + " Navisworks clash results to Revit. find (default) reports for item1 and item2: "
+                + "found, not_found, document_not_open or linked_model_not_open, with the Revit document, category and label. select selects the "
+                + "elements in Revit; show_3d creates a 3D view with a section box around them; color paints item1 red and item2 yellow in the active view. "
+                + "Needs a Navisworks Manage session and the models open as the active document of running Revit sessions. Revit's own write "
+                + "switches and undo apply.";
+            d["inputSchema"] = new Dictionary<string, object>
+            {
+                { "type", "object" },
+                { "properties", props },
+                { "required", new List<object> { "test", "result_ids" } },
+                { "additionalProperties", false }
+            };
+            return d;
+        }
+
+        private object RunClashToRevit(Dictionary<string, object> args)
+        {
+            bool failed;
+            Dictionary<string, object> data = new ClashToRevit(_revit, _navisworks, Environment.UserName).Run(args, out failed);
+            return ToolResult(PrettyJson.Format(data), data, failed);
+        }
+
         // ------------------------------------------------------------------ tools/call
 
         private object CallTool(Dictionary<string, object> prms)
@@ -344,6 +397,7 @@ namespace BIMRadar.Mcp.Server
                     case "call_revit_tool": return CallAppToolByName(_revit, args);
                     case "list_navisworks_tools": return ListAppTools(_navisworks);
                     case "call_navisworks_tool": return CallAppToolByName(_navisworks, args);
+                    case "clash_to_revit": return RunClashToRevit(args);
                     default: return CallRevitTool(name, args);
                 }
             }

@@ -169,6 +169,11 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(1, ClashQueries<Node>.GetResults(store, m, new PathCache(), CA("test", "t1", "group", "old"), ScanBudget.Default())["total"], "group");
                 Equal(2, ClashQueries<Node>.GetResults(store, m, new PathCache(), CA("test", "t1", "group", ""), ScanBudget.Default())["total"], "ungrouped");
                 Throws<RpcException>(() => ClashQueries<Node>.GetResults(store, m, new PathCache(), CA("test", "nope"), ScanBudget.Default()));
+
+                string id = (string)Dicts(page, "results")[0]["id"];
+                var only = ClashQueries<Node>.GetResults(store, m, new PathCache(), CA("test", "t1", "result_ids", L(id, "nope")), ScanBudget.Default());
+                Equal(1, only["total"], "result_ids filter");
+                Equal(id, Dicts(only, "results")[0]["id"], "the asked result");
             });
 
             Add("clash: a slow page is cut short and says where to continue", () =>

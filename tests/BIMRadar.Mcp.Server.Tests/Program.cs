@@ -30,6 +30,7 @@ namespace BIMRadar.Mcp.Server.Tests
             RegisterReconnect();
             RegisterMetaTools();
             RegisterMultiApp();
+            RegisterClashToRevit();
             RegisterRetarget();
             RegisterStdio();
             RegisterClaudeConfig();

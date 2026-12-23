@@ -12,7 +12,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             "Lists the Clash Detective tests: id, name, status, last run and result counts by status (New, Active, Reviewed, Approved, Resolved). Paged.";
 
         public const string GetResultsDescription =
-            "Results of one clash test, paged, optionally filtered by status and group: id, name, status, group, distanceMm, centerMm, "
+            "Results of one clash test, paged, optionally filtered by status, group and result ids: id, name, status, group, distanceMm, centerMm, "
             + "item1 and item2 (item id, name, class, Revit elementId / uniqueId when the file carries them), assignedTo and comments.";
 
         public const string RunTestDescription =
@@ -47,6 +47,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             var props = new Dictionary<string, object> { { "test", Str("Test name or id.") } };
             Filter(props);
+            props["result_ids"] = Ids();
             Paging(props, 50);
             return Obj(props, "test");
         }

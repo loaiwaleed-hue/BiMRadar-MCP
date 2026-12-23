@@ -172,8 +172,19 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             ClashTestEntry test = ClashArgs.FindTest(store.Tests(), wanted);
             double mm = LengthUnits.RequireMillimetres(store.Units);
 
+            // Optional: only these results (ids that are not in the test are simply not returned).
+            HashSet<string> only = null;
+            object raw;
+            if (args.TryGetValue("result_ids", out raw) && raw != null)
+            {
+                only = new HashSet<string>(ClashArgs.ResultIds(args), StringComparer.OrdinalIgnoreCase);
+            }
+
             var matching = new List<ClashResultEntry>();
-            foreach (ClashResultEntry r in store.Results(test)) { if (filter.Matches(r)) { matching.Add(r); } }
+            foreach (ClashResultEntry r in store.Results(test))
+            {
+                if (filter.Matches(r) && (only == null || (r.Id != null && only.Contains(r.Id)))) { matching.Add(r); }
+            }
 
             PageWindow page = PageWindow.Create(args, matching.Count, DefaultResultLimit, MaxResultLimit);
             var locator = new ItemLocator<T>(model, cache);

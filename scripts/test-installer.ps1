@@ -9,6 +9,8 @@
   a running Revit or Claude Desktop (fake processes) blocks Setup and install.ps1 with a clear exit code and log line and a clean
   run then succeeds, Claude not detected still gets the config, read-back verification (incl. a failure), repair on a second run,
   settings.json defaults (all four on when missing, an existing file untouched), install.log content.
+  N1e: a fake Navisworks Manage 2025 gets the bundle with only its component, bound to its API version; a running fake
+  Roamer.exe blocks Setup and install.ps1; repair re-binds; uninstall removes the bundle. Needs the .NET SDK and the repo.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
@@ -54,6 +56,35 @@ $fakeRevit = Join-Path $env:ProgramFiles 'Autodesk\Revit 2025'
 New-Item -ItemType Directory -Force -Path $fakeRevit | Out-Null
 New-Item -ItemType File -Force -Path (Join-Path $fakeRevit 'Revit.exe') | Out-Null
 $addin2024 = Join-Path $env:APPDATA 'Autodesk\Revit\Addins\2024\BIMRadar.Mcp.addin'
+
+# pretend Navisworks Manage 2025 is installed: an empty Roamer.exe and a stand-in API DLL whose version differs from the one the
+# release bundle carries (22.0.0.0), so binding to the "installed" version is visible. 2024 stays "not installed".
+$fakeNw = Join-Path $env:ProgramFiles 'Autodesk\Navisworks Manage 2025'
+$nwApiVersion = '22.5.1.0'
+$stubOut = Join-Path $env:RUNNER_TEMP 'fake-navisworks-api'
+$stubProject = Join-Path $PSScriptRoot '..\src\Navisworks.Api.Stubs\Navisworks.Api.Stubs.csproj'
+dotnet build $stubProject -c Release --nologo -p:NavisworksYear=2025 "-p:AssemblyVersion=$nwApiVersion" -o $stubOut
+Assert ($LASTEXITCODE -eq 0) 'stand-in Navisworks API built'
+New-Item -ItemType Directory -Force -Path $fakeNw | Out-Null
+New-Item -ItemType File -Force -Path (Join-Path $fakeNw 'Roamer.exe') | Out-Null
+Copy-Item (Join-Path $stubOut 'Autodesk.Navisworks.Api.dll') $fakeNw -Force
+$bundle = Join-Path $env:APPDATA 'Autodesk\ApplicationPlugins\BIMRadar.Mcp.bundle'
+$bundleDll = Join-Path $bundle 'Contents\v22\BIMRadar.Mcp.Navisworks.dll'
+function Get-BoundVersion([string]$dll) {
+    $asm = [System.Reflection.Assembly]::Load([System.IO.File]::ReadAllBytes($dll))
+    return ($asm.GetReferencedAssemblies() | Where-Object { $_.Name -eq 'Autodesk.Navisworks.Api' }).Version.ToString()
+}
+function Assert-Bundle([string]$what) {
+    Assert (Test-Path (Join-Path $bundle 'PackageContents.xml')) "$what : bundle installed"
+    foreach ($dll in 'BIMRadar.Mcp.Navisworks.dll', 'BIMRadar.Mcp.Navisworks.Clash.dll') {
+        Assert ((Get-BoundVersion (Join-Path $bundle "Contents\v22\$dll")) -eq $nwApiVersion) "$what : $dll bound to the installed API version"
+    }
+    Assert (@(Get-ChildItem (Join-Path $bundle 'Contents') -Directory).Count -eq 1) "$what : only the 2025 folder"
+    $xml = [xml](Get-Content (Join-Path $bundle 'PackageContents.xml') -Raw)
+    $components = @($xml.ApplicationPackage.Components)
+    Assert ($components.Count -eq 1 -and $components[0].ComponentEntry.ModuleName -like '*/v22/*') "$what : only the 2025 component"
+    Assert (@(Get-ChildItem $bundle -Recurse -Filter 'Autodesk.*').Count -eq 0) "$what : no Autodesk file in the bundle"
+}
 
 # a Claude config that already holds another server and settings
 New-Item -ItemType Directory -Force -Path $cfgDir, (Split-Path $settings) | Out-Null
@@ -193,11 +224,41 @@ Assert ((Run-Setup 'addin2025,claude') -eq 0) 'setup over an all-off file with a
 Assert ([System.IO.File]::ReadAllText($settings) -eq $editedOff) 'an all-off file the user touched is kept (all off)'
 Remove-Item "$settings.bak" -Force -ErrorAction SilentlyContinue
 
+# 4g. Navisworks: only the selected, detected years; a running Navisworks blocks; a second run repairs
+Assert (-not (Test-Path $bundle)) 'no Navisworks bundle while no Navisworks task was selected'
+Assert ((Run-Setup 'addin2025,nw2024,nw2025,claude') -eq 0) 'setup with Navisworks 2025 exits 0'
+Assert-Bundle 'setup'
+Assert ((LogText) -match 'Navisworks years found: 2025 \(Manage') 'install.log lists the Navisworks years found'
+Assert ((LogText) -match '--install-navisworks: exit code 0') 'install.log has the Navisworks result'
+Remove-Item $bundleDll -Force
+Assert ((Run-Setup 'addin2025,nw2025,claude') -eq 0) 'repair run with Navisworks exits 0'
+Assert-Bundle 'repair'
+
+$cfgBefore = Get-Content $cfg -Raw
+Remove-Item $bundleDll -Force
+$fakeRoamer = Start-Fake (Join-Path $env:RUNNER_TEMP 'fake-roamer\Roamer.exe') 'navisworks'
+try {
+    Assert ((Run-Setup 'addin2025,nw2025,claude') -eq 1) 'Setup refuses to install while Navisworks is running (exit code 1)'
+    Assert ((LogText) -match 'Navisworks running') 'install.log says Navisworks is running'
+    Assert (-not (Test-Path $bundleDll)) 'the bundle was not touched while Navisworks was running'
+    Assert ((Get-Content $cfg -Raw) -eq $cfgBefore) 'nothing was changed while Navisworks was running'
+    & $script -Silent -NoPyRevit
+    Assert ($LASTEXITCODE -eq 3) 'install.ps1 -Silent exits 3 while Navisworks is running'
+    $p = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+    Start-Sleep -Seconds 5
+    Assert ((Test-Path $plainExe) -and (Test-Path $bundle)) 'uninstall refuses while Navisworks is running'
+    Assert (-not $fakeRoamer.HasExited) 'Navisworks was not closed'
+} finally { Stop-Fake $fakeRoamer }
+Assert ((Run-Setup 'addin2025,nw2025,claude') -eq 0) 'a clean run succeeds once Navisworks is closed'
+Assert-Bundle 'after closing Navisworks'
+
 # 5. uninstall
 $unins = Join-Path $app 'unins000.exe'
 Assert (Test-Path $unins) 'uninstaller present'
 Start-Process $unins -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait | Out-Null
 for ($i = 0; $i -lt 60 -and (Test-Path $addinManifest); $i++) { Start-Sleep -Seconds 1 }
+for ($i = 0; $i -lt 60 -and (Test-Path $bundle); $i++) { Start-Sleep -Seconds 1 }
+Assert (-not (Test-Path $bundle)) 'Navisworks bundle removed'
 Assert (-not (Test-Path $addinManifest)) 'add-in manifest removed'
 Assert (-not (Test-Path $addinDll)) 'add-in DLL removed'
 Assert (-not (Test-Path (Join-Path $addinFolder2025 'Microsoft.CodeAnalysis.dll'))) 'Roslyn DLLs removed with the add-in'
@@ -212,15 +273,24 @@ Assert ((Test-Path $addinManifest) -and (Test-Path $addinDll)) 'install.ps1 inst
 Assert (-not (Test-Path $addin2024)) 'install.ps1 skipped Revit 2024 (not found)'
 Assert ((Read-Cfg).mcpServers.bimradar.command -eq $plainExe) 'install.ps1 connected Claude'
 Assert ((Read-Cfg).mcpServers.other.command -eq 'npx') 'install.ps1 kept the other server'
+Assert-Bundle 'install.ps1 (auto-detected)'
+Remove-Item $bundle -Recurse -Force
+& $script -Silent -NoPyRevit -Navisworks @()
+Assert (($LASTEXITCODE -eq 0) -and -not (Test-Path $bundle)) 'install.ps1 -Navisworks @() installs no bundle'
+& $script -Silent -NoPyRevit -Navisworks 2024, 2025
+Assert ($LASTEXITCODE -eq 0) 'install.ps1 -Navisworks 2024,2025 exits 0 (2024 not found is skipped)'
+Assert-Bundle 'install.ps1 -Navisworks'
 & $script -Silent
 Assert (@((Read-Cfg).mcpServers.PSObject.Properties).Count -eq 2) 'install.ps1 re-run: still two servers'
 & $script -Uninstall -Silent
 Assert ($LASTEXITCODE -eq 0) 'install.ps1 -Uninstall exits 0'
 Assert (-not (Test-Path $addinManifest)) 'install.ps1 -Uninstall removed the add-in'
+Assert (-not (Test-Path $bundle)) 'install.ps1 -Uninstall removed the Navisworks bundle'
 Assert (-not ((Read-Cfg).mcpServers.PSObject.Properties.Name -contains 'bimradar')) 'install.ps1 -Uninstall removed only bimradar'
 Assert ((Read-Cfg).mcpServers.other.command -eq 'npx') 'other server still kept'
 Assert (Test-Path $settings) 'settings kept without -RemoveData'
 
 Remove-Item $fakeRevit -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item $fakeRevit2027 -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $fakeNw -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host 'Installer smoke test passed.'

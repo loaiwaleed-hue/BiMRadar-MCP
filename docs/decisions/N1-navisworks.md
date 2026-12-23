@@ -42,4 +42,4 @@ Rejected:
 
 ## Not in N1a
 
-Installer support (N1e); until then, `navisworks/install-navisworks.ps1` from the release zip.
+Installer support came later: `N1e-installer.md`.

@@ -49,7 +49,7 @@ Open `claude_desktop_config.json` again (also the Store location `%LOCALAPPDATA%
 3. With both running, the message names both and shows both parts. With only one running, only that part is shown.
 4. Nothing is closed by Setup. After you quit Claude from the tray and click Retry, the wizard continues.
 5. The same Retry / Cancel message appears when you start the **uninstaller** while Revit or Claude Desktop runs.
-6. Silent: `BIMRadar-MCP-Setup-<version>.exe /VERYSILENT` with Claude running exits at once (exit code 1) and `install.log` says "Revit/Claude running"; `install.ps1 -Silent` exits with code 3.
+6. Silent: `BIMRadar-MCP-Setup-<version>.exe /VERYSILENT` with Claude running exits at once (exit code 1) and `install.log` says "Revit/Navisworks/Claude running"; `install.ps1 -Silent` exits with code 3.
 7. (Safety net) If the server exe is somehow in use, Setup still installs to `server\v<version>` and points the config there.
 
 ## 7. Colleague PC (the dev.65 case: BIMRadar missing in Claude)
@@ -79,5 +79,15 @@ Close Claude Desktop, then run from PowerShell with the installed exe:
 ## 10. Silent route
 Unzip `BIMRadar-MCP-<version>.zip`; `.\install.ps1 -Silent` and `.\install.ps1 -Uninstall -Silent` do the same as the wizard (no questions).
 
-## 11. Report back
+## 11. Navisworks (N1e; PC with Navisworks Manage or Simulate)
+CI only uses a fake install, so this is the first real check. Note the Navisworks products and years on the PC.
+1. Tasks page: group "Navisworks plugin" has 2022-2027; installed years are ticked and say (Manage), (Simulate) or (Manage and Simulate); the others are greyed out with "(Navisworks 20xx not found)". `install.log` line "Navisworks years found" shows the right folders (detection from the registry is **to verify**).
+2. After install: `%APPDATA%\Autodesk\ApplicationPlugins\BIMRadar.Mcp.bundle` holds only `Contents\v<year-2003>` for the ticked years, and `PackageContents.xml` lists only those. `install.log` says "plugin bound to ..." and "--install-navisworks: exit code 0".
+3. Start Navisworks: the BIMRadar MCP commands are on the Tool Add-ins tab, and Claude can call `get_document_info`. Then follow N1a-N1c checklists.
+4. With Navisworks open, run Setup and the uninstaller: "Please close Navisworks before ...", "Save your work and close Navisworks, then click Retry."; Navisworks is not closed. `install.ps1 -Silent` exits 3.
+5. Run Setup again (repair): the bundle is rebuilt and bound again. Untick one of two years: only the ticked one stays. (Unticking every year leaves an existing bundle as it is.)
+6. Install into a custom folder, if you have such a PC: the year is still found.
+7. Uninstall: the bundle folder is gone.
+
+## 12. Report back
 Which steps passed, anything greyed out wrongly (a Revit year or pyRevit not detected correctly), Windows version, Claude Desktop flavour (installer or Store).

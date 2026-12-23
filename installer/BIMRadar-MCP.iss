@@ -52,6 +52,12 @@ Name: "addin2024"; Description: "Revit 2024 add-in"; GroupDescription: "Revit ad
 Name: "addin2025"; Description: "Revit 2025 add-in"; GroupDescription: "Revit add-in (one for each Revit year found):"
 Name: "addin2026"; Description: "Revit 2026 add-in"; GroupDescription: "Revit add-in (one for each Revit year found):"
 Name: "addin2027"; Description: "Revit 2027 add-in"; GroupDescription: "Revit add-in (one for each Revit year found):"
+Name: "nw2022"; Description: "Navisworks 2022 plugin"; GroupDescription: "Navisworks plugin (one for each Navisworks year found):"
+Name: "nw2023"; Description: "Navisworks 2023 plugin"; GroupDescription: "Navisworks plugin (one for each Navisworks year found):"
+Name: "nw2024"; Description: "Navisworks 2024 plugin"; GroupDescription: "Navisworks plugin (one for each Navisworks year found):"
+Name: "nw2025"; Description: "Navisworks 2025 plugin"; GroupDescription: "Navisworks plugin (one for each Navisworks year found):"
+Name: "nw2026"; Description: "Navisworks 2026 plugin"; GroupDescription: "Navisworks plugin (one for each Navisworks year found):"
+Name: "nw2027"; Description: "Navisworks 2027 plugin"; GroupDescription: "Navisworks plugin (one for each Navisworks year found):"
 Name: "pyrevit"; Description: "pyRevit extension"; GroupDescription: "pyRevit:"; Flags: unchecked; Check: PyRevitFound
 Name: "claude"; Description: "Connect BIMRadar to Claude (also when Claude Desktop is not installed yet)"; GroupDescription: "Claude:"
 
@@ -61,6 +67,8 @@ Source: "{#StageDir}\server\BIMRadar.Mcp.Server.exe"; DestDir: "{code:ServerDir}
 Source: "{#StageDir}\claude-desktop.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; The same helper, extracted to {tmp} before anything is installed: it detects a running Claude Desktop in InitializeSetup.
 Source: "{#StageDir}\claude-desktop.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+; Navisworks detection (shared with install.ps1), also run before anything is installed.
+Source: "{#StageDir}\navisworks-detect.ps1"; Flags: dontcopy
 ; Revit add-in: manifest + every DLL of the matching year (the add-in, the code engine's compiler and Roslyn: they must sit in the same folder).
 ; Revit 2027 gets its own manifest (add-in dependency isolation), installed under the usual name.
 Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2022"; Flags: ignoreversion; Tasks: addin2022
@@ -75,6 +83,8 @@ Source: "{#StageDir}\addin\BIMRadar.Mcp.addin"; DestDir: "{userappdata}\Autodesk
 Source: "{#StageDir}\addin\R26\*.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2026\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2026
 Source: "{#StageDir}\addin\BIMRadar.Mcp.R27.addin"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2027"; DestName: "BIMRadar.Mcp.addin"; Flags: ignoreversion; Tasks: addin2027
 Source: "{#StageDir}\addin\R27\*.dll"; DestDir: "{userappdata}\Autodesk\Revit\Addins\2027\BIMRadar.Mcp"; Flags: ignoreversion; Tasks: addin2027
+; Navisworks: the whole release bundle as the source. The server exe then builds the per-user bundle from it with only the selected years and binds them to the installed API (InstallNavisworks below).
+Source: "{#StageDir}\navisworks\BIMRadar.Mcp.bundle\*"; DestDir: "{app}\navisworks\BIMRadar.Mcp.bundle"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: nw2022 nw2023 nw2024 nw2025 nw2026 nw2027
 ; pyRevit extension (carries the DLLs of every year in bin\R<yy>)
 Source: "{#StageDir}\pyrevit\BIMRadar-MCP.extension\*"; DestDir: "{userappdata}\pyRevit\Extensions\BIMRadar-MCP.extension"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: pyrevit
 
@@ -86,6 +96,7 @@ Root: HKCU; Subkey: "Software\BIMRadar\Mcp"; ValueType: dword; ValueName: "PyRev
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\server"
 Type: filesandordirs; Name: "{app}\tools"
+Type: filesandordirs; Name: "{app}\navisworks"
 
 [Run]
 ; Ticked by default: after Setup, start Claude Desktop so it loads the new connection. Setup never closes Claude itself.
@@ -106,6 +117,9 @@ var
   ClaudeReport: String;
   SettingsNote: String;
   ClaudeErrorPage: TOutputMsgWizardPage;
+  NavisDir: array[0..5] of String;      // per year (index year - 2022): folder holding Roamer.exe; empty = not found
+  NavisProduct: array[0..5] of String;  // 'Manage', 'Simulate' or 'Manage and Simulate'
+  NavisFailed: Boolean;
 
 // ------------------------------------------------------------------ install log (%LOCALAPPDATA%\BIMRadar\Mcp\install.log)
 
@@ -172,6 +186,42 @@ begin
     end;
 end;
 
+// The detection rules live in one script, shared with install.ps1 (registry, then uninstall entries, then Program Files).
+procedure DetectNavisworks;
+var
+  Code, I, P, Y: Integer;
+  OutFile, Line, Found: String;
+  Lines: TArrayOfString;
+begin
+  Found := '';
+  try
+    ExtractTemporaryFile('navisworks-detect.ps1');
+    OutFile := ExpandConstant('{tmp}\navisworks-found.txt');
+    DeleteFile(OutFile);
+    if not Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\navisworks-detect.ps1') + '" -OutFile "' + OutFile + '"',
+                '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      InstallLog('Navisworks detection failed, exit code ' + IntToStr(Code));
+    if LoadStringsFromFile(OutFile, Lines) then
+      for I := 0 to GetArrayLength(Lines) - 1 do
+      begin
+        Line := Trim(Lines[I]);
+        P := Pos('|', Line);
+        if P = 0 then Continue;
+        Y := StrToIntDef(Copy(Line, P - 4, 4), 0);   // by position before the separator: skips a byte order mark
+        if (Y < 2022) or (Y > 2027) then Continue;
+        Delete(Line, 1, P);
+        P := Pos('|', Line);
+        if P = 0 then Continue;
+        NavisProduct[Y - 2022] := Copy(Line, 1, P - 1);
+        NavisDir[Y - 2022] := Copy(Line, P + 1, Length(Line));
+        Found := Found + IntToStr(Y) + ' (' + NavisProduct[Y - 2022] + ': ' + NavisDir[Y - 2022] + ') ';
+      end;
+  except
+    InstallLog('Navisworks detection failed: ' + GetExceptionMessage);
+  end;
+  InstallLog('Navisworks years found: ' + Found);
+end;
+
 function ProcessRunning(const ImageName: String): Boolean;
 var
   Code: Integer;
@@ -198,29 +248,36 @@ begin
   Result := ClaudeDesktopFound;
 end;
 
-// ------------------------------------------------------------------ "close Revit and Claude Desktop first"
+// ------------------------------------------------------------------ "close Revit, Navisworks and Claude Desktop first"
 
-function RunningNames(RevitOn, ClaudeOn: Boolean): String;
+function JoinName(const List, Name: String): String;
+begin
+  if List = '' then Result := Name else Result := List + ', ' + Name;
+end;
+
+function RunningNames(RevitOn, NavisOn, ClaudeOn: Boolean): String;
 begin
   Result := '';
   if RevitOn then Result := 'Revit';
-  if ClaudeOn then
-  begin
-    if Result <> '' then Result := Result + ', ';
-    Result := Result + 'Claude Desktop';
-  end;
+  if NavisOn then Result := JoinName(Result, 'Navisworks');
+  if ClaudeOn then Result := JoinName(Result, 'Claude Desktop');
 end;
 
-function BlockMessage(RevitOn, ClaudeOn: Boolean; const Verb: String): String;
+function BlockMessage(RevitOn, NavisOn, ClaudeOn: Boolean; const Verb: String): String;
 var
   Who: String;
+  P: Integer;
 begin
-  if RevitOn and ClaudeOn then Who := 'Revit and Claude Desktop'
-  else if RevitOn then Who := 'Revit'
-  else Who := 'Claude Desktop';
-  Result := 'Please close ' + Who + ' before ' + Verb + '. Running now: ' + RunningNames(RevitOn, ClaudeOn) + '.';
+  // "A", "A and B" or "A, B and C"
+  Who := RunningNames(RevitOn, NavisOn, ClaudeOn);
+  P := Length(Who);
+  while (P > 0) and (Who[P] <> ',') do P := P - 1;
+  if P > 0 then Who := Copy(Who, 1, P - 1) + ' and' + Copy(Who, P + 1, Length(Who));
+  Result := 'Please close ' + Who + ' before ' + Verb + '. Running now: ' + RunningNames(RevitOn, NavisOn, ClaudeOn) + '.';
   if RevitOn then
     Result := Result + #13#10#13#10 + 'Save your work and close Revit, then click Retry.';
+  if NavisOn then
+    Result := Result + #13#10#13#10 + 'Save your work and close Navisworks, then click Retry.';
   if ClaudeOn then
     Result := Result + #13#10#13#10 + 'Claude Desktop is still running in the background. Closing its window is not enough. To close it fully:' + #13#10
       + '  1. Right-click the Claude icon next to the clock (taskbar, bottom right; click ^ if you don''t see it) and choose Quit / Exit.' + #13#10
@@ -229,10 +286,10 @@ begin
       + 'Then click Retry.';
 end;
 
-// True when Setup may go on. Silent: never waits, logs and refuses. Interactive: Retry / Cancel until both are closed.
+// True when Setup may go on. Silent: never waits, logs and refuses. Interactive: Retry / Cancel until all are closed.
 function AppsClosed(const Script, Verb: String; Silent: Boolean): Boolean;
 var
-  RevitOn, ClaudeOn: Boolean;
+  RevitOn, NavisOn, ClaudeOn: Boolean;
   Started: Cardinal;
   Quick: Integer;
 begin
@@ -241,18 +298,19 @@ begin
   while True do
   begin
     RevitOn := ProcessRunning('Revit.exe');
+    NavisOn := ProcessRunning('Roamer.exe');
     ClaudeOn := ClaudeDesktopRunning(Script);
-    if (not RevitOn) and (not ClaudeOn) then Exit;
+    if (not RevitOn) and (not NavisOn) and (not ClaudeOn) then Exit;
 
-    InstallLog('Cannot continue: ' + RunningNames(RevitOn, ClaudeOn) + ' running. Close it and run Setup again.');
+    InstallLog('Cannot continue: ' + RunningNames(RevitOn, NavisOn, ClaudeOn) + ' running. Close it and run Setup again.');
     if Silent then
     begin
-      InstallLog('Silent mode: stopping with exit code 1 (Revit/Claude running).');
+      InstallLog('Silent mode: stopping with exit code 1 (Revit/Navisworks/Claude running).');
       Result := False;
       Exit;
     end;
     Started := WinTicks;
-    if MsgBox(BlockMessage(RevitOn, ClaudeOn, Verb), mbError, MB_RETRYCANCEL) <> IDRETRY then
+    if MsgBox(BlockMessage(RevitOn, NavisOn, ClaudeOn, Verb), mbError, MB_RETRYCANCEL) <> IDRETRY then
     begin
       Result := False;
       Exit;
@@ -261,7 +319,7 @@ begin
     if WinTicks - Started < 300 then Quick := Quick + 1 else Quick := 0;
     if Quick >= 3 then
     begin
-      InstallLog('Message boxes are suppressed: stopping (Revit/Claude running).');
+      InstallLog('Message boxes are suppressed: stopping (Revit/Navisworks/Claude running).');
       Result := False;
       Exit;
     end;
@@ -357,7 +415,7 @@ begin
   WizardForm.TasksList.ItemCaption[Idx] := Caption + Note;
 end;
 
-// Only Revit years are greyed out. "Connect BIMRadar to Claude" is NEVER greyed out or skipped: the config is written to the standard
+// Only Revit and Navisworks years are greyed out. "Connect BIMRadar to Claude" is NEVER greyed out or skipped: the config is written to the standard
 // location (and every Store package location found) even when Claude Desktop is not installed yet.
 procedure PrepareTasksPage;
 var
@@ -366,6 +424,12 @@ begin
   for Y := 2022 to 2027 do
     if not RevitFound(Y) then
       GreyOut('Revit ' + IntToStr(Y) + ' add-in', '  (Revit ' + IntToStr(Y) + ' not found)');
+  for Y := 2022 to 2027 do
+    if NavisDir[Y - 2022] = '' then
+      GreyOut('Navisworks ' + IntToStr(Y) + ' plugin', '  (Navisworks ' + IntToStr(Y) + ' not found)')
+    else if TaskIndex('Navisworks ' + IntToStr(Y) + ' plugin') >= 0 then
+      WizardForm.TasksList.ItemCaption[TaskIndex('Navisworks ' + IntToStr(Y) + ' plugin')] :=
+        'Navisworks ' + IntToStr(Y) + ' plugin (' + NavisProduct[Y - 2022] + ')';
 end;
 
 procedure InitializeWizard;
@@ -373,7 +437,7 @@ begin
   ClaudeErrorPage := CreateOutputMsgPage(wpInfoAfter, 'BIMRadar could not connect to Claude',
     'The files are installed, but the connection to Claude is not working yet.', 'x');
   if FileExists(ExpandConstant('{localappdata}\BIMRadar\Mcp\unins000.exe')) then
-    WizardForm.WelcomeLabel2.Caption := 'BIMRadar MCP is already installed on this PC. Running Setup again repairs it: the files, the Revit add-in, the Claude connection and the settings file (a settings file that already exists is kept as it is).'
+    WizardForm.WelcomeLabel2.Caption := 'BIMRadar MCP is already installed on this PC. Running Setup again repairs it: the files, the Revit add-in, the Navisworks plugin, the Claude connection and the settings file (a settings file that already exists is kept as it is).'
       + #13#10#13#10 + WizardForm.WelcomeLabel2.Caption;
 end;
 
@@ -384,7 +448,7 @@ end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoTasksInfo + NewLine + NewLine + 'Before you click Install: Revit and Claude Desktop must be closed. Setup checks this and never closes them for you.';
+  Result := MemoTasksInfo + NewLine + NewLine + 'Before you click Install: Revit, Navisworks and Claude Desktop must be closed. Setup checks this and never closes them for you.';
   if WizardIsTaskSelected('claude') then
     Result := Result + NewLine + NewLine + 'BIMRadar will be added to the Claude Desktop configuration, then Setup reads it back to check it. You can open Claude Desktop from the last page.';
   Result := Result + NewLine + NewLine + 'Log of this Setup: ' + InstallLogPath;
@@ -422,6 +486,8 @@ begin
       if WizardIsTaskSelected('addin' + IntToStr(Y)) then AnyAddin := True;
     if AnyAddin then
       Note := Note + #13#10#13#10 + 'Revit asks once about an unsigned add-in: choose Always Load.';
+    if NavisFailed then
+      Note := Note + #13#10#13#10 + 'The Navisworks plugin could NOT be (fully) installed. Log file: ' + InstallLogPath;
     if SettingsNote <> '' then
       Note := Note + #13#10#13#10 + 'Settings: ' + SettingsNote;
     Note := Note + #13#10#13#10 + 'If BIMRadar does not appear in Claude, run this Setup again.';
@@ -453,6 +519,7 @@ begin
   except
     InstallLog('Could not prepare the Claude Desktop check: ' + GetExceptionMessage);
   end;
+  DetectNavisworks;
   Result := AppsClosed(Script, 'installing', WizardSilent);
   if not Result then InstallLog('Setup did not start.');
 end;
@@ -460,17 +527,18 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Script: String;
-  RevitOn, ClaudeOn: Boolean;
+  RevitOn, NavisOn, ClaudeOn: Boolean;
 begin
   Result := '';
   // Checked again here: Revit or Claude may have been opened while the wizard was open (also covers re-running a repair).
   Script := ExpandConstant('{tmp}\claude-desktop.ps1');
   RevitOn := ProcessRunning('Revit.exe');
+  NavisOn := ProcessRunning('Roamer.exe');
   ClaudeOn := ClaudeDesktopRunning(Script);
-  if RevitOn or ClaudeOn then
+  if RevitOn or NavisOn or ClaudeOn then
   begin
-    InstallLog('Install blocked: ' + RunningNames(RevitOn, ClaudeOn) + ' running.');
-    Result := BlockMessage(RevitOn, ClaudeOn, 'installing') + #13#10#13#10 + '(Then click Next again.)';
+    InstallLog('Install blocked: ' + RunningNames(RevitOn, NavisOn, ClaudeOn) + ' running.');
+    Result := BlockMessage(RevitOn, NavisOn, ClaudeOn, 'installing') + #13#10#13#10 + '(Then click Next again.)';
     Exit;
   end;
   InstallLog('Selected tasks: [' + WizardSelectedTasks(False) + ']');
@@ -551,12 +619,41 @@ begin
     SettingsNote := Lines[0];
 end;
 
+function NavisBundleDir: String;
+begin
+  Result := ExpandConstant('{userappdata}\Autodesk\ApplicationPlugins\BIMRadar.Mcp.bundle');
+end;
+
+// The bundle with the selected years, each bound to its installed API. Running Setup again rebuilds and rebinds it.
+procedure InstallNavisworks;
+var
+  Y, Code: Integer;
+  Years, Report: String;
+begin
+  NavisFailed := False;
+  Years := '';
+  for Y := 2022 to 2027 do
+    if WizardIsTaskSelected('nw' + IntToStr(Y)) and (NavisDir[Y - 2022] <> '') then
+      Years := Years + ' --year "' + IntToStr(Y) + '=' + NavisDir[Y - 2022] + '"';
+  if Years = '' then Exit;
+  Report := ExpandConstant('{tmp}\navisworks-result.txt');
+  DeleteFile(Report);
+  if not Exec(ServerExe(''), '--install-navisworks --quiet --source "' + ExpandConstant('{app}\navisworks\BIMRadar.Mcp.bundle') + '" --target "' + NavisBundleDir + '"'
+              + Years + ' --out "' + Report + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Code := -1;
+  NavisFailed := Code <> 0;
+  InstallLog('--install-navisworks: exit code ' + IntToStr(Code));
+  LogFileLines(Report, '    ');
+  if NavisFailed then InstallLog('RESULT: the Navisworks plugin FAILED to install (see the lines above).');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
     InstallLog('Files installed. Server: ' + ServerExe(''));
     EnsureSettings;
+    InstallNavisworks;
     if WizardIsTaskSelected('claude') then ConnectClaude;
     RemoveOldServerFolders;
     if ClaudeConnected then VerifyClaude;
@@ -580,7 +677,7 @@ begin
     if CompareText(ParamStr(I), Name) = 0 then Result := True;
 end;
 
-// Uninstall follows the same rule as Setup: Revit and Claude Desktop must be closed (Retry / Cancel; silent: stops with a log line).
+// Uninstall follows the same rule as Setup: Revit, Navisworks and Claude Desktop must be closed (Retry / Cancel; silent: stops with a log line).
 function InitializeUninstall: Boolean;
 begin
   Result := AppsClosed(ExpandConstant('{app}\tools\claude-desktop.ps1'), 'uninstalling', UninstallSilent);
@@ -601,14 +698,16 @@ begin
       Exec(Exe, '--unregister-claude', '', SW_HIDE, ewWaitUntilTerminated, Code)
     else
       Log('Server exe not found, Claude config not touched: ' + Exe);
-    // 2. the pyRevit extension folder also holds files pyRevit created (cache), so remove it as a whole
+    // 2. the Navisworks bundle is written by the server exe, not by [Files], so it is removed here
+    DelTree(NavisBundleDir, True, True, True);
+    // 3. the pyRevit extension folder also holds files pyRevit created (cache), so remove it as a whole
     if RegValueExists(HKCU, 'Software\BIMRadar\Mcp', 'PyRevit') then
       DelTree(ExpandConstant('{userappdata}\pyRevit\Extensions\BIMRadar-MCP.extension'), True, True, True);
   end;
 
   if CurUninstallStep = usPostUninstall then
   begin
-    // 3. settings and routines stay unless the user says otherwise
+    // 4. settings and routines stay unless the user says otherwise
     if UninstallSilent then
       Remove := HasParam('/REMOVEDATA')
     else

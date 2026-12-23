@@ -11,8 +11,16 @@ namespace BIMRadar.Mcp.Server
         {
             // Setup / install.ps1 call the exe with --register-claude or --unregister-claude: edit Claude Desktop's
             // config and exit. This must happen before stdout is taken over for the MCP protocol.
-            if (ClaudeCli.IsCliCall(args)) { return RunClaudeCli(args); }
+            if (ClaudeCli.IsCliCall(args))
+            {
+                return RunCli(args, text => ClaudeCli.Run(args, Environment.ProcessPath,
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    DateTime.Now, text));
+            }
             if (NavisworksRetarget.IsCliCall(args)) { return NavisworksRetarget.Run(args, Console.Out); }
+            // Setup / install.ps1 / install-navisworks.ps1: copy the Navisworks bundle and bind it. Reported like the calls above.
+            if (NavisworksBundle.IsCliCall(args)) { return RunCli(args, text => NavisworksBundle.Run(args, text)); }
 
             // stdout is the MCP protocol channel: take it for ourselves and point Console.Out at stderr so that
             // no stray Console.WriteLine can ever corrupt the protocol.
@@ -48,16 +56,14 @@ namespace BIMRadar.Mcp.Server
             return 0;
         }
 
-        private static int RunClaudeCli(string[] args)
+        /// <summary>Runs a one-shot command: its report goes to --out, stdout (unless --quiet) and the server log.</summary>
+        private static int RunCli(string[] args, Func<TextWriter, int> command)
         {
             var text = new StringWriter();
             int rc;
             try
             {
-                rc = ClaudeCli.Run(args, Environment.ProcessPath,
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    DateTime.Now, text);
+                rc = command(text);
             }
             catch (Exception ex)
             {

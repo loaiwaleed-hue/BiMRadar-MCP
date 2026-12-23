@@ -6,25 +6,28 @@ Status: early development.
 
 ## Install
 
-Windows, per user, no administrator rights needed. Revit 2022-2027.
+Windows, per user, no administrator rights needed. Revit 2022-2027, and Navisworks Manage / Simulate 2022-2027 (plugin).
 
 **For the team: run the Setup. If BIMRadar doesn't appear in Claude, run the Setup again.** (Running it again repairs everything.)
 
 1. Download **BIMRadar-MCP-Setup-<version>.exe** from the latest [Release](../../releases).
-2. **Close Revit and Claude Desktop first.** Setup does not close them for you and will not install while they run; it tells you which one is
+2. **Close Revit, Navisworks and Claude Desktop first.** Setup does not close them for you and will not install while they run; it tells you which one is
    still running and has **Retry** and **Cancel** buttons. Claude Desktop keeps running in the tray when you close its window: right-click its icon next to the clock and choose Quit / Exit
    (or Ctrl+Shift+Esc, select Claude, End task).
 3. Run it. **SmartScreen note:** the installer is not code-signed yet, so Windows may say "Windows protected your PC".
    Click **More info**, then **Run anyway**. (Code signing is a later step.)
 4. On the *Select Additional Tasks* page leave these ticked as needed:
    - **Revit add-in** for each Revit year the wizard found (years that are not installed are greyed out).
+   - **Navisworks plugin** for each Navisworks year the wizard found (Manage, Simulate or both; other years are greyed out).
    - **pyRevit extension** (offered only when pyRevit is found).
    - **Connect BIMRadar to Claude**: ticked by default and never greyed out; it also works when Claude Desktop is not installed yet.
 5. On the last page leave **Open Claude Desktop now** ticked. The first time Revit starts, it asks once about an unsigned add-in: choose **Always Load**.
 
 Everything is installed under `%LOCALAPPDATA%\BIMRadar\Mcp\` (the Revit add-in files go to `%APPDATA%\Autodesk\Revit\Addins\<year>\`,
-the pyRevit extension to `%APPDATA%\pyRevit\Extensions\`). Setup writes a log to `%LOCALAPPDATA%\BIMRadar\Mcp\install.log`
+the Navisworks plugin to `%APPDATA%\Autodesk\ApplicationPlugins\BIMRadar.Mcp.bundle`, the pyRevit extension to `%APPDATA%\pyRevit\Extensions\`). Setup writes a log to `%LOCALAPPDATA%\BIMRadar\Mcp\install.log`
 (Revit years found, Claude locations, files written, backups, each step's result). If the Claude connection cannot be made, the wizard shows an error page with the reason and this log path; it never finishes silently.
+
+After a Navisworks update, run Setup again (Navisworks closed): the plugin is bound to the exact Navisworks API version on the PC.
 
 ### What "Connect BIMRadar to Claude" changes
 It adds one entry, `mcpServers.bimradar`, to Claude Desktop's `claude_desktop_config.json`: always `%APPDATA%\Claude\`, and also every Microsoft Store location
@@ -42,17 +45,18 @@ Setup creates the file with every switch on only when it does not exist yet and 
 Other MCP clients, for example Claude Code: `claude mcp add bimradar -- "%LOCALAPPDATA%\BIMRadar\Mcp\server\BIMRadar.Mcp.Server.exe"`.
 
 ### Uninstall
-Windows *Settings > Apps > Installed apps > BIMRadar MCP > Uninstall*. It removes the add-in, the pyRevit extension and only the `bimradar`
+Windows *Settings > Apps > Installed apps > BIMRadar MCP > Uninstall*. It removes the add-in, the Navisworks bundle, the pyRevit extension and only the `bimradar`
 entry of the Claude config. It asks whether to delete your settings, routines and logs as well (default: keep).
 
 ### Silent / scripted install (IT)
 Download `BIMRadar-MCP-<version>.zip`, unzip, then in PowerShell:
 
-    .\install.ps1 -Silent                       # every detected Revit year, pyRevit if found, connect Claude (exit 3 when Revit/Claude run)
+    .\install.ps1 -Silent                       # every detected Revit and Navisworks year, pyRevit if found, connect Claude (exit 3 when Revit/Navisworks/Claude run)
     .\install.ps1 -Silent -Years 2024,2025 -NoPyRevit -NoClaude
+    .\install.ps1 -Silent -Navisworks 2025       # only these Navisworks years (-Navisworks @() for none)
     .\install.ps1 -Uninstall -Silent [-RemoveData]
 
-Silent installs (`/VERYSILENT` or `-Silent`) never wait for you: when Revit or Claude Desktop is running they stop at once, write "Revit/Claude running" to the log and exit with a non-zero code (1 for the wizard, 3 for `install.ps1`).
+Silent installs (`/VERYSILENT` or `-Silent`) never wait for you: when Revit, Navisworks or Claude Desktop is running they stop at once, write "Revit/Navisworks/Claude running" to the log and exit with a non-zero code (1 for the wizard, 3 for `install.ps1`).
 The wizard also takes the usual Inno switches, e.g. `BIMRadar-MCP-Setup-<version>.exe /VERYSILENT /TASKS="addin2025,claude"`
-(task names: `addin2022` ... `addin2027`, `pyrevit`, `claude`).
+(task names: `addin2022` ... `addin2027`, `nw2022` ... `nw2027`, `pyrevit`, `claude`).
 

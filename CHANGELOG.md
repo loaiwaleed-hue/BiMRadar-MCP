@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Added (N1d: clash to Revit, #45; not yet run in Revit or Navisworks)
 - `clash_to_revit`: takes up to 50 Navisworks clash results to the running Revit sessions. Reports each side as found, not found, document not open or linked model not open, and can select the elements, create section-boxed 3D views, or colour item 1 red and item 2 yellow. `show_3d` and `color` preview by default; each change is one undo step per Revit document.
 - `get_clash_results` can be limited to `result_ids`.
+### Added (N1e: installer support for Navisworks, #46; not yet run on a PC with Navisworks)
+- The Setup wizard finds Navisworks Manage / Simulate 2022-2027 and offers one plugin task per year found (others greyed out). It installs the per-user bundle with only the chosen years and binds it to the installed API version; running Setup again repairs and re-binds; uninstall removes the bundle.
+- `install.ps1` does the same for every detected year, or the years in `-Navisworks` (exit code 4 if the plugin cannot be installed). `install-navisworks.ps1` uses the same command (`--install-navisworks` of the server exe).
+- Setup, the uninstaller and `install.ps1` also refuse to run while Navisworks is open ("Save your work and close Navisworks, then click Retry.").
 
 ### Added (N1c: Navisworks clash tools, Manage only, #44; not yet run in Navisworks)
 - `list_clash_tests`, `get_clash_results` (distance and position in mm, items with Revit ids), `run_clash_test`, `set_clash_status`, `assign_clash`, `comment_clash`, `group_clashes` (list, level, grid or item property) and `export_clash_report` (our own HTML / XML, into the BIMRadar exports folder). Writes preview by default. Undo of clash changes is not yet verified; running a test asks for confirmation.

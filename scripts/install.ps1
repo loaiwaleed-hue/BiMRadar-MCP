@@ -8,20 +8,23 @@
     - copies the server to %LOCALAPPDATA%\BIMRadar\Mcp\server (a versioned sub folder when the exe is in use)
     - installs the Revit add-in for every detected Revit year 2022-2027 (or the years in -Years)
     - installs the pyRevit extension when pyRevit is found
+    - installs the Navisworks plugin for every detected Navisworks Manage / Simulate year 2022-2027 (or the years in -Navisworks)
     - connects BIMRadar to Claude Desktop by running  BIMRadar.Mcp.Server.exe --register-claude
       (adds only mcpServers.bimradar, keeps every other setting, makes a timestamped backup first, reads the file back to
       check it; the standard config location plus every Store location is always written, even when Claude is not installed yet)
     - creates settings.json with every switch on when it does not exist yet (an existing file is kept)
     - writes %LOCALAPPDATA%\BIMRadar\Mcp\install.log
-  Running it again repairs everything. It does NOT close anything: Revit and Claude Desktop must be closed first. With -Silent it
-  stops with exit code 3 and a log line when one of them is running; without -Silent it asks you to close it and press Enter to retry.
-  Exit codes: 0 done, 2 the Claude connection failed (see the message and the log), 3 Revit or Claude Desktop is running.
-  Without -Silent it asks before each step. -Uninstall removes the add-in, the extension and only the
+  Running it again repairs everything. It does NOT close anything: Revit, Navisworks and Claude Desktop must be closed first.
+  With -Silent it stops with exit code 3 and a log line when one of them is running; without -Silent it asks you to close it and press Enter to retry.
+  Exit codes: 0 done, 2 the Claude connection failed (see the message and the log), 3 Revit, Navisworks or Claude Desktop is
+  running, 4 the Navisworks plugin could not be installed.
+  Without -Silent it asks before each step. -Uninstall removes the add-in, the Navisworks bundle, the extension and only the
   bimradar entry of the Claude config; settings and routines stay unless -RemoveData is given.
 
 .PARAMETER Silent       No questions; do everything that applies.
 .PARAMETER Uninstall    Remove BIMRadar MCP.
 .PARAMETER Years        Revit years to install for (default: all detected).
+.PARAMETER Navisworks   Navisworks years to install for (default: all detected; -Navisworks @() for none).
 .PARAMETER PyRevit      Install the pyRevit extension even if pyRevit was not detected.
 .PARAMETER NoPyRevit    Never install the pyRevit extension.
 .PARAMETER NoClaude     Do not touch the Claude Desktop config.
@@ -37,6 +40,7 @@ param(
     [switch]$Silent,
     [switch]$Uninstall,
     [int[]]$Years,
+    [int[]]$Navisworks,
     [switch]$PyRevit,
     [switch]$NoPyRevit,
     [switch]$NoClaude,
@@ -61,6 +65,7 @@ $AddinName = 'BIMRadar.Mcp.addin'
 $AddinsRoot = Join-Path $env:APPDATA 'Autodesk\Revit\Addins'
 $ExtensionDir = Join-Path $env:APPDATA 'pyRevit\Extensions\BIMRadar-MCP.extension'
 $AllYears = 2022..2027
+$BundleDir = Join-Path $env:APPDATA 'Autodesk\ApplicationPlugins\BIMRadar.Mcp.bundle'
 
 function Say($text) { Write-Host $text; Write-InstallLog $text }
 
@@ -81,16 +86,18 @@ function Test-ClaudeDesktopRunning {
 function Wait-AppsClosed([string]$verb) {
     while ($true) {
         $revit = [bool](Get-Process -Name Revit -ErrorAction SilentlyContinue)
+        $navis = [bool](Get-Process -Name Roamer -ErrorAction SilentlyContinue)
         $claude = Test-ClaudeDesktopRunning
-        if (-not $revit -and -not $claude) { return }
-        $names = @(); if ($revit) { $names += 'Revit' }; if ($claude) { $names += 'Claude Desktop' }
+        if (-not $revit -and -not $navis -and -not $claude) { return }
+        $names = @(); if ($revit) { $names += 'Revit' }; if ($navis) { $names += 'Navisworks' }; if ($claude) { $names += 'Claude Desktop' }
         Write-InstallLog ('Cannot continue: ' + ($names -join ', ') + ' running.')
         if ($Silent) {
-            Say ('Revit/Claude running: ' + ($names -join ', ') + '. Close it and run this script again (exit code 3).')
+            Say ('Revit/Navisworks/Claude running: ' + ($names -join ', ') + '. Close it and run this script again (exit code 3).')
             exit 3
         }
         Say ("Please close $($names -join ' and ') before $verb. Running now: $($names -join ', ').")
         if ($revit) { Say 'Save your work and close Revit.' }
+        if ($navis) { Say 'Save your work and close Navisworks.' }
         if ($claude) {
             Say 'Claude Desktop is still running in the background. Closing its window is not enough. To close it fully:'
             Say "  1. Right-click the Claude icon next to the clock (taskbar, bottom right; click ^ if you don't see it) and choose Quit / Exit."
@@ -171,6 +178,8 @@ if ($Uninstall) {
         $manifest = Join-Path $AddinsRoot "$y\$AddinName"
         if (Test-Path $manifest) { Remove-Item $manifest -Force -ErrorAction SilentlyContinue; Say "  removed add-in for Revit $y" }
     }
+    if (Test-Path $BundleDir) { Remove-QuietlyDir $BundleDir; Say '  removed Navisworks plugin bundle' }
+    Remove-QuietlyDir (Join-Path $DataRoot 'navisworks')
     if (Test-Path $ExtensionDir) { Remove-QuietlyDir $ExtensionDir; Say '  removed pyRevit extension' }
     Remove-QuietlyDir $ServerRoot
     if ($RemoveData) {
@@ -180,7 +189,7 @@ if ($Uninstall) {
     } else {
         Say "  kept your settings and routines (settings: $env:APPDATA\BIMRadar\Mcp). Use -RemoveData to delete them too."
     }
-    Say 'Done. Restart Claude Desktop (quit it fully from the tray) and Revit.'
+    Say 'Done. Restart Claude Desktop (quit it fully from the tray), Revit and Navisworks.'
     exit 0
 }
 
@@ -260,8 +269,32 @@ if ($doPyRevit) {
     }
 }
 
-# Claude Desktop
+# Navisworks plugin: the server exe copies the chosen years and binds them to the installed API
 $exit = 0
+$nwDetected = @()
+try { $nwDetected = @(& (Join-Path $Here 'navisworks-detect.ps1')) } catch { Say "Navisworks detection failed: $($_.Exception.Message)" }
+Say ('Navisworks years found: ' + $(if ($nwDetected.Count) { ($nwDetected | ForEach-Object { "$($_.Year) ($($_.Product))" }) -join ', ' } else { 'none' }))
+$nwSelected = $nwDetected
+if ($PSBoundParameters.ContainsKey('Navisworks')) {
+    $nwSelected = @($nwDetected | Where-Object { $Navisworks -contains $_.Year })
+    foreach ($y in $Navisworks) {
+        if (@($nwDetected | Where-Object { $_.Year -eq $y }).Count -eq 0) { Say "  Navisworks $y not found; skipped." }
+    }
+}
+if ($nwSelected.Count -gt 0) {
+    $nwOut = Join-Path $env:TEMP ('bimradar-navisworks-' + [guid]::NewGuid().ToString('N') + '.txt')
+    $nwArgs = @('--install-navisworks', '--quiet', '--source', "`"$(Join-Path $Here 'navisworks\BIMRadar.Mcp.bundle')`"",
+        '--target', "`"$BundleDir`"", '--out', "`"$nwOut`"")
+    foreach ($n in $nwSelected) { $nwArgs += @('--year', "`"$($n.Year)=$($n.Dir)`"") }
+    $p = Start-Process -FilePath $serverExe -ArgumentList $nwArgs -Wait -PassThru -NoNewWindow
+    if (Test-Path $nwOut) { Get-Content $nwOut | ForEach-Object { Say "  $_" }; Remove-Item $nwOut -Force -ErrorAction SilentlyContinue }
+    if ($p.ExitCode -ne 0) {
+        $exit = 4
+        Say "FAILED: the Navisworks plugin was not (fully) installed (exit $($p.ExitCode)). The lines above say why. Log: $InstallLog"
+    }
+}
+
+# Claude Desktop
 # settings.json: created with every switch on when missing; an existing file is kept
 $settingsOut = Join-Path $env:TEMP ('bimradar-settings-' + [guid]::NewGuid().ToString('N') + '.txt')
 & $serverExe --ensure-settings --quiet --out $settingsOut

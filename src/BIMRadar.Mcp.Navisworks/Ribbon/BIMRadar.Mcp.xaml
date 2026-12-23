@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BIMRadar ribbon tab of the Navisworks plugin. The tab and button ids must match the attributes in Plugins.cs
+  (RibbonCommands), which give the tab title, button texts, icons and tooltips. To verify live: docs/verification/N1f.md.
+-->
+<RibbonControl x:Uid="BIMRadarRibbon"
+               xmlns="clr-namespace:Autodesk.Windows;assembly=AdWindows"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:local="clr-namespace:Autodesk.Navisworks.Gui.Roamer.AIRLook;assembly=navisworks.gui.roamer">
+  <RibbonTab x:Uid="BIMRadarTab" Id="ID_BIMRadarTab" KeyTip="BR">
+    <RibbonPanel x:Uid="BIMRadarMcpPanel">
+      <RibbonPanelSource x:Uid="BIMRadarMcpPanelSource" KeyTip="M" Title="MCP">
+        <local:NWRibbonButton x:Uid="BIMRadarStart" Id="ID_BIMRadarStart" KeyTip="S"
+                              Size="Large" ShowText="True" Orientation="Vertical" />
+        <local:NWRibbonButton x:Uid="BIMRadarStop" Id="ID_BIMRadarStop" KeyTip="P"
+                              Size="Large" ShowText="True" Orientation="Vertical" />
+        <local:NWRibbonButton x:Uid="BIMRadarStatus" Id="ID_BIMRadarStatus" KeyTip="I"
+                              Size="Large" ShowText="True" Orientation="Vertical" />
+      </RibbonPanelSource>
+    </RibbonPanel>
+  </RibbonTab>
+</RibbonControl>

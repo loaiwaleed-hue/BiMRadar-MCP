@@ -2,7 +2,7 @@
 
 ## Compiling without Navisworks
 
-CI has no Navisworks, and the plugin must derive from real Autodesk base classes (`EventWatcherPlugin`, `AddInPlugin`), so it needs compile-time references.
+CI has no Navisworks, and the plugin must derive from real Autodesk base classes (`EventWatcherPlugin`, `CommandHandlerPlugin`), so it needs compile-time references.
 
 **Chosen: our own reference stubs, then re-target the reference.**
 
@@ -22,12 +22,12 @@ Rejected:
 - If the installed assembly version is not `<major>.0.0.0` and the bundle was copied by hand without the install script, the plugin will not load. Run the script.
 - A Navisworks update that changes the assembly version needs the script run again.
 - Fallback if this fails live: build on a PC with Navisworks, replacing the stub `ProjectReference` by a `Reference` to the installed DLL. The source does not change.
-- Enum values are compiled into callers. The only one used is `AddInLocation.AddIn` (assumed 1). `Units` is only turned into text.
+- Enum values are compiled into callers. None is used by number. `Units` is only turned into text.
 
 ## Plugin shape
 
 - One net48 build per year (`-p:NavisworksYear=`), output `dist/Nw<yy>/`; kept out of the Revit solution.
-- `EventWatcherPlugin` starts the listener at load. Start, Stop and Status are three `AddInPlugin` commands (Tool Add-ins tab). No custom ribbon tab: it needs extra XAML and localisation files and adds risk for no function.
+- `EventWatcherPlugin` starts the listener at load. Start, Stop and Status are buttons on the BIMRadar ribbon tab (N1f-ribbon.md; before N1f they were `AddInPlugin` commands).
 - Pipe `BIMRadarMcp-nw-<pid>`, mutex `Local\BIMRadarMcp-nw-<pid>`. The pipe server and ACL sources are the Revit ones, compiled into both.
 - Main thread: a hidden WinForms control created at load; `BeginInvoke` drains the shared `SerialQueue` (30 s timeout, abandoned requests never run). Posted messages are also delivered while modal dialogs pump messages (unlike Revit's external events), so work is refused as busy while the main window is disabled, and a drain never nests.
 - Writes: `WriteRunner` on one `Document` transaction = one undo step, named `BIMRadar: <action> #<n>`. Navisworks transactions cannot be aborted, so a failure commits and then calls `Rollback()`, only when the top of the undo list is our unique name; otherwise the result says the rollback could not be confirmed. No write tool exists yet.

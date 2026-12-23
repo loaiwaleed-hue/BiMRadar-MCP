@@ -24,6 +24,8 @@ namespace BIMRadar.Mcp.Server.Tests
                         File.WriteAllText(Path.Combine(dir, "BIMRadar.Mcp.Navisworks.dll"), "not an assembly");
                         File.WriteAllText(Path.Combine(dir, "BIMRadar.Mcp.Navisworks.Clash.dll"), "not an assembly");
                     }
+                    string images = Directory.CreateDirectory(Path.Combine(source, "Contents", "v22", "Images")).FullName;
+                    File.WriteAllText(Path.Combine(images, "start16.png"), "png");
                     File.WriteAllText(Path.Combine(source, "PackageContents.xml"),
                         "<ApplicationPackage>" +
                         "<Components><ComponentEntry ModuleName=\"./Contents/v22/BIMRadar.Mcp.Navisworks.dll\"/></Components>" +
@@ -53,6 +55,7 @@ namespace BIMRadar.Mcp.Server.Tests
                     Equal(0, NavisworksBundle.Run(new[] { NavisworksBundle.Flag, "--source", source, "--target", target, "--year", "2025=" + api }, ok), ok.ToString());
                     True(!File.Exists(Path.Combine(target, "old.txt")), "old bundle replaced");
                     True(!Directory.Exists(Path.Combine(target, "Contents", "v23")), "unchosen year not copied");
+                    True(File.Exists(Path.Combine(target, "Contents", "v22", "Images", "start16.png")), "ribbon subfolders copied");
                     string manifest = File.ReadAllText(Path.Combine(target, "PackageContents.xml"));
                     True(manifest.Contains("/v22/") && !manifest.Contains("/v23/"), "manifest lists the chosen year only");
                     foreach (string dll in Directory.GetFiles(Path.Combine(target, "Contents", "v22")))

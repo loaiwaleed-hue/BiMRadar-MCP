@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (N1f: Navisworks ribbon tab, #55; not yet run in Navisworks)
+- Navisworks: Start, Stop and Status are now large buttons with their own icons on a **BIMRadar** ribbon tab (panel MCP), no longer on "Tool add-ins".
+
+### Fixed (N1f)
+- `--install-navisworks` copies the subfolders of each year's plugin folder (ribbon layout and icons).
+
 ### Added (N2: sets, clash tests and recipes, #53; not yet run in Navisworks or Revit)
 - Navisworks: `list_sets`, `create_search_set`, `create_selection_set`, `delete_set`. Writes preview by default.
 - Navisworks Manage: `create_clash_test`, `update_clash_test` and `clash_between` (two searches, one test, one run in one call). Anything that runs a test asks for confirmation.

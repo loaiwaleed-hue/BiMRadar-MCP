@@ -72,12 +72,18 @@ foreach ($yy in $years) {
     "R${yy}: {0} DLLs, {1:N1} MB" -f @(Get-ChildItem (Join-Path $addin "R$yy") -Filter '*.dll').Count, $mb
 }
 
-# Navisworks bundle (plugin and clash DLL per year; never any Autodesk-named assembly)
+# Navisworks bundle (plugin, clash DLL and ribbon files per year; never any Autodesk-named assembly)
 $bundle = Join-Path $DistRoot 'navisworks\BIMRadar.Mcp.bundle'
 foreach ($major in 19..24) {
     foreach ($dll in 'BIMRadar.Mcp.Navisworks.dll', 'BIMRadar.Mcp.Navisworks.Clash.dll') {
         $pluginDll = Join-Path $bundle "Contents\v$major\$dll"
         if (-not (Test-Path $pluginDll)) { throw "Missing build output: $pluginDll" }
+    }
+    $ribbonFiles = @('BIMRadar.Mcp.xaml', 'en-US\BIMRadar.Mcp.xaml', 'en-US\BIMRadar.Mcp.name') +
+        @('start16', 'start32', 'stop16', 'stop32', 'status16', 'status32' | ForEach-Object { "Images\$_.png" })
+    foreach ($name in $ribbonFiles) {
+        $ribbonFile = Join-Path $bundle "Contents\v$major\$name"
+        if (-not (Test-Path $ribbonFile)) { throw "Missing build output: $ribbonFile" }
     }
 }
 $nw = Join-Path $StageDir 'navisworks'

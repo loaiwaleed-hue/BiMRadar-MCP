@@ -299,9 +299,6 @@ namespace Autodesk.Navisworks.Api.DocumentParts
 
 namespace Autodesk.Navisworks.Api.Plugins
 {
-    // Order as documented; the numeric value of AddIn is an assumption to verify (docs/verification/N1a.md).
-    public enum AddInLocation { None, AddIn }
-
     [AttributeUsage(AttributeTargets.Class)]
     public sealed class PluginAttribute : Attribute
     {
@@ -310,19 +307,51 @@ namespace Autodesk.Navisworks.Api.Plugins
         public string ToolTip { get; set; }
     }
 
+    // Ribbon (docs/verification/N1f.md).
     [AttributeUsage(AttributeTargets.Class)]
-    public sealed class AddInPluginAttribute : Attribute
+    public sealed class RibbonLayoutAttribute : Attribute
     {
-        public AddInPluginAttribute(AddInLocation location) { }
+        public RibbonLayoutAttribute(string xamlFile) { }
+    }
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    public sealed class RibbonTabAttribute : Attribute
+    {
+        public RibbonTabAttribute(string id) { }
+        public string Id { get { throw null; } }
+        public string DisplayName { get; set; }
+        public bool LoadForCanExecute { get; set; }
+    }
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    public sealed class CommandAttribute : Attribute
+    {
+        public CommandAttribute(string id) { }
+        public string Id { get { throw null; } }
+        public string Icon { get; set; }
+        public string LargeIcon { get; set; }
+        public string ToolTip { get; set; }
+        public string DisplayName { get; set; }
+        public string ExtendedToolTip { get; set; }
+        public bool CallCanExecute { get; set; }
+    }
+
+    // Not used by the plugin (CanExecuteCommand is not overridden), so whether the real type is a class or a
+    // struct has no effect on the compiled plugin.
+    public class CommandState
+    {
+        public CommandState() { }
+        public CommandState(bool isEnabled) { }
     }
 
     public abstract class Plugin
     {
     }
 
-    public abstract class AddInPlugin : Plugin
+    public abstract class CommandHandlerPlugin : Plugin
     {
-        public abstract int Execute(params string[] parameters);
+        public abstract int ExecuteCommand(string commandId, params string[] parameters);
+        public virtual CommandState CanExecuteCommand(string commandId) { throw null; }
     }
 
     public abstract class EventWatcherPlugin : Plugin

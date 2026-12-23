@@ -114,9 +114,11 @@ namespace BIMRadar.Mcp.Server
                 if (!File.Exists(Path.Combine(from, dll))) { return "the release has no " + dll + " for this year."; }
             }
             Directory.CreateDirectory(to);
-            foreach (string file in Directory.GetFiles(from))
+            // Subfolders too: the ribbon layout is in en-US\ and the icons in Images\.
+            foreach (string file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
             {
-                string copy = Path.Combine(to, Path.GetFileName(file));
+                string copy = Path.Combine(to, Path.GetRelativePath(from, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy));
                 File.Copy(file, copy, true);
                 // A file from a downloaded zip keeps its "from the internet" mark, which stops .NET Framework loading it.
                 if (OperatingSystem.IsWindows()) { File.Delete(copy + ":Zone.Identifier"); }

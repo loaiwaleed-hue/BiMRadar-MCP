@@ -29,8 +29,8 @@ namespace BIMRadar.Mcp.Server
         {
             Id = SessionInfo.NavisworksApp,
             Name = "Navisworks",
-            StartHint = "run 'BIMRadar MCP Start' on the Tool Add-ins tab",
-            StoppedHint = "run 'BIMRadar MCP Start' on the Tool Add-ins tab in Navisworks",
+            StartHint = "click Start on the BIMRadar tab",
+            StoppedHint = "click Start on the BIMRadar tab in Navisworks",
             _processName = "Roamer" // Navisworks Manage and Simulate both run as Roamer.exe
         };
 

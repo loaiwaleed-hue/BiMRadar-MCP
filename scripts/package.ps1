@@ -18,7 +18,8 @@
     addin\BIMRadar.Mcp.addin   addin\BIMRadar.Mcp.R27.addin (Revit 2027 only: add-in dependency isolation, installed as BIMRadar.Mcp.addin)
     addin\R22\*.dll ... addin\R27\*.dll   (every DLL beside BIMRadar.Mcp.Revit.dll: Roslyn must sit in the same folder)
     pyrevit\BIMRadar-MCP.extension\...   (with bin\R22 ... bin\R27 holding the same DLLs)
-    navisworks\BIMRadar.Mcp.bundle\...   navisworks\install-navisworks.ps1   (manual install; not in the wizard yet)
+    navisworks-detect.ps1
+    navisworks\BIMRadar.Mcp.bundle\...   navisworks\install-navisworks.ps1   (the wizard and install.ps1 install the chosen years)
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Version,
@@ -86,6 +87,7 @@ Copy-Item 'deploy\navisworks\install-navisworks.ps1' $nw
 
 Copy-Item 'scripts\install.ps1' $StageDir
 Copy-Item 'scripts\claude-desktop.ps1' $StageDir
+Copy-Item 'scripts\navisworks-detect.ps1' $StageDir
 Set-Content -Path (Join-Path $StageDir 'version.txt') -Value $Version -Encoding ASCII -NoNewline
 
 $zip = Join-Path $OutDir "BIMRadar-MCP-$Version.zip"

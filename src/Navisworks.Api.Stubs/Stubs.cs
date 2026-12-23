@@ -309,6 +309,20 @@ namespace Autodesk.Navisworks.Api.Plugins
         public string ToolTip { get; set; }
     }
 
+    // Dock pane (docs/verification/N3.md). Its other members (Visible, FindPlugin, LoadPlugin) are called by name.
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class DockPanePluginAttribute : Attribute
+    {
+        public DockPanePluginAttribute(int preferredWidth, int preferredHeight) { }
+        public bool FixedSize { get; set; }
+    }
+
+    public abstract class DockPanePlugin : Plugin
+    {
+        public virtual System.Windows.Forms.Control CreateControlPane() { throw null; }
+        public virtual void DestroyControlPane(System.Windows.Forms.Control pane) { throw null; }
+    }
+
     // Ribbon (docs/verification/N1f.md).
     [AttributeUsage(AttributeTargets.Class)]
     public sealed class RibbonLayoutAttribute : Attribute

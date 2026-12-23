@@ -8,6 +8,12 @@
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                xmlns:local="clr-namespace:Autodesk.Navisworks.Gui.Roamer.AIRLook;assembly=navisworks.gui.roamer">
   <RibbonTab x:Uid="BIMRadarTab" Id="ID_BIMRadarTab" KeyTip="BR">
+    <RibbonPanel x:Uid="BIMRadarClashPanel">
+      <RibbonPanelSource x:Uid="BIMRadarClashPanelSource" KeyTip="C" Title="Clashes">
+        <local:NWRibbonButton x:Uid="BIMRadarClashes" Id="ID_BIMRadarClashes" KeyTip="C"
+                              Size="Large" ShowText="True" Orientation="Vertical" />
+      </RibbonPanelSource>
+    </RibbonPanel>
     <RibbonPanel x:Uid="BIMRadarMcpPanel">
       <RibbonPanelSource x:Uid="BIMRadarMcpPanelSource" KeyTip="M" Title="MCP">
         <local:NWRibbonButton x:Uid="BIMRadarStart" Id="ID_BIMRadarStart" KeyTip="S"

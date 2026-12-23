@@ -22,13 +22,15 @@ namespace BIMRadar.Mcp.Navisworks
     }
 
     /// <summary>
-    /// The BIMRadar ribbon tab: panel MCP with Start, Stop and Status. The layout is Ribbon\BIMRadar.Mcp.xaml; its tab and
+    /// The BIMRadar ribbon tab: the Clashes button (shows and hides the panel), and panel MCP with Start, Stop and Status. The layout is Ribbon\BIMRadar.Mcp.xaml; its tab and
     /// button ids must match the ids below (docs/decisions/N1f-ribbon.md). Icon paths are relative to this DLL's folder.
     /// CanExecuteCommand is not overridden: the three buttons are always available (docs/verification/N1f.md).
     /// </summary>
     [Plugin("BIMRadar.Mcp.Ribbon", "BIMR", DisplayName = "BIMRadar MCP")]
     [RibbonLayout("BIMRadar.Mcp.xaml")]
     [RibbonTab(TabId, DisplayName = "BIMRadar")]
+    [Command(ClashesId, DisplayName = "Clashes", Icon = @"Images\clashes16.png", LargeIcon = @"Images\clashes32.png",
+        ToolTip = "Show or hide the Clashes panel")]
     [Command(StartId, DisplayName = "Start", Icon = @"Images\start16.png", LargeIcon = @"Images\start32.png",
         ToolTip = "Start the BIMRadar MCP listener")]
     [Command(StopId, DisplayName = "Stop", Icon = @"Images\stop16.png", LargeIcon = @"Images\stop32.png",
@@ -38,6 +40,7 @@ namespace BIMRadar.Mcp.Navisworks
     public sealed class RibbonCommands : CommandHandlerPlugin
     {
         private const string TabId = "ID_BIMRadarTab";
+        private const string ClashesId = "ID_BIMRadarClashes";
         private const string StartId = "ID_BIMRadarStart";
         private const string StopId = "ID_BIMRadarStop";
         private const string StatusId = "ID_BIMRadarStatus";
@@ -49,6 +52,7 @@ namespace BIMRadar.Mcp.Navisworks
                 string message;
                 switch (commandId)
                 {
+                    case ClashesId: Viewer.ClashPanePlugin.Toggle(); return 0;
                     case StartId: message = Host.Start(); break;
                     case StopId: message = Host.Stop(); break;
                     case StatusId: message = Host.Status(); break;

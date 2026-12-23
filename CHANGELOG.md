@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (N3: Clashes panel in Navisworks; not yet run in Navisworks)
+- A dockable **Clashes** panel with its own ribbon button: pick a test and see the open clashes as a few cards ("Supply Air 6 through structural framing", level, count) with High / Medium / Low priority. A card zooms to the items, shows item 1 red and item 2 green with the rest see-through (temporary colours only), and offers status, assign and comment as one undo step. No AI or server needed. Simulate shows that clash results need Manage.
+
 ### Fixed (after the first live run in Navisworks Manage 2024)
 - Clash comments could not be read (`Comment.CreationDate`). They are now read whatever the date type is; if they cannot be read, the result says `commentsError` instead of showing none, and a missing member is logged once.
 - Navisworks tools refuse unknown arguments and name the expected ones.

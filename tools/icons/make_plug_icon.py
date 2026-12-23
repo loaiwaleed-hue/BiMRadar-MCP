@@ -14,7 +14,7 @@ Writes:
   src/BIMRadar.Mcp.Revit/Resources/stop16.png, stop32.png        (Stop button: same artwork, orange-red male plug, no sparks)
   .../MCP.panel/Start.pushbutton and Stop.pushbutton icon.png / icon.dark.png
   docs/assets/plug-icon-preview.png
-  src/BIMRadar.Mcp.Navisworks/Ribbon/Images/{start,stop,status}{16,32}.png   (only these with --navisworks)
+  src/BIMRadar.Mcp.Navisworks/Ribbon/Images/{clashes,start,stop,status}{16,32}.png   (only these with --navisworks)
 """
 import os
 import sys
@@ -100,6 +100,35 @@ def render(size, outline, variant="plug"):
     return out
 
 
+def render_clashes(size):
+    """The Clashes button: two elements crossing, the slate one and the blue one, with the clash in orange."""
+    k = S / 32.0
+    m = STROKE.get(size, 1.0)
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    def rr(x0, y0, x1, y1, r, fill, lw):
+        d.rounded_rectangle([x0 * k, y0 * k, x1 * k, y1 * k], radius=r * k, fill=fill,
+                            outline=CHARCOAL if lw else None, width=round(lw * m * k))
+
+    rr(2, 11, 30, 21, 2.5, BLUE, 2)     # the run (a duct or pipe)
+    rr(11, 2, 21, 30, 2.5, SLATE, 2)    # the element it goes through
+    rr(11, 11, 21, 21, 1.5, SPARK, 2)   # where they clash
+    if size > 16:
+        rr(14.3, 14.3, 17.7, 17.7, 1.2, GOLD, 0)
+
+    out = im.resize((size, size), Image.LANCZOS)
+    px = out.load()
+    for y in range(size):
+        for x in range(size):
+            r, g, b, a = px[x, y]
+            if a >= 170:
+                px[x, y] = (r, g, b, 255)
+            elif a < 40:
+                px[x, y] = (r, g, b, 0)
+    return out
+
+
 def save(im, path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     im.save(path)
@@ -128,8 +157,10 @@ def preview(path):
 
 
 def navisworks():
-    """Ribbon icons of the Navisworks plugin: Start (blue), Stop (orange), Status (slate)."""
+    """Ribbon icons of the Navisworks plugin: Clashes, Start (blue), Stop (orange), Status (slate)."""
     folder = os.path.join(ROOT, "src", "BIMRadar.Mcp.Navisworks", "Ribbon", "Images")
+    for size in (16, 32):
+        save(render_clashes(size), os.path.join(folder, "clashes%d.png" % size))
     for name, variant in (("start", "plug"), ("stop", "stop"), ("status", "status")):
         for size in (16, 32):
             save(render(size, CHARCOAL, variant), os.path.join(folder, "%s%d.png" % (name, size)))

@@ -240,7 +240,20 @@ namespace BIMRadar.Mcp.Navisworks
         /// <summary>Why there are no clash tools; null when they are loaded.</summary>
         internal static string Note { get; private set; }
 
-        internal static INavisTool[] Load()
+        private static INavisTool[] _tools;
+        private static MethodInfo _store;
+
+        /// <summary>The clash tools; loaded once, by the listener or by the Clashes panel.</summary>
+        internal static INavisTool[] Load() { return _tools ?? (_tools = LoadOnce()); }
+
+        /// <summary>The Clash Detective adapter for the Clashes panel; null when the Clash API is not there.</summary>
+        internal static IClashStore<ModelItem> Store(Document doc)
+        {
+            Load();
+            return _store == null ? null : (IClashStore<ModelItem>)_store.Invoke(null, new object[] { doc });
+        }
+
+        private static INavisTool[] LoadOnce()
         {
             if (!NavisworksProduct.IsManage)
             {
@@ -257,6 +270,7 @@ namespace BIMRadar.Mcp.Navisworks
                 string path = Path.Combine(Path.GetDirectoryName(plugin.Location), FileName);
                 Type type = Assembly.LoadFrom(path).GetType("BIMRadar.Mcp.Navisworks.Clash.ClashToolSet", true);
                 MethodInfo create = type.GetMethod("Create", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                _store = type.GetMethod("Store", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
                 return (INavisTool[])create.Invoke(null, null);
             }
             catch (Exception ex)

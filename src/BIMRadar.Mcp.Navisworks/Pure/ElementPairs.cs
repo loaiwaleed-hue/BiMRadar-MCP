@@ -34,6 +34,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private readonly INavisModel<T> _model;
         private readonly ItemLocator<T> _locator;
         private readonly Dictionary<T, ElementInfo<T>> _known = new Dictionary<T, ElementInfo<T>>();
+        private readonly Dictionary<string, ElementInfo<T>> _byKey = new Dictionary<string, ElementInfo<T>>(StringComparer.Ordinal);
         private IList<ModelEntry<T>> _models;
 
         public ElementResolver(INavisModel<T> model, ItemLocator<T> locator)
@@ -91,6 +92,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 // An item that cannot be addressed stays on its own rather than being merged with others.
                 info.Key = "item|" + (id ?? "?" + _known.Count.ToString(CultureInfo.InvariantCulture));
             }
+            // Pieces of one element share one object (and whatever the caller remembers about it).
+            ElementInfo<T> same;
+            if (_byKey.TryGetValue(info.Key, out same)) { info = same; }
+            else { _byKey[info.Key] = info; }
             _known[item] = info;
             return info;
         }

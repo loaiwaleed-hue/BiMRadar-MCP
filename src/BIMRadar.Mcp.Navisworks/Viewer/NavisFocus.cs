@@ -1,0 +1,92 @@
+using System;
+using System.Collections.Generic;
+using BIMRadar.Mcp.Navisworks.Pure;
+using Autodesk.Navisworks.Api;
+using Application = Autodesk.Navisworks.Api.Application;
+
+namespace BIMRadar.Mcp.Navisworks.Viewer
+{
+    /// <summary>
+    /// What a card does to the 3D view: zoom, item 1 red, item 2 green, the rest grey and see-through. Only
+    /// TEMPORARY overrides (never saved with the file). The members are called by name (docs/verification/N3.md).
+    /// Main thread only.
+    /// </summary>
+    internal sealed class NavisFocus
+    {
+        private const double OthersTransparency = 0.85;
+
+        /// <summary>True while our overrides are on screen: only then is anything reset.</summary>
+        internal bool Active { get; private set; }
+
+        /// <summary>Returns null, or what could not be done in plain words.</summary>
+        internal string Show(Document doc, IList<ModelItem> red, IList<ModelItem> green)
+        {
+            try
+            {
+                Clear();
+                var model = new NavisModel(doc);
+                var roots = Collection(model.Roots);
+                var first = Collection(red);
+                var second = Collection(green);
+                Active = true; // set first: a failure half way must still be cleared by "Show all"
+                Paint(doc, roots, 0.55, 0.60, 0.65, OthersTransparency);
+                // Green first, so that an item on both sides ends up red.
+                Paint(doc, second, 0, 1, 0, 0);
+                Paint(doc, first, 1, 0, 0, 0);
+                Zoom(doc, model, red, green);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Clashes panel: showing the clash failed: " + ex.Message);
+                return "Could not show this in the 3D view: " + ex.Message;
+            }
+        }
+
+        internal void Clear()
+        {
+            if (!Active) { return; }
+            Active = false;
+            try
+            {
+                Document doc = Application.ActiveDocument;
+                if (doc != null && !doc.IsClear) { LooseCall.Invoke(doc.Models, "ResetAllTemporaryMaterials"); }
+            }
+            catch (Exception ex) { Logger.Error("nw", "Clashes panel: resetting the colours failed: " + ex.Message); }
+        }
+
+        private static void Paint(Document doc, ModelItemCollection items, double r, double g, double b, double transparency)
+        {
+            if (items.Count == 0) { return; }
+            Type type = typeof(Application).Assembly.GetType("Autodesk.Navisworks.Api.Color", true);
+            object color = Activator.CreateInstance(type, r, g, b);
+            LooseCall.Invoke(doc.Models, "OverrideTemporaryColor", items, color);
+            LooseCall.Invoke(doc.Models, "OverrideTemporaryTransparency", items, transparency);
+        }
+
+        /// <summary>
+        /// Zooms by selecting the items, focusing on the selection, and putting the user's selection back (a
+        /// selection left in place would hide the red and green under the selection colour).
+        /// </summary>
+        private static void Zoom(Document doc, NavisModel model, IList<ModelItem> red, IList<ModelItem> green)
+        {
+            var before = new List<ModelItem>(model.Selection);
+            var shown = new List<ModelItem>(red);
+            shown.AddRange(green);
+            if (shown.Count == 0) { return; }
+            try
+            {
+                model.Select(shown);
+                LooseCall.Invoke(LooseCall.Get(doc, "ActiveView"), "FocusOnCurrentSelection");
+            }
+            finally { model.Select(before); }
+        }
+
+        private static ModelItemCollection Collection(IEnumerable<ModelItem> items)
+        {
+            var collection = new ModelItemCollection();
+            foreach (ModelItem item in items) { collection.Add(item); }
+            return collection;
+        }
+    }
+}

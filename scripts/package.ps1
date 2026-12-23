@@ -80,7 +80,7 @@ foreach ($major in 19..24) {
         if (-not (Test-Path $pluginDll)) { throw "Missing build output: $pluginDll" }
     }
     $ribbonFiles = @('BIMRadar.Mcp.xaml', 'en-US\BIMRadar.Mcp.xaml', 'en-US\BIMRadar.Mcp.name') +
-        @('start16', 'start32', 'stop16', 'stop32', 'status16', 'status32' | ForEach-Object { "Images\$_.png" })
+        @('clashes16', 'clashes32', 'start16', 'start32', 'stop16', 'stop32', 'status16', 'status32' | ForEach-Object { "Images\$_.png" })
     foreach ($name in $ribbonFiles) {
         $ribbonFile = Join-Path $bundle "Contents\v$major\$name"
         if (-not (Test-Path $ribbonFile)) { throw "Missing build output: $ribbonFile" }

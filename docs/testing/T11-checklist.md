@@ -83,7 +83,7 @@ Unzip `BIMRadar-MCP-<version>.zip`; `.\install.ps1 -Silent` and `.\install.ps1 -
 CI only uses a fake install, so this is the first real check. Note the Navisworks products and years on the PC.
 1. Tasks page: group "Navisworks plugin" has 2022-2027; installed years are ticked and say (Manage), (Simulate) or (Manage and Simulate); the others are greyed out with "(Navisworks 20xx not found)". `install.log` line "Navisworks years found" shows the right folders (detection from the registry is **to verify**).
 2. After install: `%APPDATA%\Autodesk\ApplicationPlugins\BIMRadar.Mcp.bundle` holds only `Contents\v<year-2003>` for the ticked years, and `PackageContents.xml` lists only those. `install.log` says "plugin bound to ..." and "--install-navisworks: exit code 0".
-3. Start Navisworks: the BIMRadar MCP commands are on the Tool Add-ins tab, and Claude can call `get_document_info`. Then follow N1a-N1c checklists.
+3. Start Navisworks: the BIMRadar MCP buttons are on the BIMRadar ribbon tab, and Claude can call `get_document_info`. Then follow N1a-N1c checklists.
 4. With Navisworks open, run Setup and the uninstaller: "Please close Navisworks before ...", "Save your work and close Navisworks, then click Retry."; Navisworks is not closed. `install.ps1 -Silent` exits 3.
 5. Run Setup again (repair): the bundle is rebuilt and bound again. Untick one of two years: only the ticked one stays. (Unticking every year leaves an existing bundle as it is.)
 6. Install into a custom folder, if you have such a PC: the year is still found.

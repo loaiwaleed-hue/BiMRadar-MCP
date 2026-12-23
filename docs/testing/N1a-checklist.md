@@ -6,7 +6,9 @@ Logs: `%LOCALAPPDATA%\BIMRadar\Mcp\logs\mcp-nw-<date>.log`.
 ## A. Loading
 1. The script says which install each year was bound to.
 2. Start Navisworks. No error dialog; the log has "Started"; `%LOCALAPPDATA%\BIMRadar\Mcp\sessions\<pid>.json` has `"app":"navisworks"` and the right `appYear`.
-3. Tool Add-ins tab shows BIMRadar MCP Start, Stop and Status. (Missing: note where they appear; the `AddInLocation` value is assumed.)
+3. Ribbon: a **BIMRadar** tab with panel **MCP** and large Start (blue plug), Stop (orange) and Status (slate) buttons with their icons and tooltips. No BIMRadar entries remain on "Tool add-ins". Each button shows its message.
+   - No tab: note any XAML or plugin error at start-up and send the log. No icons or texts: note which.
+   - Check the oldest and newest year (2027 especially), and once with a non-English UI language if available.
 4. Status shows running and Manage / no Clash API correctly. Stop removes the session file; Start creates it again.
 5. If nothing loads: note whether the log file exists at all, and send any Navisworks error text (`TypeLoadException`, `MissingMethodException`, `FileNotFoundException` name the wrong stub or version).
 

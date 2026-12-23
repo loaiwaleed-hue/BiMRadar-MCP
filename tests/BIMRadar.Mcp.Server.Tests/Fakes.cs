@@ -35,16 +35,23 @@ namespace BIMRadar.Mcp.Server.Tests
         public List<string> ToolNames = new List<string> { "get_project_info" };
         public string RawReplyOverride;
         public Dictionary<string, object> LastArguments;
+        public readonly Dictionary<string, long> TimeoutSeconds = new Dictionary<string, long>();
 
         public IList<object> ListTools()
         {
-            return ToolNames.Select(n => (object)new Dictionary<string, object>
+            var list = ToolNames.Select(n => new Dictionary<string, object>
             {
                 { "name", n },
                 { "description", "desc of " + n },
                 { "inputSchema", new Dictionary<string, object> { { "type", "object" } } },
                 { "readOnly", true }
             }).ToList();
+            foreach (var d in list)
+            {
+                long seconds;
+                if (TimeoutSeconds.TryGetValue((string)d["name"], out seconds)) { d["timeoutSeconds"] = seconds; }
+            }
+            return list.Cast<object>().ToList();
         }
 
         /// <summary>When set, answers every tool call instead of the canned replies.</summary>
@@ -94,12 +101,19 @@ namespace BIMRadar.Mcp.Server.Tests
 
     internal enum DropMode { None, BeforeSend, AfterSend }
 
-    internal sealed class FakeLink : IRevitLink
+    internal sealed class FakeLink : ITimedLink
     {
         private readonly FakeRevit _revit;
         private readonly RpcSession _session;
         public DropMode Drop = DropMode.None;
         public bool Disposed;
+        public readonly List<int> Waits = new List<int>();
+
+        public string Send(string requestLine, int responseTimeoutMs)
+        {
+            Waits.Add(responseTimeoutMs);
+            return Send(requestLine);
+        }
 
         public FakeLink(FakeRevit revit)
         {

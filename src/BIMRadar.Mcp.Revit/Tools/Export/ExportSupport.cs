@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -18,6 +19,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
         internal string FilePattern = "*.*";                 // which files in the folder belong to this export (for finding what was written)
         internal string ScanExistingPattern;                // when the file names are not known in advance: every existing file matching this counts as a possible overwrite
         internal object State;
+        internal bool SingleFile;                           // exactly FileNames[0] must exist and be non-empty afterwards; the result then has path and bytes
         internal Dictionary<string, object> Info = new Dictionary<string, object>();
         internal readonly List<string> Warnings = new List<string>();
     }
@@ -128,11 +130,14 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
 
             Dictionary<string, KeyValuePair<long, long>> before;
             bool success;
+            var clock = new Stopwatch();
             try
             {
                 Directory.CreateDirectory(folder);
                 before = Snapshot(folder, job.FilePattern);
+                clock.Start();
                 success = Perform(doc, job, folder);
+                clock.Stop();
             }
             catch (RpcException) { throw; }
             catch (ToolException) { throw; }
@@ -153,6 +158,18 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
                 throw new ToolException(ErrorCodes.ToolFailed, msg);
             }
 
+            string single = null;
+            if (job.SingleFile)
+            {
+                single = written.FirstOrDefault(p => string.Equals(Path.GetFileName(p), job.FileNames[0], StringComparison.OrdinalIgnoreCase));
+                if (single == null || after[single].Key <= 0)
+                {
+                    string msg = "Revit returned from the export, but " + Path.Combine(folder, job.FileNames[0]) + (single == null ? " was not written." : " is empty.") + " Nothing was changed in the model.";
+                    Log(doc, args, false, "failed", msg);
+                    throw new ToolException(ErrorCodes.ToolFailed, msg);
+                }
+            }
+
             var result = new Dictionary<string, object>();
             result["dryRun"] = false;
             result["tool"] = Name;
@@ -163,6 +180,12 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
             {
                 files.Add(new Dictionary<string, object> { { "path", path }, { "bytes", after[path].Key } });
             }
+            if (single != null)
+            {
+                result["path"] = single;
+                result["bytes"] = after[single].Key;
+            }
+            result["seconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
             result["paths"] = written.Cast<object>().ToList();
             result["files"] = files;
             result["fileCount"] = written.Count;

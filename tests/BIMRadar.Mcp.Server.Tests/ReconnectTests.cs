@@ -24,6 +24,16 @@ namespace BIMRadar.Mcp.Server.Tests
                 Equal(2, revit.Executed, "each call ran once, nothing duplicated");
             });
 
+            Add("forwarding: a tool that reports a long run limit is waited for; others use the default", () =>
+            {
+                var h = new Harness();
+                var revit = h.AddRevit(10, "A", "get_project_info", "export_nwc");
+                revit.TimeoutSeconds["export_nwc"] = 600;
+                True(!Harness.IsError(h.Call("export_nwc")[0]), "long call");
+                True(!Harness.IsError(h.Call("get_project_info")[0]), "short call");
+                Equal("615000", string.Join(",", h.Factory.LastLink.Waits), "only the long tool got its own wait");
+            });
+
             Add("reconnect: connection lost after the send is reported, not retried; the next call reconnects", () =>
             {
                 var h = new Harness();

@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (T57: NWC export and Navisworks file loading, #57; not yet run in Revit or Navisworks)
+- Revit: `export_nwc` (model, 3D view or selection) writes a Navisworks cache file outside any transaction. Needs Autodesk's NWC export utility.
+- Revit: `run_code` takes `transaction: "auto" | "none"`; `none` is for calls Revit only allows with no transaction open, and never changes the model.
+- Navisworks: `open_file` and `append_files` (preview by default, confirmation, no undo).
+- Long tools are waited for up to 10 minutes instead of 45 s; nothing is retried.
+
+### Fixed (T57)
+- `run_code` and routines return anonymous objects as JSON instead of text.
+- `run_code`: `Document.Export` to NWC silently wrote nothing inside the engine's transaction; use `export_nwc` or `transaction: "none"`.
+
 ### Changed (N1f: Navisworks ribbon tab, #55; not yet run in Navisworks)
 - Navisworks: Start, Stop and Status are now large buttons with their own icons on a **BIMRadar** ribbon tab (panel MCP), no longer on "Tool add-ins".
 

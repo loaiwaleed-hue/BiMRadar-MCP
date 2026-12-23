@@ -70,6 +70,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             new ExportPdf(),
             new ExportIfc(),
             new ExportSchedule(),
+            new ExportNwc(),
             new Batch(),
             new RunCode(),
             new ListRoutines(),
@@ -102,6 +103,8 @@ namespace BIMRadar.Mcp.Revit.Tools
                 d["permission"] = PermissionGate.Label(t.Level);
                 d["irreversible"] = t.Irreversible;
                 d["enabled"] = custom != null ? custom.IsEnabled(settings) : PermissionGate.IsOpen(t.Level, settings);
+                var slow = t as ILongRunningTool;
+                if (slow != null) { d["timeoutSeconds"] = slow.RunTimeoutSeconds; }
                 list.Add(d);
             }
             return list;

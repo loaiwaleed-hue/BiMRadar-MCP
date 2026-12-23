@@ -127,6 +127,23 @@ namespace BIMRadar.Mcp.Shared.Tests
                 }
             });
 
+            Add("queue: a started long item is waited for beyond the start limit; one that never started is not", () =>
+            {
+                using (var api = new FakeApiThread())
+                {
+                    object r = api.Queue.Submit("slow", ctx => { Thread.Sleep(600); return (object)"done"; }, 200, 5000);
+                    Equal("done", r, "waited past the start limit");
+                    RpcException late = Throws<RpcException>(() => api.Queue.Submit("slower", ctx => { Thread.Sleep(900); return null; }, 100, 300));
+                    Equal(ErrorCodes.Timeout, late.Code, "run limit");
+                    Thread.Sleep(900);
+                    api.Blocked = true;
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    RpcException busy = Throws<RpcException>(() => api.Queue.Submit("t", ctx => null, 200, 60000));
+                    Equal(ErrorCodes.Busy, busy.Code, "not started is busy");
+                    True(clock.ElapsedMilliseconds < 30000, "did not wait the run limit");
+                }
+            });
+
             Add("queue: the raise is denied -> Busy, nothing runs", () =>
             {
                 using (var api = new FakeApiThread())

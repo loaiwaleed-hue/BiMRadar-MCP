@@ -202,7 +202,7 @@ namespace BIMRadar.Mcp.Server
                     {
                         { "name", name },
                         { "arguments", arguments }
-                    });
+                    }, ResponseWaitMs(name));
                 }
                 catch (LinkBrokenBeforeSendException ex)
                 {
@@ -227,14 +227,33 @@ namespace BIMRadar.Mcp.Server
 
         // ------------------------------------------------------------------ helpers
 
-        private Dictionary<string, object> Rpc(IRevitLink link, string method, Dictionary<string, object> prms)
+        /// <summary>
+        /// How long to wait for this tool's answer when the application reports "timeoutSeconds" for it (its own run
+        /// limit), plus a margin so the application's clear timeout error arrives first. 0 = the link's default.
+        /// </summary>
+        internal int ResponseWaitMs(string name)
+        {
+            foreach (object t in _tools)
+            {
+                object v;
+                if (ToolName(t) == name && ((Dictionary<string, object>)t).TryGetValue("timeoutSeconds", out v) && v is long)
+                {
+                    long seconds = Math.Max(0, Math.Min((long)v, 3600));
+                    return seconds == 0 ? 0 : (int)(seconds + 15) * 1000;
+                }
+            }
+            return 0;
+        }
+
+        private Dictionary<string, object> Rpc(IRevitLink link, string method, Dictionary<string, object> prms, int waitMs = 0)
         {
             var request = new Dictionary<string, object>();
             request["id"] = _nextId++;
             request["method"] = method;
             request["params"] = prms;
 
-            string line = link.Send(Json.Serialize(request));
+            var timed = link as ITimedLink;
+            string line = timed != null && waitMs > 0 ? timed.Send(Json.Serialize(request), waitMs) : link.Send(Json.Serialize(request));
             try
             {
                 var d = Json.Parse(line) as Dictionary<string, object>;

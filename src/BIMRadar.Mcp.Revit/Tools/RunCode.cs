@@ -21,7 +21,7 @@ namespace BIMRadar.Mcp.Revit.Tools
     /// </summary>
     internal sealed class RunCode : ITool
     {
-        private static readonly string[] Allowed = { "source", "modifies_model", "dry_run", "parameters", "acknowledge_risks" };
+        private static readonly string[] Allowed = { "source", "modifies_model", "dry_run", "parameters", "acknowledge_risks", "transaction" };
 
         public string Name { get { return "run_code"; } }
         public bool ReadOnly { get { return false; } }
@@ -39,11 +39,14 @@ namespace BIMRadar.Mcp.Revit.Tools
                      + "SCRIPT SHAPE: 'source' is the BODY of a method that returns object: write statements, optionally 'return <value>;'. Available names: doc (Document), uidoc (UIDocument), uiapp (UIApplication), app (Revit Application), "
                      + "parameters (IDictionary<string, object> from the 'parameters' argument), Param<T>(\"name\", fallback), Id(long) (ElementId on every Revit year), Output.WriteLine(...) and Output.Json(value). "
                      + "Usings in place: System, System.Collections.Generic, System.Linq, System.Text, Autodesk.Revit.DB, Autodesk.Revit.UI; extra 'using X;' lines at the very top are allowed. Use local functions for helpers; async/await is not supported. "
-                     + "The returned value is converted to JSON (numbers, text, lists, dictionaries; ElementId, Element and XYZ are converted; at most about 100000 characters). Revit lengths are in feet. "
+                     + "The returned value is converted to JSON (numbers, text, lists, dictionaries, anonymous objects; ElementId, Element and XYZ are converted; at most about 100000 characters). Revit lengths are in feet. "
                      + "TRANSACTIONS: the engine opens the transaction; the script must NOT start its own Transaction or TransactionGroup (SubTransaction is fine). "
                      + "MODES: modifies_model=false (default) runs inside a transaction group that is always rolled back, so a script that tries to write leaves no change and the result says its changes were discarded. "
                      + "dry_run=true (default) runs the code, rolls everything back and returns the output plus a summary of added, modified and deleted elements. "
                      + "Only modifies_model=true together with dry_run=false applies the changes, as ONE undo step 'BIMRadar: Run code' (one Ctrl+Z); a script error rolls everything back. "
+                     + "NO TRANSACTION: in the modes above a transaction is open, and calls that Revit only allows outside one (Document.Export to NWC, for example) do nothing or fail; prefer the export_* tools. "
+                     + "transaction='none' (only with modifies_model=false) runs the script with no transaction and no group: any model change throws, the script may not use Transaction or TransactionGroup, there is no preview (dry_run must be omitted or false) "
+                     + "and whatever the script does outside the model (files written) is real. Saving, synchronizing or reloading in this mode needs acknowledge_risks=true and cannot be undone. "
                      + "ERRORS: compile errors come back with line and column of YOUR source; run-time exceptions with the line in your source. "
                      + "TIME LIMIT: the call runs on Revit's thread under the 30 s request limit, and the first compile after starting Revit takes a few seconds (later calls use the cache, keyed by the source hash); keep scripts short and bounded, and process large models in several calls. "
                      + "Example: {\"source\":\"var n = new FilteredElementCollector(doc).OfClass(typeof(Wall)).GetElementCount();\\nOutput.WriteLine(\\\"walls: \\\" + n);\\nreturn n;\"}.";
@@ -64,6 +67,11 @@ namespace BIMRadar.Mcp.Revit.Tools
                     { "description", "Values the script reads through 'parameters' or Param<T>(name, fallback): strings, numbers, booleans, lists, objects." }
                 };
                 props["acknowledge_risks"] = Schema.Bool("Set true only after the user has seen the refusal listing risky calls (Process.Start, File.Delete, network ...) and agreed.", false);
+                props["transaction"] = new Dictionary<string, object>
+                {
+                    { "type", "string" }, { "enum", new List<object> { "auto", "none" } }, { "default", "auto" },
+                    { "description", "auto (default): the engine opens the transaction. none: no transaction and no group, for calls Revit only allows outside one; needs modifies_model=false; model changes throw." }
+                };
                 return new Dictionary<string, object>
                 {
                     { "type", "object" },
@@ -87,6 +95,8 @@ namespace BIMRadar.Mcp.Revit.Tools
             internal bool DryRun;
             internal Dictionary<string, object> Parameters;
             internal bool Acknowledge;
+            /// <summary>transaction='none': run with no transaction and no group (never with Modifies).</summary>
+            internal bool NoTransaction;
 
             /// <summary>Name used in messages, results and the audit log.</summary>
             internal string ToolName = "run_code";
@@ -122,6 +132,25 @@ namespace BIMRadar.Mcp.Revit.Tools
             r.Modifies = Arg.Flag(args, "modifies_model", false);
             r.DryRun = WriteRunner<UIApplication>.ParseDryRun(args);
             r.Acknowledge = Arg.Flag(args, "acknowledge_risks", false);
+            object mode = Arg.Get(args, "transaction");
+            if (mode != null)
+            {
+                string m = mode as string;
+                if (m != "auto" && m != "none") { throw new RpcException(ErrorCodes.InvalidParams, "'transaction' must be \"auto\" or \"none\"."); }
+                r.NoTransaction = m == "none";
+            }
+            if (r.NoTransaction)
+            {
+                if (r.Modifies)
+                {
+                    throw new RpcException(ErrorCodes.InvalidParams, "transaction='none' is only allowed with modifies_model=false: with no transaction open the model cannot be changed. Use transaction='auto' to change the model.");
+                }
+                if (Arg.Get(args, "dry_run") != null && r.DryRun)
+                {
+                    throw new RpcException(ErrorCodes.InvalidParams, "transaction='none' cannot be previewed (there is nothing to roll back, and files the script writes are real). Omit dry_run or set it to false.");
+                }
+                r.DryRun = false;
+            }
             object p = Arg.Get(args, "parameters");
             if (p != null)
             {
@@ -145,6 +174,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             d["dry_run"] = r.DryRun;
             d["parameter_names"] = names;
             d["acknowledge_risks"] = r.Acknowledge;
+            if (r.NoTransaction) { d["transaction"] = "none"; }
             if (r.AuditExtra != null) { foreach (KeyValuePair<string, object> kv in r.AuditExtra) { d[kv.Key] = kv.Value; } }
             return d;
         }
@@ -182,6 +212,17 @@ namespace BIMRadar.Mcp.Revit.Tools
 
             // 2. best-effort scan for calls that reach outside Revit (not a sandbox)
             IList<DangerFinding> findings = DangerScan.Scan(req.Source);
+            if (req.NoTransaction)
+            {
+                int line = DangerScan.OwnTransactionLine(req.Source);
+                if (line > 0)
+                {
+                    string text = "Not run. transaction='none' does not allow Transaction or TransactionGroup in the script (line " + line + "): it could change the model for good although modifies_model=false. Nothing was run and nothing was changed.";
+                    SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "refused", "own transaction in a no-transaction run", null);
+                    throw new RpcException(ErrorCodes.ToolFailed, text);
+                }
+                foreach (DangerFinding f in DangerScan.ScanNoTransaction(req.Source)) { findings.Add(f); }
+            }
             if (findings.Count > 0 && !req.Acknowledge)
             {
                 string text = "Not run. The script calls APIs that reach outside Revit:\n" + DangerScan.Describe(findings)
@@ -204,6 +245,7 @@ namespace BIMRadar.Mcp.Revit.Tools
                 return CompileFailure(compiled, tool);
             }
 
+            if (req.NoTransaction) { return RunWithoutTransaction(app, doc, req, compiled, audit, findings); }
             Dictionary<string, object> result = req.Modifies && !req.DryRun
                 ? Apply(app, doc, req, compiled, audit, findings)
                 : RunDiscarded(app, doc, req, compiled, audit, findings, settings);
@@ -416,6 +458,53 @@ namespace BIMRadar.Mcp.Revit.Tools
                 + (run != null && !run.Success ? ", " + run.ErrorType : "");
             string status = !ok ? "run_failed" : req.DryRun ? "preview" : "read_only_run";
             string auditProblem = SafetyService.Audit(doc.Title, req.ToolName, audit, req.DryRun, status, summary, null);
+            if (auditProblem != null) { d["auditWarning"] = auditProblem; }
+            return d;
+        }
+
+        // ------------------------------------------------------------------ no transaction: nothing to roll back
+
+        private static Dictionary<string, object> RunWithoutTransaction(UIApplication app, Document doc, RunRequest req, CompileResult compiled,
+            Dictionary<string, object> audit, IList<DangerFinding> findings)
+        {
+            if (doc.IsModifiable)
+            {
+                string text = "Not run: a transaction is already open on the document, so the script cannot run outside one.";
+                SafetyService.Audit(doc.Title, req.ToolName, audit, false, "refused", text, null);
+                throw new RpcException(ErrorCodes.ToolFailed, text);
+            }
+
+            // Revit refuses changes without a transaction. The tracker only reports a change that got through anyway.
+            var tracker = new ChangeTracker(doc);
+            RunResult run;
+            tracker.Start();
+            try { run = ScriptEngine.Run(compiled.Script, app, req.Parameters); }
+            finally { tracker.Stop(); }
+
+            var d = new Dictionary<string, object>();
+            d["tool"] = req.ToolName;
+            d["dryRun"] = false;
+            d["modifiesModel"] = false;
+            d["transaction"] = "none";
+            d["executed"] = true;
+            d["ok"] = run.Success;
+            d["compile"] = CompileInfo(compiled);
+            foreach (KeyValuePair<string, object> kv in RunFields(run)) { d[kv.Key] = kv.Value; }
+            if (!run.Success) { d["error"] = run.ErrorDictionary(); }
+            if (findings.Count > 0) { d["acknowledgedRisks"] = FindingTexts(findings); }
+
+            string note = "Ran with no transaction: nothing is rolled back, so files the script wrote are real"
+                + (run.Success ? "." : ", including any written before it failed.");
+            if (tracker.Total > 0)
+            {
+                d["changes"] = tracker.ToResult();
+                note = "THE MODEL WAS CHANGED (" + tracker.Total + " element(s), see 'changes') although modifies_model=false; check the Undo list. " + note;
+            }
+            d["note"] = note;
+
+            string summary = (run.Success ? "ok" : "failed, " + run.ErrorType) + ", no transaction, " + run.Milliseconds + " ms"
+                + (tracker.Total > 0 ? ", " + tracker.Total + " model change(s)" : "");
+            string auditProblem = SafetyService.Audit(doc.Title, req.ToolName, audit, false, run.Success ? "no_transaction_run" : "run_failed", summary, null);
             if (auditProblem != null) { d["auditWarning"] = auditProblem; }
             return d;
         }

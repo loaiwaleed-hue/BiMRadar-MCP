@@ -28,7 +28,7 @@ namespace BIMRadar.Mcp.Navisworks
                 op.Name, arguments, op.ActionTitle, steps);
         }
 
-        private sealed class DialogConfirm : IConfirm
+        internal sealed class DialogConfirm : IConfirm
         {
             public bool Confirm(string title, string message)
             {

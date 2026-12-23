@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (N1d: clash to Revit, #45; not yet run in Revit or Navisworks)
+- `clash_to_revit`: takes up to 50 Navisworks clash results to the running Revit sessions. Reports each side as found, not found, document not open or linked model not open, and can select the elements, create section-boxed 3D views, or colour item 1 red and item 2 yellow. `show_3d` and `color` preview by default; each change is one undo step per Revit document.
+- `get_clash_results` can be limited to `result_ids`.
+
 ### Added (N1c: Navisworks clash tools, Manage only, #44; not yet run in Navisworks)
 - `list_clash_tests`, `get_clash_results` (distance and position in mm, items with Revit ids), `run_clash_test`, `set_clash_status`, `assign_clash`, `comment_clash`, `group_clashes` (list, level, grid or item property) and `export_clash_report` (our own HTML / XML, into the BIMRadar exports folder). Writes preview by default. Undo of clash changes is not yet verified; running a test asks for confirmation.
 - In Navisworks Simulate the clash tools are absent and `list_navisworks_tools` says why. Update the server together with the plugin.

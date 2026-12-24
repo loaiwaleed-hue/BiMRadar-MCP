@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (T13: pin to ribbon, #36; not yet run in Revit)
+- **Pin to ribbon** in Manage turns a routine or workflow into its own button on the BIMRadar tab: name, icon (12 built-in, or your own PNG) and panel ("My Tools" by default). The same place offers Edit pin and Unpin. A pinned button runs like the dropdown item (questions, confirm, one Ctrl+Z, no AI). Up to 30 pins, per user.
+- A **Reset settings** button in the Settings window: all switches on, team folder kept. It also repairs a damaged `settings.json`.
+
 ### Added (T12: workflows, #35; not yet run in Revit)
 - **Workflows**: several saved routines in one click, without AI, as one undo step; a failing step rolls every step back. They are recipes made of routine steps, listed in the Routines dropdown under "Workflows".
 - A workflow builder in Manage ("Routines | Workflows") with Test run, on/off per step and values that are fixed, asked once, or taken from an earlier step.

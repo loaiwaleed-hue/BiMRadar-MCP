@@ -15,6 +15,7 @@ using BIMRadar.Mcp.Revit.Routines;
 using BIMRadar.Mcp.Shared.Recipes;
 using BIMRadar.Mcp.Shared.Routines;
 using BIMRadar.Mcp.Shared.Workflows;
+using ValueSource = BIMRadar.Mcp.Shared.Workflows.ValueSource;
 
 namespace BIMRadar.Mcp.Revit.RoutineUi
 {

@@ -179,6 +179,62 @@ namespace BIMRadar.Mcp.Shared
             });
         }
 
+        /// <summary>
+        /// The Settings window's "Reset settings": every switch on, the team folder kept. Works on a damaged file too (it is copied to
+        /// settings.json.damaged-&lt;time&gt; first), so nobody has to edit settings.json by hand. Returns null when done, otherwise a message and nothing
+        /// changed. <paramref name="note"/> says anything the person should know.
+        /// </summary>
+        public string Reset(DateTime now, out string note)
+        {
+            note = null;
+            try
+            {
+                if (!File.Exists(_path)) { WriteDefaults(); return null; }
+                string text = File.ReadAllText(_path, Encoding.UTF8);
+                Dictionary<string, object> d;
+                try { d = Json.Parse(text) as Dictionary<string, object>; }
+                catch (JsonParseException) { d = null; }
+
+                bool damaged = d == null;
+                if (damaged)
+                {
+                    string copy = _path + ".damaged-" + now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                    File.Copy(_path, copy, true);
+                    note = "The old file was damaged; a copy is at " + copy + ".";
+                    d = new Dictionary<string, object>();
+                    string team = SalvageTeamFolder(text);
+                    if (team != null) { d["teamRoutinesFolder"] = team; }
+                    else if (text.Contains("teamRoutinesFolder")) { note += " The team folder could not be recovered: set it again."; }
+                }
+
+                d["_note"] = DefaultNote;
+                foreach (string k in Keys) { d[k] = true; }
+                object t;
+                if (d.TryGetValue("teamRoutinesFolder", out t) && !(t is string)) { d = SetTeamKey(d, ""); }
+                string json = Routines.RoutineJson.WriteIndented(d);
+                if (damaged) { ReplaceWith(json, null); }   // the last good .bak stays
+                else { WriteAtomic(json); }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return "settings.json could not be reset (" + ex.GetType().Name + ": " + ex.Message + ")";
+            }
+        }
+
+        /// <summary>The team folder text of a file that no longer parses as a whole; null when it cannot be told.</summary>
+        private static string SalvageTeamFolder(string text)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(text, "\"teamRoutinesFolder\"\\s*:\\s*(\"(?:[^\"\\\\\r\n]|\\\\.)*\")");
+            if (!m.Success) { return null; }
+            try
+            {
+                string value = Json.Parse(m.Groups[1].Value) as string;
+                return string.IsNullOrWhiteSpace(value) || CheckFolderText(value) != null ? null : value;
+            }
+            catch (JsonParseException) { return null; }
+        }
+
         /// <summary>The team folder exactly as it is written in the file (environment variables not expanded); null when there is none or the file cannot be read.</summary>
         public string StoredTeamRoutinesFolder()
         {
@@ -219,7 +275,7 @@ namespace BIMRadar.Mcp.Shared
                 if (!File.Exists(_path)) { Load(); }   // creates the file with the defaults
                 Dictionary<string, object> current;
                 try { current = Json.Parse(File.ReadAllText(_path, Encoding.UTF8)) as Dictionary<string, object>; }
-                catch (JsonParseException ex) { return "settings.json is not valid JSON (" + ex.Message + "), so it was not changed. Fix the file first."; }
+                catch (JsonParseException ex) { return "settings.json is not valid JSON (" + ex.Message + "), so it was not changed. Press Reset settings in " + Switches.Where + "."; }
                 if (current == null) { return "settings.json must contain a JSON object, so it was not changed."; }
 
                 WriteAtomic(Routines.RoutineJson.WriteIndented(change(current)));
@@ -233,11 +289,16 @@ namespace BIMRadar.Mcp.Shared
 
         private void WriteAtomic(string text)
         {
+            ReplaceWith(text, _path + ".bak");
+        }
+
+        private void ReplaceWith(string text, string backup)
+        {
             string temp = _path + ".tmp-" + Guid.NewGuid().ToString("N");
             try
             {
                 File.WriteAllText(temp, text, new UTF8Encoding(false));
-                File.Replace(temp, _path, _path + ".bak");
+                File.Replace(temp, _path, backup);
             }
             finally
             {

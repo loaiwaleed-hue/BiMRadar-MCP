@@ -52,6 +52,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterCodeEngine();
             RegisterRoutines();
             RegisterRoutineUi();
+            RegisterPins();
             RegisterNavisworks();
             RegisterSettingsAndXlsx();
             RegisterNavisworksRead();

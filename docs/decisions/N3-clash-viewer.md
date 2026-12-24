@@ -28,6 +28,6 @@ Status, Assign, Comment reuse the tool write ops through the same runner: settin
 Results are read on the main thread in 50 ms slices on a WinForms timer, with "N of M" and Cancel. Listing the result objects (before the first slice) and a test run are not sliced. After a write the cards are rebuilt from memory, not re-read.
 
 ## Not done
-- **Show in Revit** is left out. The plugin cannot call the MCP server, and doing it here would mean a second pipe client that finds Revit sessions, matches documents and repeats `clash_to_revit`'s rules inside Navisworks. Follow-up: move those rules into `Shared` first. Until then use `clash_to_revit` from the AI client.
+- **Show in Revit** was left out here; added later, see [N3c-show-in-revit.md](N3c-show-in-revit.md).
 - The panel does not notice results changed elsewhere (Clash Detective, the AI tools): press Refresh.
 - No screen-reader support for the hand-drawn cards; Status, Assign and Comment need the mouse.

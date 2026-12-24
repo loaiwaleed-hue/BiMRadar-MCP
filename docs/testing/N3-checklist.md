@@ -42,3 +42,17 @@ Use a **copy** of a model with at least one clash test with results.
 - [ ] Break the file by hand: a clear message, no badges; Save is disabled and nothing overwrites it.
 - [ ] AI: `get_clash_rules`; `save_clash_rules` preview then apply (with `allowWrites` off: refused); the open panel updates.
 - [ ] AI: `clash_between` without tolerance on a matching rule: the preview says which rule gave it. `run_clash_test` with `priority` and `responsible`: the card shows both.
+
+## Show in Revit (N3c; Navisworks 2024 and Revit, BIMRadar started in Revit, Claude closed)
+- [ ] Open a card, press **Show in Revit**: "Looking in Revit…", then "Selected N of M"; Revit comes to the front, the elements are selected and zoomed to. The Navisworks panel stayed usable.
+- [ ] Two sides in two Revit windows: both select; the card says to switch to Revit.
+- [ ] Revit closed: "Revit is not open". Revit open, BIMRadar stopped: "press Start".
+- [ ] Model not open: it is named. Element deleted in Revit: "not found". "N of M" is right.
+- [ ] Model only linked in the open one: the card names the link and the host.
+- [ ] A dialog open in Revit: busy message after about 10 s; Navisworks does not freeze; close it and press again.
+- [ ] Elements in no open view: what Revit asks, and what the panel says meanwhile.
+- [ ] Same model in two Revit windows: the menu lists both; the picked one selects.
+- [ ] Combined NWD, detached model, local copy (`_username`): the right document is chosen.
+- [ ] A card with more than 200 elements: the note appears; time it.
+- [ ] Revit minimised: it is restored. Maximised: it stays maximised.
+- [ ] Panel 280 px wide and 150 % scaling: button and message are readable.

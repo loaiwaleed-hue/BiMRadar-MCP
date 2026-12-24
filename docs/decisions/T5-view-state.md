@@ -7,7 +7,7 @@ T4 has five levels (read, write, delete, export, run_code) and no level for view
 | Tool(s) | Level | Why |
 |---|---|---|
 | list_*, query_elements, get_element, get_selection, get_model_warnings | read | They only read. |
-| select_elements | **read** | Sets the on-screen selection only. No transaction, nothing in Undo, the model cannot change. It is the lowest level that does not modify the model, and it needs no preview because there is nothing to preview. |
+| select_elements | **read** | Sets the on-screen selection (and, with `zoom`, what the view shows) only. No transaction, nothing in Undo, the model cannot change. It is the lowest level that does not modify the model, and it needs no preview because there is nothing to preview. |
 | export_view_image | **read** | Writes one NEW png into `%TEMP%\BIMRadar\Mcp\images\`, never overwrites a file, never touches the model. The `export` level is about *overwriting* exports (`allowExportOverwrite`), which this tool by construction does not do. |
 | isolate_elements, reset_isolate | **write** | Revit needs a transaction for the temporary hide/isolate mode, so they go through the write helper (one undo step, audit, preview). |
 | hide_elements, unhide_elements | **write** | Permanent per-view hide: a real, saved change to the view. |

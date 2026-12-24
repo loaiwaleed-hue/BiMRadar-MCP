@@ -61,6 +61,8 @@ namespace BIMRadar.Mcp.Revit.Ribbon
 
             // The single Routines dropdown (T10): created last so it sits after the buttons above. It works without the listener, so it is not tied to the buttons above.
             RoutinesRibbon.AttachAddin(app, panel, dllPath);
+            // The person's pinned buttons (T13), in their own panels after MCP.
+            PinsRibbon.AttachAddin(app, dllPath);
         }
 
         private static void AddStatusAndSettings(RibbonPanel panel, string dllPath)

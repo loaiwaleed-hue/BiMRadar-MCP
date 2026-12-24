@@ -11,10 +11,12 @@ using TaskDialogIcon = Autodesk.Revit.UI.TaskDialogIcon;
 using TaskDialogResult = Autodesk.Revit.UI.TaskDialogResult;
 using UIApplication = Autodesk.Revit.UI.UIApplication;
 using BIMRadar.Mcp.Revit.CodeEngine;
+using BIMRadar.Mcp.Revit.PinUi;
 using BIMRadar.Mcp.Revit.Ribbon;
 using BIMRadar.Mcp.Revit.Routines;
 using BIMRadar.Mcp.Revit.Safety;
 using BIMRadar.Mcp.Shared;
+using BIMRadar.Mcp.Shared.Pins;
 using BIMRadar.Mcp.Shared.Routines;
 
 namespace BIMRadar.Mcp.Revit.RoutineUi
@@ -71,6 +73,8 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
         private readonly System.Windows.Controls.Primitives.ToggleButton _showRoutines = new System.Windows.Controls.Primitives.ToggleButton { Content = "Routines", IsChecked = true };
         private readonly System.Windows.Controls.Primitives.ToggleButton _showWorkflows = new System.Windows.Controls.Primitives.ToggleButton { Content = "Workflows" };
         private Grid _routinesBody;
+        private PinBar _pinBar;
+        private readonly TextBlock _pinProblem = new TextBlock { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 0, 10), Background = UiTheme.NoteBackground, Foreground = UiTheme.Ink };
         private WorkflowsView _workflows;
         private readonly TextBox _info = UiTheme.MakeBox(true, false);
         private readonly ListBox _messages = new ListBox();
@@ -144,8 +148,11 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
                 bar.Children.Add(side);
             }
             bar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = "Search ", VerticalAlignment = VerticalAlignment.Center, Foreground = UiTheme.Muted }, _search } });
-            Grid.SetRow(bar, 0);
-            root.Children.Add(bar);
+            var header = new StackPanel();
+            header.Children.Add(bar);
+            header.Children.Add(_pinProblem);
+            Grid.SetRow(header, 0);
+            root.Children.Add(header);
 
             // body: list | editor
             var body = new Grid();
@@ -191,6 +198,10 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             buttons.Children.Add(_duplicate);
             buttons.Children.Add(_delete);
             right.Children.Add(buttons);
+            _pinBar = new PinBar(_uiapp);
+            _pinBar.Changed += (text, problem) => { ShowPinProblem(); AddMessage(text, 0, problem); };
+            DockPanel.SetDock(_pinBar, Dock.Bottom);
+            right.Children.Add(_pinBar);
 
             // messages
             _messages.Height = 92;
@@ -271,8 +282,17 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
 
         private static string KeyOf(RoutineEntry e) { return RoutineMenu.KeyOf(e.Store, e.Id); }
 
+        /// <summary>A damaged pin file counts as no pins; it is said here.</summary>
+        private void ShowPinProblem()
+        {
+            string problem = PinsRibbon.Store.Load().Problem;
+            _pinProblem.Text = problem ?? "";
+            _pinProblem.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private void LoadList(string reselectKey)
         {
+            ShowPinProblem();
             try
             {
                 _all = new List<RoutineEntry>(_service.List());
@@ -447,6 +467,18 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             _duplicate.ToolTip = _current != null && _current.Store == RoutineStore.Team ? "Copy this team routine into your own routines" : "Only team routines can be duplicated; this one is already yours";
             _delete.IsEnabled = _current != null && _current.StoreWritable;
             _delete.ToolTip = "Move the routine's folder to .trash (it is never erased)";
+
+            Pin target = null;
+            if (_current != null)
+            {
+                target = new Pin
+                {
+                    Kind = Pin.Routine, Store = _current.Store, Id = _current.Id,
+                    Name = PinText.Prefill(valid ? _current.DisplayName : _current.Id),
+                    Tip = valid ? _current.Definition.Description ?? "" : ""
+                };
+            }
+            _pinBar.Show(target, valid && !_dirty);
         }
 
         private bool ConfirmDiscard()

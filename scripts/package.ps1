@@ -63,6 +63,11 @@ foreach ($yy in $years) {
         if (-not (Test-Path (Join-Path $srcDir $name))) { throw "Missing build output: $srcDir\$name" }
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $addin "R$yy"), (Join-Path $ext "bin\R$yy") | Out-Null
+    # the built-in icons of pinned buttons are embedded in the add-in DLL: fail here rather than ship blank buttons
+    $names = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes((Resolve-Path (Join-Path $srcDir $dll)).Path))
+    foreach ($png in @(Get-ChildItem 'src/BIMRadar.Mcp.Revit/Resources/pins' -Filter '*.png' -File)) {
+        if (-not $names.Contains("BIMRadar.Mcp.Revit.Resources.$($png.Name)")) { throw "R${yy}: $dll does not embed $($png.Name)" }
+    }
     # every DLL of the build (add-in, compiler, Roslyn, support libraries); no pdb, xml or json
     foreach ($f in @(Get-ChildItem $srcDir -Filter '*.dll' -File)) {
         Copy-Item $f.FullName (Join-Path $addin "R$yy\$($f.Name)")

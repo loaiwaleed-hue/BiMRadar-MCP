@@ -108,7 +108,11 @@ namespace BIMRadar.Mcp.Revit.SettingsUi
             path.FontSize = 11;
             root.Children.Add(path);
 
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var reset = UiTheme.MakeButton("Reset settings", false, 110);
+            reset.ToolTip = "All switches on again; the team folder is kept";
+            reset.Margin = new Thickness(0);
+            reset.Click += (s, e) => Reset();
             var cancel = UiTheme.MakeButton("Cancel", false, 84);
             cancel.IsCancel = true;
             var save = UiTheme.MakeButton("Save", true, 84);
@@ -116,11 +120,51 @@ namespace BIMRadar.Mcp.Revit.SettingsUi
             save.Click += (s, e) => Save();
             buttons.Children.Add(cancel);
             buttons.Children.Add(save);
-            root.Children.Add(buttons);
+            var bottom = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = false };
+            DockPanel.SetDock(reset, Dock.Left);
+            DockPanel.SetDock(buttons, Dock.Right);
+            bottom.Children.Add(reset);
+            bottom.Children.Add(buttons);
+            root.Children.Add(bottom);
             Content = root;
 
-            if (now.Problem != null) { ShowProblem("The settings file has a problem, so switches that cannot be read are off: " + now.Problem + "."); }
+            ShowState(now);
+        }
+
+        private void ShowState(McpSettings now)
+        {
+            if (now.Problem != null)
+            {
+                ShowProblem("The settings could not be read, so switches that cannot be read are off: " + now.Problem + ". Press Reset settings to repair them.");
+            }
             else if (now.TeamFolderProblem != null) { ShowProblem(now.TeamFolderProblem); }
+        }
+
+        private void Reset()
+        {
+            var td = new TaskDialog("BIMRadar MCP Settings");
+            td.MainInstruction = "Reset the settings?";
+            td.MainContent = "All four switches are turned on again. The team routines folder is kept.";
+            td.CommonButtons = Autodesk.Revit.UI.TaskDialogCommonButtons.Ok | Autodesk.Revit.UI.TaskDialogCommonButtons.Cancel;
+            td.DefaultButton = Autodesk.Revit.UI.TaskDialogResult.Cancel;
+            if (td.Show() != Autodesk.Revit.UI.TaskDialogResult.Ok) { return; }
+
+            string note;
+            string problem = _store.Reset(DateTime.Now, out note);
+            if (problem != null) { ShowProblem("Not reset: " + problem); return; }
+
+            McpSettings now = _store.Load();
+            _writes.IsChecked = now.AllowWrites;
+            _delete.IsChecked = now.AllowDelete;
+            _runCode.IsChecked = now.AllowRunCode;
+            _overwrite.IsChecked = now.AllowExportOverwrite;
+            _storedTeam = (_store.StoredTeamRoutinesFolder() ?? "").Trim();
+            _team.Text = _storedTeam;
+            _problem.Visibility = Visibility.Collapsed;
+            ShowState(now);
+            if (note != null) { ShowProblem(note); }
+            Audit(now.AllowWrites, now.AllowDelete, now.AllowRunCode, now.AllowExportOverwrite, false);
+            RoutinesRibbon.RefreshNow();
         }
 
         private static CheckBox AddSwitch(StackPanel root, string name, string detail, bool on)

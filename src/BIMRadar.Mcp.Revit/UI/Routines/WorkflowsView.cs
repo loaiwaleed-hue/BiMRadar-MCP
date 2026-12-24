@@ -10,8 +10,10 @@ using TaskDialogCommonButtons = Autodesk.Revit.UI.TaskDialogCommonButtons;
 using TaskDialogIcon = Autodesk.Revit.UI.TaskDialogIcon;
 using TaskDialogResult = Autodesk.Revit.UI.TaskDialogResult;
 using UIApplication = Autodesk.Revit.UI.UIApplication;
+using BIMRadar.Mcp.Revit.PinUi;
 using BIMRadar.Mcp.Revit.Ribbon;
 using BIMRadar.Mcp.Revit.Routines;
+using BIMRadar.Mcp.Shared.Pins;
 using BIMRadar.Mcp.Shared.Recipes;
 using BIMRadar.Mcp.Shared.Routines;
 using BIMRadar.Mcp.Shared.Workflows;
@@ -48,6 +50,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
         private bool _loading;
         private bool _editable;
         private int _step = -1;
+        private PinBar _pinBar;
 
         internal bool IsDirty { get; private set; }
 
@@ -129,6 +132,10 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             buttons.Children.Add(_duplicate);
             buttons.Children.Add(_delete);
             right.Children.Add(buttons);
+            _pinBar = new PinBar(_uiapp);
+            _pinBar.Changed += (text, problem) => _messages.Text = text;
+            DockPanel.SetDock(_pinBar, Dock.Bottom);
+            right.Children.Add(_pinBar);
 
             var messageBox = new ScrollViewer { Content = _messages, MaxHeight = 66, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 8, 0, 0) };
             DockPanel.SetDock(messageBox, Dock.Bottom);
@@ -580,6 +587,19 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             _delete.ToolTip = "Move the workflow to .trash (it is never erased)";
             _duplicate.IsEnabled = _current != null && _current.Definition != null && !IsDirty;
             _duplicate.ToolTip = "Copy into your own workflows";
+
+            Pin target = null;
+            if (_current != null)
+            {
+                RecipeDefinition d = _current.Definition;
+                target = new Pin
+                {
+                    Kind = Pin.Workflow, Store = _current.Store, Id = _current.Id,
+                    Name = PinText.Prefill(d != null ? d.Name : _current.Id), Icon = "list",
+                    Tip = d != null ? d.Description ?? "" : ""
+                };
+            }
+            _pinBar.Show(target, _current != null && _current.Definition != null && StepData.IsWorkflow(_current.Definition) && !IsDirty);
         }
 
         // ------------------------------------------------------------------ actions

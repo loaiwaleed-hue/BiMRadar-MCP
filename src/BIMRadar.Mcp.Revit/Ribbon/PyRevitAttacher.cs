@@ -84,7 +84,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                     return true;
                 }
                 // ours is already there (a second startup call without a pyRevit reload)
-                if (items.Any(i => i.Id == RoutinesRibbon.PyRevitItemId)) { return true; }
+                if (items.Any(i => i.Id == RoutinesRibbon.PyRevitItemId)) { PinsRibbon.AttachPyRevit(RoutinesRibbon.Queue); return true; }
 
                 var drop = AdWindowsRoutinesSurface.CreateDropdown();
                 var queue = RoutinesRibbon.Queue;
@@ -95,6 +95,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 }
                 panel.Source.Items.Add(drop);
                 RoutinesRibbon.SurfaceAttached(new AdWindowsRoutinesSurface(drop, queue));
+                PinsRibbon.AttachPyRevit(queue);
                 return true;
             }
             return false;

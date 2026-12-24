@@ -35,6 +35,7 @@ namespace BIMRadar.Mcp.Server.Tests
         public List<string> ToolNames = new List<string> { "get_project_info" };
         public string RawReplyOverride;
         public Dictionary<string, object> LastArguments;
+        public readonly Dictionary<string, object> Properties = new Dictionary<string, object>(); // tool -> schema properties
         public readonly Dictionary<string, long> TimeoutSeconds = new Dictionary<string, long>();
 
         public IList<object> ListTools()
@@ -48,6 +49,11 @@ namespace BIMRadar.Mcp.Server.Tests
             }).ToList();
             foreach (var d in list)
             {
+                object properties;
+                if (Properties.TryGetValue((string)d["name"], out properties))
+                {
+                    d["inputSchema"] = new Dictionary<string, object> { { "type", "object" }, { "properties", properties } };
+                }
                 long seconds;
                 if (TimeoutSeconds.TryGetValue((string)d["name"], out seconds)) { d["timeoutSeconds"] = seconds; }
             }

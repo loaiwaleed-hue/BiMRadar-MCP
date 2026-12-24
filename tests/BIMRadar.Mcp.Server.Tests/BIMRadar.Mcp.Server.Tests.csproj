@@ -12,5 +12,7 @@
     <!-- The server sources (except its Main) and the shared contract are compiled straight into the tests. -->
     <Compile Include="..\..\src\BIMRadar.Mcp.Server\**\*.cs" Exclude="..\..\src\BIMRadar.Mcp.Server\Program.cs;..\..\src\BIMRadar.Mcp.Server\obj\**;..\..\src\BIMRadar.Mcp.Server\bin\**" LinkBase="Server" />
     <Compile Include="..\..\src\Shared\**\*.cs" LinkBase="Shared" />
+    <!-- The Navisworks panel's "Show in Revit": it talks to Revit through the same client, so the same fakes test it. -->
+    <Compile Include="..\..\src\BIMRadar.Mcp.Navisworks\Pure\ShowInRevit.cs" LinkBase="Navisworks" />
   </ItemGroup>
 </Project>

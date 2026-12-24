@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using BIMRadar.Mcp.Navisworks.Pure;
 using BIMRadar.Mcp.Shared;
@@ -50,6 +51,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private string _documentKey;
         private bool _filling;
         private bool _busy;
+        private bool _looking;
 
         internal ClashPanel(DockPanePlugin plugin)
         {
@@ -285,6 +287,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _reader = new PanelReader<ModelItem>(store, new NavisModel(doc), ClashArgs.FindTest(store.Tests(), id));
             foreach (Control c in new Control[] { _tests, _refresh, _run, _showAll, _previous, _next, _rules }) { c.Visible = true; }
             _list.Set(new List<PanelGroup<ModelItem>>());
+            Note(null, null);
             _cards.Message = "Reading\u2026";
             _summary.Text = "Reading clashes";
             _cancel.Visible = true;
@@ -454,6 +457,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void Act(CardAction action, Point at)
         {
             if (_busy || _list.Open == null) { return; }
+            if (action == CardAction.ShowInRevit)
+            {
+                ShowInRevitClicked(at);
+                return;
+            }
             if (action == CardAction.Status)
             {
                 var menu = new ContextMenuStrip();
@@ -520,6 +528,65 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Regroup();
             if (_list.Open == null) { _focus.Clear(); }
             _detail.Text = "Saved " + ids.Count + (ids.Count == 1 ? " clash." : " clashes.");
+        }
+
+        // ------------------------------------------------------------------ Show in Revit
+
+        private void ShowInRevitClicked(Point at)
+        {
+            PanelGroup<ModelItem> group = _list.Open;
+            Document doc = Current();
+            if (_looking || group == null) { return; }
+            if (doc == null || Key(doc) != _documentKey) { Reload(); return; }
+            // Everything from the model is read here, on the main thread; only plain text goes to the background.
+            ShowRequest request = RevitTargets.Collect(group, new NavisModel(doc));
+            Look(group.Key, request, new List<int>(), at);
+        }
+
+        private void Look(string key, ShowRequest request, List<int> chosen, Point at)
+        {
+            _looking = true;
+            Note(key, "Looking in Revit\u2026");
+            Task.Run(() =>
+            {
+                ShowOutcome outcome;
+                try { outcome = RevitLink.Finder().Run(request, chosen); }
+                catch (Exception ex)
+                {
+                    Logger.Error("nw", "Show in Revit: " + ex);
+                    outcome = new ShowOutcome { Message = "Could not ask Revit: " + ex.Message };
+                }
+                try { BeginInvoke((Action)(() => Safe(() => Looked(key, request, chosen, at, outcome)))); }
+                catch (InvalidOperationException) { _looking = false; } // the panel was closed meanwhile
+            });
+        }
+
+        private void Looked(string key, ShowRequest request, List<int> chosen, Point at, ShowOutcome outcome)
+        {
+            _looking = false;
+            string message = outcome.Message;
+            if (outcome.Selected && !(outcome.ActivatePid.HasValue && RevitLink.BringToFront(outcome.ActivatePid.Value)))
+            {
+                message += "\nSwitch to Revit to see them.";
+            }
+            Note(key, message);
+            if (outcome.Choices == null || _list.OpenKey != key) { return; }
+            var menu = new ContextMenuStrip();
+            foreach (RevitChoice choice in outcome.Choices)
+            {
+                int pid = choice.Pid;
+                menu.Items.Add(choice.Label).Click += (s, e) => Safe(() =>
+                {
+                    if (_looking) { return; }
+                    Look(key, request, new List<int>(chosen) { pid }, at);
+                });
+            }
+            menu.Show(_cards, at);
+        }
+
+        private void Note(string key, string note)
+        {
+            _cards.SetRevit(key, note, _looking);
         }
 
         private void RunAgain()

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
-namespace BIMRadar.Mcp.Server
+namespace BIMRadar.Mcp.Shared
 {
     /// <summary>
     /// Decides whether a Revit document is the file a Navisworks item came from. Pure text logic, unit-tested.
@@ -91,6 +91,18 @@ namespace BIMRadar.Mcp.Server
                 if (string.IsNullOrWhiteSpace(name)) { continue; }
                 if (string.Equals(Stem(source), Stem(name), StringComparison.OrdinalIgnoreCase)) { return SameName; }
                 if (string.Equals(Clean(source, userName), Clean(name, userName), StringComparison.OrdinalIgnoreCase)) { best = SameAfterCleanup; }
+            }
+            return best;
+        }
+
+        /// <summary>The best <see cref="Match"/> of any of an item's source files.</summary>
+        internal static int Best(IList<string> sources, string documentTitle, string documentPath, string userName)
+        {
+            int best = NoMatch;
+            foreach (string source in sources)
+            {
+                int rank = Match(source, documentTitle, documentPath, userName);
+                if (rank != NoMatch && (best == NoMatch || rank < best)) { best = rank; }
             }
             return best;
         }

@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using BIMRadar.Mcp.Shared;
 
-namespace BIMRadar.Mcp.Server
+namespace BIMRadar.Mcp.Shared
 {
     /// <summary>Where live Revit sessions come from (discovery folder; faked in tests).</summary>
     internal interface ISessionCatalog

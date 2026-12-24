@@ -1,8 +1,7 @@
 using System;
 using System.Diagnostics;
-using BIMRadar.Mcp.Shared;
 
-namespace BIMRadar.Mcp.Server
+namespace BIMRadar.Mcp.Shared
 {
     /// <summary>What differs between the host applications the server talks to: names, hints and the process check.</summary>
     internal sealed class AppProfile

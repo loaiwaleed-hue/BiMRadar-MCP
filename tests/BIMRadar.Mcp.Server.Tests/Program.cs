@@ -31,6 +31,7 @@ namespace BIMRadar.Mcp.Server.Tests
             RegisterMetaTools();
             RegisterMultiApp();
             RegisterClashToRevit();
+            RegisterShowInRevit();
             RegisterRecipeTools();
             RegisterRetarget();
             RegisterNavisworksBundle();

@@ -28,7 +28,8 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 return "Selects elements in Revit's UI so the user sees them highlighted. Elements are given by ID only (ElementId integers or UniqueId strings), at most " + MaxElements + ". "
                      + "mode: replace (default, the selection becomes exactly these elements), add (keep the current selection and add these) or remove (take these out of the current selection). "
                      + "IDs that do not exist, and types, are skipped and listed in 'missing'; if none exist the selection is left unchanged and an error is returned. "
-                     + "Changes only the on-screen selection, never the model. Example: {\"elements\":[12345,12346]}.";
+                     + "zoom (default false) also shows them: Revit zooms to the selection and may switch to another view that shows it (not with mode remove). "
+                     + "Changes only the on-screen selection and view, never the model. Example: {\"elements\":[12345,12346]}.";
             }
         }
 
@@ -43,7 +44,8 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                         { "type", "string" }, { "enum", new List<object> { "replace", "add", "remove" } }, { "default", "replace" },
                         { "description", "replace (default), add or remove." }
                     }
-                }
+                },
+                { "zoom", Schema.Bool("Also zoom to the selected elements.", false) }
             };
         }
 
@@ -91,6 +93,12 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             selection.SetElementIds(target);
 
             var result = new Dictionary<string, object>();
+            if (Arg.Flag(args, "zoom", false) && mode != "remove" && target.Count > 0)
+            {
+                // The selection stands even when Revit cannot show it.
+                try { app.ActiveUIDocument.ShowElements(target); result["zoomed"] = true; }
+                catch (Exception) { result["zoomed"] = false; }
+            }
             result["mode"] = mode;
             result["requested"] = refs.Count;
             result["matched"] = found.Count;

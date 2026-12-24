@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (N3c: Show in Revit; not yet run in Navisworks or Revit)
+- **Show in Revit** on the open card of the Navisworks Clashes panel: selects and zooms to the card's elements in the running Revit. No AI and no server needed.
+- `select_elements` has an optional `zoom`.
+
 ### Added (T13: pin to ribbon, #36; not yet run in Revit)
 - **Pin to ribbon** in Manage turns a routine or workflow into its own button on the BIMRadar tab: name, icon (12 built-in, or your own PNG) and panel ("My Tools" by default). The same place offers Edit pin and Unpin. A pinned button runs like the dropdown item (questions, confirm, one Ctrl+Z, no AI). Up to 30 pins, per user.
 - A **Reset settings** button in the Settings window: all switches on, team folder kept. It also repairs a damaged `settings.json`.

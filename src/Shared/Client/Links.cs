@@ -3,9 +3,8 @@ using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Threading.Tasks;
-using BIMRadar.Mcp.Shared;
 
-namespace BIMRadar.Mcp.Server
+namespace BIMRadar.Mcp.Shared
 {
     /// <summary>The pipe exists but did not accept the connection in time (Revit not responding, or its pipe client limit is reached).</summary>
     internal sealed class LinkBusyException : Exception
@@ -29,6 +28,10 @@ namespace BIMRadar.Mcp.Server
     internal sealed class LinkClosedException : Exception
     {
         internal LinkClosedException(string message) : base(message) { }
+        internal LinkClosedException(string message, bool timedOut) : base(message) { TimedOut = timedOut; }
+
+        /// <summary>No answer in time (as opposed to a closed or broken pipe).</summary>
+        internal bool TimedOut { get; private set; }
     }
 
     /// <summary>One open connection to a Revit session pipe: send one request line, get one response line.</summary>
@@ -37,13 +40,13 @@ namespace BIMRadar.Mcp.Server
         string Send(string requestLine);
     }
 
-    /// <summary>Opens connections. This is the seam that tests replace with a fake.</summary>
     /// <summary>A link that can wait longer for one answer (a tool that reports a long run limit).</summary>
     internal interface ITimedLink : IRevitLink
     {
         string Send(string requestLine, int responseTimeoutMs);
     }
 
+    /// <summary>Opens connections. This is the seam that tests replace with a fake.</summary>
     internal interface ILinkFactory
     {
         /// <summary>Throws <see cref="LinkBusyException"/> or <see cref="LinkUnavailableException"/>.</summary>
@@ -52,10 +55,17 @@ namespace BIMRadar.Mcp.Server
 
     internal sealed class PipeLinkFactory : ILinkFactory
     {
+        private readonly int _responseTimeoutMs;
+
+        internal PipeLinkFactory() : this(PipeLink.ResponseTimeoutMs) { }
+
+        /// <summary>A caller that a person is waiting for passes a shorter limit.</summary>
+        internal PipeLinkFactory(int responseTimeoutMs) { _responseTimeoutMs = responseTimeoutMs; }
+
         public IRevitLink Connect(SessionInfo session)
         {
             AppProfile app = AppProfile.For(session.App) ?? AppProfile.Revit;
-            return PipeLink.Open(session.PipeName, app.Name);
+            return PipeLink.Open(session.PipeName, app.Name, _responseTimeoutMs);
         }
     }
 
@@ -63,7 +73,7 @@ namespace BIMRadar.Mcp.Server
     internal sealed class PipeLink : ITimedLink
     {
         private const int ConnectTimeoutMs = 2000;
-        private const int ResponseTimeoutMs = 45000; // Revit's own per-request timeout is 30 s
+        internal const int ResponseTimeoutMs = 45000; // Revit's own per-request timeout is 30 s
         private const int MaxLineChars = 8 * 1024 * 1024;
 
         private readonly NamedPipeClientStream _pipe;
@@ -71,8 +81,11 @@ namespace BIMRadar.Mcp.Server
         private readonly BoundedLineReader _lines;
         private readonly string _app;
 
-        private PipeLink(NamedPipeClientStream pipe, string app)
+        private readonly int _defaultWaitMs;
+
+        private PipeLink(NamedPipeClientStream pipe, string app, int defaultWaitMs)
         {
+            _defaultWaitMs = defaultWaitMs;
             _app = app;
             _pipe = pipe;
             var utf8 = new UTF8Encoding(false);
@@ -80,7 +93,7 @@ namespace BIMRadar.Mcp.Server
             _lines = new BoundedLineReader(new StreamReader(pipe, utf8, false, 4096, true), MaxLineChars);
         }
 
-        internal static IRevitLink Open(string pipeName, string app)
+        internal static IRevitLink Open(string pipeName, string app, int responseTimeoutMs)
         {
             if (!PipeExists(pipeName))
             {
@@ -103,7 +116,7 @@ namespace BIMRadar.Mcp.Server
                 pipe.Dispose();
                 throw new LinkUnavailableException("Could not open the pipe: " + ex.Message);
             }
-            return new PipeLink(pipe, app);
+            return new PipeLink(pipe, app, responseTimeoutMs);
         }
 
         private static bool PipeExists(string pipeName)
@@ -122,7 +135,7 @@ namespace BIMRadar.Mcp.Server
             }
         }
 
-        public string Send(string requestLine) { return Send(requestLine, ResponseTimeoutMs); }
+        public string Send(string requestLine) { return Send(requestLine, _defaultWaitMs); }
 
         public string Send(string requestLine, int responseTimeoutMs)
         {
@@ -146,7 +159,7 @@ namespace BIMRadar.Mcp.Server
             if (!finished)
             {
                 Dispose();
-                throw new LinkClosedException("No answer from " + _app + " within " + (responseTimeoutMs / 1000) + " s.");
+                throw new LinkClosedException("No answer from " + _app + " within " + (responseTimeoutMs / 1000) + " s.", true);
             }
             if (read.Result == null)
             {

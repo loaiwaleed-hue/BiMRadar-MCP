@@ -250,13 +250,7 @@ namespace BIMRadar.Mcp.Server
             if (doc.Error != null) { return doc.Links; }
             try
             {
-                Dictionary<string, object> found = doc.Call("query_elements",
-                    new Dictionary<string, object> { { "category", "OST_RvtLinks" }, { "limit", 500L } });
-                foreach (Dictionary<string, object> e in Dicts(found, "elements"))
-                {
-                    string name = DocumentNames.LinkFileName(Str(e, "label"));
-                    if (name != null && !doc.Links.Contains(name)) { doc.Links.Add(name); }
-                }
+                doc.Links = RevitQueries.LinkNames(doc.Call("query_elements", RevitQueries.LinkArguments()));
             }
             catch (ServerToolException ex)
             {

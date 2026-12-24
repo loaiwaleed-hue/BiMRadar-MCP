@@ -2,14 +2,28 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using BIMRadar.Mcp.Shared;
 
-namespace BIMRadar.Mcp.Server
+namespace BIMRadar.Mcp.Shared
 {
+    /// <summary>Why a call to an application failed, for callers that write their own message.</summary>
+    internal enum CallFailure
+    {
+        Other,
+        /// <summary>No answer: a dialog or a long command is in the way, or all client slots are taken.</summary>
+        Busy,
+        /// <summary>The application runs, but its BIMRadar listener is stopped or cannot be opened.</summary>
+        Stopped,
+        /// <summary>No document is open.</summary>
+        NoDocument
+    }
+
     /// <summary>A failure to report to the AI as a tool result with isError:true (clear text, not a protocol error).</summary>
     internal sealed class ServerToolException : Exception
     {
         internal ServerToolException(string message) : base(message) { }
+        internal ServerToolException(string message, CallFailure kind) : base(message) { Kind = kind; }
+
+        internal CallFailure Kind { get; private set; }
     }
 
     /// <summary>
@@ -108,7 +122,7 @@ namespace BIMRadar.Mcp.Server
                     // switch to another session silently; keep Attached so Start reconnects to the same session.
                     _log.Info("Attached " + App.Name + " session pid " + pid + " is running but MCP is stopped.");
                     throw new ServerToolException("BIMRadar MCP is stopped in this " + App.Name + " session (pid " + pid
-                        + ") \u2014 " + App.StoppedHint + ", then try again.");
+                        + ") \u2014 " + App.StoppedHint + ", then try again.", CallFailure.Stopped);
                 }
                 if (target == null)
                 {
@@ -144,12 +158,12 @@ namespace BIMRadar.Mcp.Server
             catch (LinkBusyException)
             {
                 throw new ServerToolException("Could not connect to this " + App.Name + " session (pid " + s.Pid + "): " + App.Name + " is not responding (modal dialog / long command) "
-                    + "or its pipe client limit (8) is reached. Close the dialog or some other BIMRadar client and retry.");
+                    + "or its pipe client limit (8) is reached. Close the dialog or some other BIMRadar client and retry.", CallFailure.Busy);
             }
             catch (LinkUnavailableException ex)
             {
                 throw new ServerToolException(App.Name + " session pid " + s.Pid + " is not reachable (" + ex.Message
-                    + "). " + App.Name + " may have been closed or MCP stopped: " + App.StartHint + ", then try again.");
+                    + "). " + App.Name + " may have been closed or MCP stopped: " + App.StartHint + ", then try again.", CallFailure.Stopped);
             }
 
             try
@@ -215,7 +229,7 @@ namespace BIMRadar.Mcp.Server
                 {
                     DropLink();
                     throw new ServerToolException("The connection to " + App.Name + " was lost while running '" + name + "' (" + ex.Message
-                        + "). Whether the tool ran is unknown. The next call reconnects automatically.");
+                        + "). Whether the tool ran is unknown. The next call reconnects automatically.", ex.TimedOut ? CallFailure.Busy : CallFailure.Other);
                 }
 
                 ThrowIfError(response);
@@ -277,7 +291,9 @@ namespace BIMRadar.Mcp.Server
                 if (e.TryGetValue("code", out c) && c is long) { code = (int)(long)c; }
                 if (e.TryGetValue("message", out m) && m is string) { message = (string)m; }
             }
-            throw new ServerToolException(MapError(code, message, App));
+            CallFailure kind = code == ErrorCodes.Busy || code == ErrorCodes.Timeout ? CallFailure.Busy
+                : code == ErrorCodes.NoDocument ? CallFailure.NoDocument : CallFailure.Other;
+            throw new ServerToolException(MapError(code, message, App), kind);
         }
 
         /// <summary>Turns an application-side error into text the AI can act on.</summary>

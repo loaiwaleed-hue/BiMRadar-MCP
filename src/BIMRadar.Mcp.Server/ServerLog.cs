@@ -1,16 +1,10 @@
 using System;
 using System.IO;
+using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Server
 {
-    /// <summary>Server logging. Implementations must NEVER write to stdout (stdout carries the MCP protocol).</summary>
-    internal interface ILog
-    {
-        void Info(string message);
-        void Error(string message);
-    }
-
-    /// <summary>Logs to stderr and to %LOCALAPPDATA%\BIMRadar\Mcp\logs\server-yyyyMMdd.log. Never throws.</summary>
+    /// <summary>Server logging; must NEVER write to stdout (stdout carries the MCP protocol). Logs to stderr and to %LOCALAPPDATA%\BIMRadar\Mcp\logs\server-yyyyMMdd.log. Never throws.</summary>
     internal sealed class FileStderrLog : ILog
     {
         private readonly object _gate = new object();

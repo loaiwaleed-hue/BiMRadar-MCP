@@ -200,6 +200,29 @@ namespace BIMRadar.Mcp.Server.Tests
                 True(Harness.IsError(run) && ((string)StepRows(run)[0]["error"]) == "script failed", Harness.Text(run));
             });
 
+            Add("recipes: switched-off steps are not run, and an applied routine result reads like a preview one", () =>
+            {
+                var rig = new RecipeRig();
+                rig.Revit.Handler = (n, a) => n == "run_routine" ? RD("ok", true, "result", RD("value", RD("count", 3L))) : RD("done", n);
+                var saved = rig.Call("save_recipe", RD("name", "w", "group", "G", "steps", Arr(
+                    RD("routine", "count", "arguments", RD()),
+                    RD("routine", "off", "arguments", RD(), "enabled", false),
+                    RD("routine", "use", "arguments", RD("n", "{{steps.1.result.value.count}}")))));
+                True(!Harness.IsError(saved) && (string)Body(saved)["group"] == "G", Harness.Text(saved));
+                var run = rig.Call("run_recipe", RD("id", "w", "dry_run", false));
+                True(!Harness.IsError(run), Harness.Text(run));
+                Equal("skipped", StepRows(run)[1]["status"], "off");
+                Equal(2, rig.Revit.Calls.Count, "two calls");
+                True(rig.Revit.Calls[1].Contains("\"n\":3"), rig.Revit.Calls[1]);
+
+                rig.Call("save_recipe", RD("name", "x", "steps", Arr(
+                    RD("routine", "count", "enabled", false),
+                    RD("routine", "use", "arguments", RD("n", "{{steps.1.result.value}}")))));
+                var refused = rig.Call("run_recipe", RD("id", "x", "dry_run", false));
+                True(Harness.IsError(refused) && Harness.Text(refused).Contains("switched off"), Harness.Text(refused));
+                Equal(2, rig.Revit.Calls.Count, "nothing ran");
+            });
+
             Add("recipes: clash_between then clash_to_revit as a server step", () =>
             {
                 var rig = new RecipeRig();

@@ -179,8 +179,8 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 MenuSlot s = menu.Slots[i];
                 if (s.Kind == MenuSlotKind.Empty) { continue; }
                 int slot = i;
-                _drop.Items.Add(MakeItem("BIMRadar.Pyrevit.Routine" + i.ToString("00"), s.Text, s.Enabled && s.IsRoutine,
-                    s.IsRoutine ? new DelegateCommand(() => Click(slot)) : null));
+                _drop.Items.Add(MakeItem("BIMRadar.Pyrevit.Routine" + i.ToString("00"), s.Text, s.Enabled && s.IsRunnable,
+                    s.IsRunnable ? new DelegateCommand(() => Click(slot)) : null));
             }
             if (menu.ShowMore)
             {

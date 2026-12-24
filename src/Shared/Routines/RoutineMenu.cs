@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using BIMRadar.Mcp.Shared.Recipes;
+using BIMRadar.Mcp.Shared.Workflows;
 
 namespace BIMRadar.Mcp.Shared.Routines
 {
-    public enum MenuSlotKind { Empty, Header, Routine }
+    public enum MenuSlotKind { Empty, Header, Routine, Workflow }
 
     /// <summary>One row of the Routines dropdown. A slot is a fixed command class in the add-in; this says what the row shows and what it runs right now.</summary>
     public sealed class MenuSlot
@@ -20,7 +22,10 @@ namespace BIMRadar.Mcp.Shared.Routines
         public bool ModifiesModel;
 
         public bool IsRoutine { get { return Kind == MenuSlotKind.Routine; } }
-        public string Key { get { return IsRoutine ? RoutineMenu.KeyOf(Store, Id) : null; } }
+        public bool IsWorkflow { get { return Kind == MenuSlotKind.Workflow; } }
+        /// <summary>A click does something.</summary>
+        public bool IsRunnable { get { return IsRoutine || IsWorkflow; } }
+        public string Key { get { return IsRoutine ? RoutineMenu.KeyOf(Store, Id) : IsWorkflow ? "workflow:" + RoutineMenu.KeyOf(Store, Id) : null; } }
     }
 
     /// <summary>
@@ -37,6 +42,8 @@ namespace BIMRadar.Mcp.Shared.Routines
         /// <summary>Valid routines that did not fit into the slots (they are still reachable through Manage).</summary>
         public readonly int NotShown;
         public readonly int ShownRoutines;
+        /// <summary>Workflow rows among the slots.</summary>
+        public int ShownWorkflows;
 
         public RoutineMenu(IList<MenuSlot> slots, int notShown, int shownRoutines)
         {
@@ -70,7 +77,7 @@ namespace BIMRadar.Mcp.Shared.Routines
         /// <summary>The slot that currently shows the routine with this key (store/id); null if it is not shown.</summary>
         public MenuSlot Find(string key)
         {
-            foreach (MenuSlot s in Slots) { if (s.IsRoutine && s.Key == key) { return s; } }
+            foreach (MenuSlot s in Slots) { if (s.IsRunnable && s.Key == key) { return s; } }
             return null;
         }
     }
@@ -91,15 +98,49 @@ namespace BIMRadar.Mcp.Shared.Routines
         /// </summary>
         public static RoutineMenu Build(IEnumerable<RoutineEntry> entries, int slotCount)
         {
+            return Build(entries, null, slotCount);
+        }
+
+        public const string Workflows = "Workflows";
+
+        /// <summary>
+        /// The same layout with workflows first, under a "Workflows" heading, sharing the pool. Only recipes made of routine
+        /// steps are listed: the others need Claude. When workflows are shown, the routine groups always have headings, so
+        /// that routines do not look like workflows.
+        /// </summary>
+        public static RoutineMenu Build(IEnumerable<RoutineEntry> entries, IEnumerable<RecipeEntry> recipes, int slotCount)
+        {
             var valid = new List<RoutineEntry>();
             if (entries != null) { foreach (RoutineEntry e in entries) { if (e != null && e.IsValid) { valid.Add(e); } } }
             valid.Sort(Compare);
 
             var groups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (RoutineEntry e in valid) { groups.Add(GroupOf(e)); }
-            bool headers = groups.Count >= 2;
+            var flows = new List<RecipeEntry>();
+            if (recipes != null) { foreach (RecipeEntry r in recipes) { if (r != null && r.Definition != null && StepData.IsWorkflow(r.Definition)) { flows.Add(r); } } }
+            flows.Sort(CompareFlows);
+            bool headers = groups.Count >= 2 || flows.Count > 0;
 
             var slots = new List<MenuSlot>();
+            int shownFlows = 0;
+            if (flows.Count > 0 && slotCount >= 2)
+            {
+                slots.Add(new MenuSlot { Index = 0, Kind = MenuSlotKind.Header, Text = "— " + Workflows + " —", Tooltip = "Several routines in one click" });
+                foreach (RecipeEntry r in flows)
+                {
+                    if (slots.Count >= slotCount) { break; }
+                    bool modifies = Modifies(r.Definition, valid);
+                    bool label = flows.Exists(o => !ReferenceEquals(o, r) && o.Store != r.Store
+                        && (o.Id == r.Id || string.Equals(o.Definition.Name, r.Definition.Name, StringComparison.OrdinalIgnoreCase)));
+                    slots.Add(new MenuSlot
+                    {
+                        Index = slots.Count, Kind = MenuSlotKind.Workflow, Enabled = true, Store = r.Store, Id = r.Id, ModifiesModel = modifies,
+                        Text = Shorten(label ? r.Definition.Name + " (" + r.Store + ")" : r.Definition.Name, MaxTextLength),
+                        Tooltip = FlowTip(r, modifies)
+                    });
+                    shownFlows++;
+                }
+            }
             string lastGroup = null;
             int shown = 0;
             int i = 0;
@@ -129,9 +170,42 @@ namespace BIMRadar.Mcp.Shared.Routines
                 });
                 shown++;
             }
-            int notShown = valid.Count - i;
+            int notShown = valid.Count - i + flows.Count - shownFlows;
             while (slots.Count < slotCount) { slots.Add(new MenuSlot { Index = slots.Count, Kind = MenuSlotKind.Empty }); }
-            return new RoutineMenu(slots, notShown, shown);
+            return new RoutineMenu(slots, notShown, shown) { ShownWorkflows = shownFlows };
+        }
+
+        private static int CompareFlows(RecipeEntry a, RecipeEntry b)
+        {
+            int c = string.Compare(a.Definition.Group, b.Definition.Group, StringComparison.OrdinalIgnoreCase);
+            if (c != 0) { return c; }
+            c = string.Compare(a.Definition.Name, b.Definition.Name, StringComparison.OrdinalIgnoreCase);
+            if (c != 0) { return c; }
+            c = string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
+            return c != 0 ? c : StoreRank(a.Store).CompareTo(StoreRank(b.Store));
+        }
+
+        /// <summary>Whether a switched-on step's routine changes the model (as far as the routines can be told apart).</summary>
+        private static bool Modifies(RecipeDefinition d, List<RoutineEntry> routines)
+        {
+            foreach (RecipeStep s in d.Steps)
+            {
+                if (s.Disabled) { continue; }
+                if (routines.Exists(e => e.Id == s.Routine && (s.Store == null || e.Store == s.Store) && e.Definition.ModifiesModel)) { return true; }
+            }
+            return false;
+        }
+
+        private static string FlowTip(RecipeEntry r, bool modifies)
+        {
+            var sb = new StringBuilder();
+            string d = (r.Definition.Description ?? "").Trim();
+            if (d.Length > 0) { sb.Append(Shorten(d, MaxTipLength)).Append('\n'); }
+            sb.Append("Workflow: ").Append(r.Definition.Steps.FindAll(s => !s.Disabled).Count).Append(" step(s). ");
+            sb.Append(modifies ? "Changes the model (asks first; one Ctrl+Z undoes all of it)." : "Read-only: never changes the model.");
+            if (!string.IsNullOrEmpty(r.Definition.Group)) { sb.Append("\nGroup: ").Append(r.Definition.Group); }
+            sb.Append("\nStore: ").Append(r.Store);
+            return sb.ToString();
         }
 
         private static string GroupOf(RoutineEntry e) { return e.Definition.GroupOrDefault; }

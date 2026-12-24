@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (T12: workflows, #35; not yet run in Revit)
+- **Workflows**: several saved routines in one click, without AI, as one undo step; a failing step rolls every step back. They are recipes made of routine steps, listed in the Routines dropdown under "Workflows".
+- A workflow builder in Manage ("Routines | Workflows") with Test run, on/off per step and values that are fixed, asked once, or taken from an earlier step.
+- Recipes can have a `group` and switched-off steps (`enabled: false`).
+
+### Changed (T12)
+- Routine parameters are edited in a table, not as JSON text.
+- The Manage column "Changes model" is now "Edits"; the window fits smaller screens.
+- `run_recipe`: an applied routine step's `value` and `output` can be referenced the same way as in a preview.
+
 ### Changed (N3b: clash priorities come from the project, not from BIMRadar; not yet run in Navisworks)
 - The built-in priority thresholds and structural category list are removed. Without rules the Clashes panel shows no priorities and lists the biggest groups first. Titles now say "through" only for walls, floors, roofs and ceilings.
 

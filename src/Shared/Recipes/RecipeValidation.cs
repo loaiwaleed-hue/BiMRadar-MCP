@@ -36,7 +36,7 @@ namespace BIMRadar.Mcp.Shared.Recipes
             // Id, name, text limits and parameter definitions follow the routine rules exactly.
             p.AddRange(RoutineValidation.Validate(new RoutineDefinition
             {
-                Id = d.Id, Name = d.Name, Description = d.Description, Author = d.Author, Created = d.Created, Updated = d.Updated,
+                Id = d.Id, Name = d.Name, Description = d.Description, Group = d.Group, Author = d.Author, Created = d.Created, Updated = d.Updated,
                 Parameters = d.Parameters, Code = "-"
             }));
 

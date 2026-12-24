@@ -21,6 +21,8 @@ namespace BIMRadar.Mcp.Shared.Recipes
         public Dictionary<string, object> Arguments = new Dictionary<string, object>();
         /// <summary>Skip the step when a value it takes from an earlier step is an empty list.</summary>
         public bool SkipIfEmpty;
+        /// <summary>Switched off in the workflow builder: kept in the list but not run. Saved as "enabled": false.</summary>
+        public bool Disabled;
 
         public bool IsRoutine { get { return Routine != null; } }
 
@@ -39,6 +41,7 @@ namespace BIMRadar.Mcp.Shared.Recipes
             }
             d["arguments"] = Arguments;
             if (SkipIfEmpty) { d["skip_if_empty"] = true; }
+            if (Disabled) { d["enabled"] = false; }
             return d;
         }
     }
@@ -56,6 +59,8 @@ namespace BIMRadar.Mcp.Shared.Recipes
         public string Name;
         public string Description = "";
         public string Author = "";
+        /// <summary>Optional, like a routine's group; orders workflows in lists.</summary>
+        public string Group = "";
         public string Created = "";
         public string Updated = "";
         /// <summary>Declared like routine parameters; a length_mm value stays in millimetres here.</summary>

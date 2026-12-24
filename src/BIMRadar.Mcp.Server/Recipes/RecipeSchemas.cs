@@ -15,6 +15,7 @@ namespace BIMRadar.Mcp.Server
                 { "name", Str("Display name.") },
                 { "id", Str("Slug (lower-case letters, digits, hyphens). Default: made from the name.") },
                 { "description", Str("What the recipe does.") },
+                { "group", Str("Optional heading used to order workflows in Revit.") },
                 { "author", Str("Default: the Windows user name.") },
                 { "parameters", new Dictionary<string, object>
                     {
@@ -28,7 +29,7 @@ namespace BIMRadar.Mcp.Server
                     {
                         { "type", "array" }, { "minItems", 1 },
                         { "items", new Dictionary<string, object> { { "type", "object" } } },
-                        { "description", "Each step is {tool, app: revit|navisworks|server, arguments, skip_if_empty?} or {routine: id, arguments, store?}." }
+                        { "description", "Each step is {tool, app: revit|navisworks|server, arguments, skip_if_empty?} or {routine: id, arguments, store?}. enabled: false keeps a step but does not run it." }
                     }
                 },
                 { "store", Store() },
@@ -38,7 +39,7 @@ namespace BIMRadar.Mcp.Server
                 + "In argument values, {{name}} takes a recipe parameter and {{steps.N.result.path}} (for example {{steps.1.result.resultIds}} or "
                 + "{{steps.1.result.tests[0].name}}) takes a value from the result of an earlier step; nothing is evaluated. A value that is only one "
                 + "placeholder keeps its type. skip_if_empty skips a step when such a list is empty. run_code and recipe tools cannot be steps. "
-                + "Tools are checked against the attached sessions. Saving runs nothing.", save, false, "name", "steps");
+                + "Tools are checked against the attached sessions. Saving runs nothing. A recipe made only of routine steps is a workflow: the user can run it from the Routines dropdown in Revit without AI, as one undo step.", save, false, "name", "steps");
 
             yield return Tool("list_recipes", "Lists the saved recipes of the personal store and the team store. Read-only.",
                 new Dictionary<string, object> { { "store", Store() } }, true);

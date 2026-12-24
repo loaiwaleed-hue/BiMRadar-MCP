@@ -7,7 +7,7 @@ namespace BIMRadar.Mcp.Shared.Recipes
     /// <summary>recipe.json: snake_case, indented, stable key order. Unknown top-level keys are ignored, unknown step keys are not.</summary>
     public static class RecipeJson
     {
-        private static readonly string[] StepKeys = { "tool", "app", "routine", "store", "arguments", "skip_if_empty" };
+        private static readonly string[] StepKeys = { "tool", "app", "routine", "store", "arguments", "skip_if_empty", "enabled" };
 
         public static Dictionary<string, object> ToDictionary(RecipeDefinition d)
         {
@@ -17,6 +17,7 @@ namespace BIMRadar.Mcp.Shared.Recipes
             o["name"] = d.Name;
             o["description"] = d.Description ?? "";
             o["author"] = d.Author ?? "";
+            if (!string.IsNullOrEmpty(d.Group)) { o["group"] = d.Group; }
             o["created"] = d.Created ?? "";
             o["updated"] = d.Updated ?? "";
             var parameters = new List<object>();
@@ -53,6 +54,7 @@ namespace BIMRadar.Mcp.Shared.Recipes
                 Name = Text(o, "name"),
                 Description = Text(o, "description") ?? "",
                 Author = Text(o, "author") ?? "",
+                Group = Text(o, "group") ?? "",
                 Created = Text(o, "created") ?? "",
                 Updated = Text(o, "updated") ?? ""
             };
@@ -106,6 +108,11 @@ namespace BIMRadar.Mcp.Shared.Recipes
                 {
                     if (!(v is bool)) { throw new RecipeException(who + ": skip_if_empty must be true or false"); }
                     s.SkipIfEmpty = (bool)v;
+                }
+                if (d.TryGetValue("enabled", out v) && v != null)
+                {
+                    if (!(v is bool)) { throw new RecipeException(who + ": enabled must be true or false"); }
+                    s.Disabled = !(bool)v;
                 }
                 steps.Add(s);
             }

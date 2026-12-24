@@ -59,6 +59,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterNavisworksSets();
             RegisterNavisworksFiles();
             RegisterRecipes();
+            RegisterWorkflows();
             RegisterNavisworksLiveFixes();
             RegisterNavisworksPanel();
             RegisterNavisworksRules();

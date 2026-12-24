@@ -18,13 +18,14 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             {
                 RoutineMenu menu = RoutinesRibbon.CurrentMenu;
                 MenuSlot s = menu.At(slot);
-                if (s == null || !s.IsRoutine)
+                if (s == null || !s.IsRunnable)
                 {
                     RoutineRunFlow.Info("This item is empty", "The routine list changed after the ribbon was drawn. Open Manage… and press Refresh.");
                     RoutinesRibbon.RefreshNow();
                     return Result.Succeeded;
                 }
-                RoutineRunFlow.Run(uiapp, s.Store, s.Id);
+                if (s.IsWorkflow) { WorkflowRunFlow.Run(uiapp, s.Store, s.Id); }
+                else { RoutineRunFlow.Run(uiapp, s.Store, s.Id); }
             }
             catch (Exception ex)
             {

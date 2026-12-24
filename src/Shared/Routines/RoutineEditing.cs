@@ -1,52 +1,15 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 
 namespace BIMRadar.Mcp.Shared.Routines
 {
     /// <summary>
-    /// The file-only operations of the Manage window, kept free of Revit so they are unit tested: the parameters as editable text, a free id for a copy,
+    /// The file-only operations of the Manage window, kept free of Revit so they are unit tested: a free id for a copy,
     /// duplicate, and save of an edited routine. The Manage window itself adds the compile check (the engine needs Revit) before it calls Save.
     /// Nothing here touches a model.
     /// </summary>
     public static class RoutineEditing
     {
-        /// <summary>The parameter definitions as indented JSON, the same shape as routine.json (an empty list is "[]").</summary>
-        public static string ParametersToText(IList<RoutineParameter> parameters)
-        {
-            var list = new List<object>();
-            if (parameters != null) { foreach (RoutineParameter p in parameters) { list.Add(p.ToDictionary()); } }
-            return RoutineJson.WriteIndented(list).TrimEnd('\n');
-        }
-
-        /// <summary>
-        /// Reads the text of the parameters box. Blank text means no parameters. On failure returns false and one sentence for the person
-        /// (a JSON mistake with its position, or the first definition problem).
-        /// </summary>
-        public static bool TryParseParameters(string text, out List<RoutineParameter> parameters, out string error)
-        {
-            parameters = new List<RoutineParameter>();
-            error = null;
-            if (string.IsNullOrWhiteSpace(text)) { return true; }
-
-            object parsed;
-            try { parsed = Json.Parse(text); }
-            catch (JsonParseException ex) { error = "The parameters are not valid JSON (" + ex.Message + ")."; return false; }
-
-            var items = parsed as List<object>;
-            if (items == null) { error = "The parameters must be a JSON list: [ { \"name\": ..., \"type\": ... }, ... ]."; return false; }
-            int n = 0;
-            foreach (object item in items)
-            {
-                n++;
-                var pd = item as Dictionary<string, object>;
-                if (pd == null) { error = "Parameter " + n + " must be an object."; return false; }
-                try { parameters.Add(RoutineJson.ParseParameter(pd, n)); }
-                catch (RoutineException ex) { error = ex.Message + "."; return false; }
-            }
-            return true;
-        }
-
         /// <summary>The id a copy should get in the target store: the same id when it is free, else id-copy, id-copy-2 ... (within the 64 character limit).</summary>
         public static string FreeId(RoutineStore target, string wantedId)
         {

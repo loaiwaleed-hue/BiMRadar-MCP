@@ -21,6 +21,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
 
         private static readonly object Gate = new object();
         private static readonly RoutineService Service = new RoutineService();
+        private static readonly WorkflowService Workflows = new WorkflowService();
         private static volatile RoutineMenu _menu = RoutineMenu.Empty(RoutineMenu.DefaultSlots);
         private static IRoutineSurface _surface;
         private static UiActionQueue _queue;
@@ -123,7 +124,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
         /// </summary>
         internal static void RefreshNow()
         {
-            try { ApplyMenu(RoutineMenuBuilder.Build(Service.List(), RoutineMenu.DefaultSlots)); }
+            try { ApplyMenu(BuildMenu()); }
             catch (Exception ex) { Logger.Error("routines", "Refreshing the Routines dropdown failed: " + ex); }
         }
 
@@ -136,11 +137,17 @@ namespace BIMRadar.Mcp.Revit.Ribbon
             {
                 try
                 {
-                    RoutineMenu menu = RoutineMenuBuilder.Build(Service.List(), RoutineMenu.DefaultSlots);
+                    RoutineMenu menu = BuildMenu();
                     q.Post(app => ApplyMenu(menu));
                 }
                 catch (Exception ex) { Logger.Error("routines", "Reading the routine stores failed: " + ex.Message); }
             });
+        }
+
+        /// <summary>Routines and workflows of both stores. Only reads files, so any thread may call it.</summary>
+        private static RoutineMenu BuildMenu()
+        {
+            return RoutineMenuBuilder.Build(Service.List(), Workflows.List(), RoutineMenu.DefaultSlots);
         }
 
         /// <summary>Makes <paramref name="menu"/> the current layout and draws it. API thread only.</summary>
@@ -154,11 +161,11 @@ namespace BIMRadar.Mcp.Revit.Ribbon
                 try { surface.Apply(menu); }
                 catch (Exception ex) { Logger.Error("routines", "Drawing the Routines dropdown failed: " + ex); }
             }
-            if (menu.ShownRoutines > 0 && System.Threading.Interlocked.Exchange(ref _warmed, 1) == 0)
+            if (menu.ShownRoutines + menu.ShownWorkflows > 0 && System.Threading.Interlocked.Exchange(ref _warmed, 1) == 0)
             {
                 RoutineService.WarmUp();   // load the compiler in the background so the first click is not slow
             }
-            Logger.Info("routines", "Routines dropdown: " + menu.ShownRoutines + " routine(s) shown" + (menu.NotShown > 0 ? ", " + menu.NotShown + " more in Manage" : "") + ".");
+            Logger.Info("routines", "Routines dropdown: " + menu.ShownRoutines + " routine(s) and " + menu.ShownWorkflows + " workflow(s) shown" + (menu.NotShown > 0 ? ", " + menu.NotShown + " more in Manage" : "") + ".");
         }
     }
 }

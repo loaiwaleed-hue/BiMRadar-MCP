@@ -67,7 +67,11 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
         private readonly TextBlock _meta = new TextBlock { Foreground = UiTheme.Muted, TextWrapping = TextWrapping.Wrap };
         private readonly TabControl _tabs = new TabControl();
         private readonly TextBox _code = UiTheme.MakeBox(true, true);
-        private readonly TextBox _parameters = UiTheme.MakeBox(true, true);
+        private readonly ParameterTablePanel _parameters = new ParameterTablePanel();
+        private readonly System.Windows.Controls.Primitives.ToggleButton _showRoutines = new System.Windows.Controls.Primitives.ToggleButton { Content = "Routines", IsChecked = true };
+        private readonly System.Windows.Controls.Primitives.ToggleButton _showWorkflows = new System.Windows.Controls.Primitives.ToggleButton { Content = "Workflows" };
+        private Grid _routinesBody;
+        private WorkflowsView _workflows;
         private readonly TextBox _info = UiTheme.MakeBox(true, false);
         private readonly ListBox _messages = new ListBox();
         private readonly TextBlock _readOnlyBanner = new TextBlock { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(8, 5, 8, 5), Background = UiTheme.NoteBackground, Foreground = UiTheme.Ink };
@@ -80,10 +84,11 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
         {
             _uiapp = uiapp;
             UiTheme.StyleWindow(this, owner, "BIMRadar Routines: Manage");
-            Width = 1060;
-            Height = 700;
-            MinWidth = 880;
-            MinHeight = 560;
+            // WPF sizes scale with Windows; on a small screen at 150 % the window must still fit.
+            Width = Math.Min(1060, SystemParameters.WorkArea.Width);
+            Height = Math.Min(700, SystemParameters.WorkArea.Height);
+            MinWidth = Math.Min(880, Width);
+            MinHeight = Math.Min(560, Height);
             Build();
             Closing += OnClosing;
             Loaded += (s, e) => { LoadList(null); _search.Focus(); };
@@ -121,10 +126,23 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             _search.Width = 320;
             _search.HorizontalAlignment = HorizontalAlignment.Left;
             _search.ToolTip = "Words are matched against name, id, group, description, author and store";
-            _search.TextChanged += (s, e) => { if (!_loading) { ApplyFilter(_current != null ? RoutineMenu.KeyOf(_current.Store, _current.Id) : null); } };
+            _search.TextChanged += (s, e) =>
+            {
+                if (_loading) { return; }
+                if (_showWorkflows.IsChecked == true) { _workflows.ApplyFilter(_search.Text); }
+                else { ApplyFilter(_current != null ? RoutineMenu.KeyOf(_current.Store, _current.Id) : null); }
+            };
             bar.Children.Add(close);
             bar.Children.Add(team);
             bar.Children.Add(refresh);
+            foreach (System.Windows.Controls.Primitives.ToggleButton side in new[] { _showRoutines, _showWorkflows })
+            {
+                side.Padding = new Thickness(14, 4, 14, 4);
+                side.Margin = new Thickness(0, 0, side == _showWorkflows ? 16 : 0, 0);
+                side.Click += (s, e) => ShowSide(side == _showWorkflows);
+                DockPanel.SetDock(side, Dock.Left);
+                bar.Children.Add(side);
+            }
             bar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = "Search ", VerticalAlignment = VerticalAlignment.Center, Foreground = UiTheme.Muted }, _search } });
             Grid.SetRow(bar, 0);
             root.Children.Add(bar);
@@ -143,7 +161,9 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             grid.Columns.Add(Column("Name", "Name", 150));
             grid.Columns.Add(Column("Group", "Group", 70));
             grid.Columns.Add(Column("Store", "Store", 55));
-            grid.Columns.Add(Column("Changes model", "Changes", 70));
+            var edits = Column("", "Changes", 45);
+            edits.Header = new GridViewColumnHeader { Content = "Edits", ToolTip = "Changes the model" };
+            grid.Columns.Add(edits);
             _list.View = grid;
             _list.SelectionMode = SelectionMode.Single;
             _list.BorderBrush = UiTheme.Line;
@@ -217,16 +237,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
 
             // tabs
             _tabs.Items.Add(new TabItem { Header = "Code", Content = _code });
-            var pPanel = new DockPanel();
-            var pHelp = new TextBlock
-            {
-                Text = "A JSON list. Each parameter: name, type (string, number, integer, bool, length_mm, element_id, element_ids, choice), description, required, default, options (choice), min, max. length_mm is typed in millimetres.",
-                TextWrapping = TextWrapping.Wrap, Foreground = UiTheme.Muted, Margin = new Thickness(0, 4, 0, 6)
-            };
-            DockPanel.SetDock(pHelp, Dock.Top);
-            pPanel.Children.Add(pHelp);
-            pPanel.Children.Add(_parameters);
-            _tabs.Items.Add(new TabItem { Header = "Parameters", Content = pPanel });
+            _tabs.Items.Add(new TabItem { Header = "Parameters", Content = _parameters });
             _info.IsReadOnly = true;
             _info.FontFamily = UiTheme.Mono;
             _info.FontSize = 12;
@@ -236,13 +247,17 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
 
             Grid.SetRow(body, 1);
             root.Children.Add(body);
+            _routinesBody = body;
+            _workflows = new WorkflowsView(_uiapp, AuditWorkflow) { Visibility = Visibility.Collapsed };
+            Grid.SetRow(_workflows, 1);
+            root.Children.Add(_workflows);
             Content = root;
 
             _name.TextChanged += Edited;
             _group.TextChanged += Edited;
             _description.TextChanged += Edited;
             _code.TextChanged += Edited;
-            _parameters.TextChanged += Edited;
+            _parameters.Changed += Edited;
             _modifies.Checked += Edited;
             _modifies.Unchecked += Edited;
         }
@@ -342,7 +357,8 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
                 if (e == null)
                 {
                     _editable = false;
-                    _name.Text = _group.Text = _description.Text = _code.Text = _parameters.Text = _info.Text = "";
+                    _name.Text = _group.Text = _description.Text = _code.Text = _info.Text = "";
+                    _parameters.Show(new List<ParameterRow>(), true);
                     _modifies.IsChecked = false;
                     _meta.Text = _all.Count == 0 ? "No routines yet. Ask Claude to save one, or set a team folder." : "Select a routine on the left.";
                     _readOnlyBanner.Visibility = Visibility.Collapsed;
@@ -351,11 +367,12 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
                 {
                     _editable = false;
                     _name.Text = e.Id;
-                    _group.Text = _description.Text = _code.Text = _parameters.Text = "";
+                    _group.Text = _description.Text = _code.Text = "";
+                    _parameters.Show(new List<ParameterRow>(), true);
                     _modifies.IsChecked = false;
                     _meta.Text = "Id " + e.Id + " (" + e.Store + ")";
                     _info.Text = "This routine cannot be read:\n" + e.Error + "\n\nFolder: " + e.Folder
-                        + "\n\nIt is not offered in the dropdown. Fix the files by hand, or delete it (it goes to .trash).";
+                        + "\n\nIt is not offered in the dropdown. Delete it (it goes to .trash), or ask Claude to save it again.";
                     _readOnlyBanner.Text = "Damaged: " + e.Error;
                     _readOnlyBanner.Visibility = Visibility.Visible;
                     _tabs.SelectedIndex = 2;
@@ -370,7 +387,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
                     _description.Text = d.Description ?? "";
                     _modifies.IsChecked = d.ModifiesModel;
                     _code.Text = d.Code ?? "";
-                    _parameters.Text = RoutineEditing.ParametersToText(d.Parameters);
+                    _parameters.Show(ParameterTable.FromParameters(d.Parameters), !e.StoreWritable);
                     _meta.Text = "Id " + e.Id + "  |  store " + e.Store + "  |  by " + (string.IsNullOrEmpty(d.Author) ? "unknown" : d.Author) + "  |  updated " + d.Updated;
                     _info.Text = BuildInfo(e);
                     if (!_editable)
@@ -386,7 +403,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
                 }
 
                 bool box = _editable;
-                _name.IsReadOnly = _group.IsReadOnly = _description.IsReadOnly = _code.IsReadOnly = _parameters.IsReadOnly = !box;
+                _name.IsReadOnly = _group.IsReadOnly = _description.IsReadOnly = _code.IsReadOnly = !box;
                 _modifies.IsEnabled = box;
             }
             finally { _loading = false; }
@@ -444,7 +461,8 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
 
         private void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            if (_dirty && !ConfirmDiscard()) { e.Cancel = true; }
+            if (_dirty && !ConfirmDiscard()) { e.Cancel = true; return; }
+            if (!_workflows.ConfirmDiscard()) { e.Cancel = true; }
         }
 
         // ------------------------------------------------------------------ messages
@@ -488,9 +506,9 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             d.Code = _code.Text;
 
             List<RoutineParameter> ps; string perr;
-            if (!RoutineEditing.TryParseParameters(_parameters.Text, out ps, out perr))
+            if (!ParameterTable.TryBuild(_parameters.Rows, out ps, out perr))
             {
-                AddMessage("Parameters: " + perr, 0, true);
+                AddMessage(perr, 0, true);
                 _tabs.SelectedIndex = 1;
                 return;
             }
@@ -597,8 +615,31 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             catch (RoutineException ex) { AddMessage("Not deleted: " + ex.Message, 0, true); }
         }
 
+        /// <summary>The "Routines | Workflows" switch at the top. Unsaved edits of the other side stay as they are.</summary>
+        private void ShowSide(bool workflows)
+        {
+            _showRoutines.IsChecked = !workflows;
+            _showWorkflows.IsChecked = workflows;
+            _routinesBody.Visibility = workflows ? Visibility.Collapsed : Visibility.Visible;
+            _workflows.Visibility = workflows ? Visibility.Visible : Visibility.Collapsed;
+            if (workflows)
+            {
+                if (!_workflows.IsDirty) { _workflows.Reload(null); }
+                else { _workflows.RefreshRoutines(); }
+                _workflows.ApplyFilter(_search.Text);
+            }
+            else if (!_dirty) { ApplyFilter(_current != null ? KeyOf(_current) : null); }
+        }
+
         private void OnRefresh()
         {
+            if (_showWorkflows.IsChecked == true)
+            {
+                if (!_workflows.ConfirmDiscard()) { return; }
+                _workflows.Reload(null);
+                RoutinesRibbon.RefreshNow();
+                return;
+            }
             if (_dirty && !ConfirmDiscard()) { return; }
             string key = _current != null ? KeyOf(_current) : null;
             _dirty = false;
@@ -610,6 +651,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
         private void OnTeamFolder()
         {
             if (_dirty && !ConfirmDiscard()) { return; }
+            if (!_workflows.ConfirmDiscard()) { return; }
             string current = null;
             // as written in the file, so that saving does not turn %USERPROFILE% and the like into this user's own path
             try { current = _settings.StoredTeamRoutinesFolder(); } catch (Exception) { }
@@ -627,11 +669,17 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             Audit("team_folder", null, "saved", string.IsNullOrEmpty(dlg.FolderText) ? "team folder removed" : "team folder set");
             _dirty = false;
             LoadList(null);
+            _workflows.Reload(null);
             RoutinesRibbon.RefreshNow();
             AddMessage(string.IsNullOrEmpty(dlg.FolderText) ? "Team folder removed." : "Team folder saved to settings.json.", 0, false);
         }
 
         // ------------------------------------------------------------------ audit
+
+        private void AuditWorkflow(string action, string id, string store, string status, string summary)
+        {
+            Audit(action, new RoutineEntry { Id = id, Store = store }, status, summary);
+        }
 
         /// <summary>One audit line per change made from the window: what, which routine, never the code.</summary>
         private void Audit(string action, RoutineEntry e, string status, string summary)

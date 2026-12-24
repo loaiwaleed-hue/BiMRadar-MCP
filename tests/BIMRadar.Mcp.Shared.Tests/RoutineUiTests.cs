@@ -476,21 +476,35 @@ namespace BIMRadar.Mcp.Shared.Tests
 
             // ---------------------------------------------------------------- editing
 
-            Add("editing: parameters round trip through the editable JSON text; blank is no parameters; mistakes are explained", () =>
+            Add("parameter table: every type round trips through the rows, friendly names, unchanged values kept", () =>
             {
                 RoutineDefinition sample = SampleRoutine("p");
-                string text = RoutineEditing.ParametersToText(sample.Parameters);
+                List<ParameterRow> rows = ParameterTable.FromParameters(sample.Parameters);
                 List<RoutineParameter> back; string error;
-                True(RoutineEditing.TryParseParameters(text, out back, out error), "own output parses: " + error);
-                Equal(sample.Parameters.Count, back.Count, "count");
-                Equal(RoutineParamType.LengthMm, back[2].Type, "type kept");
-                Equal("Level", back[7].Default, "choice default kept");
-                True(RoutineEditing.TryParseParameters("  ", out back, out error) && back.Count == 0, "blank means none");
-                True(RoutineEditing.ParametersToText(new List<RoutineParameter>()) == "[]", "empty list text");
-                True(!RoutineEditing.TryParseParameters("[ {", out back, out error) && error.Contains("not valid JSON"), "broken JSON: " + error);
-                True(!RoutineEditing.TryParseParameters("{}", out back, out error) && error.Contains("list"), "wrong shape: " + error);
-                True(!RoutineEditing.TryParseParameters("[ 5 ]", out back, out error) && error.Contains("Parameter 1"), "item must be an object: " + error);
-                True(!RoutineEditing.TryParseParameters("[ {\"name\":\"a\",\"type\":\"nope\"} ]", out back, out error) && error.Contains("unknown type"), "unknown type: " + error);
+                True(ParameterTable.TryBuild(rows, out back, out error), "own rows build: " + error);
+                Equal(RoutineJson.WriteIndented(sample.Parameters.Select(p => (object)p.ToDictionary()).ToList()),
+                    RoutineJson.WriteIndented(back.Select(p => (object)p.ToDictionary()).ToList()), "nothing changed");
+                Equal("Length (mm)", rows[2].TypeLabel, "friendly type");
+                Equal(8, ParameterTable.Types.Select(ParameterTable.FriendlyName).Distinct().Count(), "a name per type");
+            });
+
+            Add("parameter table: typed defaults are read and mistakes are said in plain words", () =>
+            {
+                string error = null;
+                Func<RoutineParamType, string, string, RoutineParameter> make = (type, text, options) =>
+                    ParameterTable.ToParameter(new ParameterRow { Name = "a", Type = type, Default = text, Options = options }, out error);
+                Equal(12.5, make(RoutineParamType.LengthMm, "12,5", "").Default, "decimal comma");
+                Equal(3L, make(RoutineParamType.Integer, "3", "").Default, "whole number");
+                Equal(true, make(RoutineParamType.Bool, "Yes", "").Default, "yes");
+                Equal(2, ((List<object>)make(RoutineParamType.ElementIds, "1, 2", "").Default).Count, "ids");
+                Equal("B", make(RoutineParamType.Choice, "b", "A\nB\n").Default, "choice spelled as the option");
+                True(make(RoutineParamType.String, "", "").Default == null, "empty = no default");
+                True(make(RoutineParamType.Integer, "x", "") == null && ParameterTable.ToParameter(new ParameterRow { Name = "a", Type = RoutineParamType.Integer, Default = "x" }, out error) == null
+                    && error.StartsWith("Default:", StringComparison.Ordinal), "bad number: " + error);
+                True(ParameterTable.ToParameter(new ParameterRow { Name = "a", Type = RoutineParamType.Choice }, out error) == null && error.Contains("option"), error);
+                True(ParameterTable.ToParameter(new ParameterRow { Name = "1a" }, out error) == null && error.Contains("name"), error);
+                List<RoutineParameter> list;
+                True(!ParameterTable.TryBuild(new[] { new ParameterRow { Name = "a" }, new ParameterRow { Name = "A" } }, out list, out error) && error.Contains("Two parameters"), error);
             });
 
             Add("editing: Duplicate to my routines is only for a valid team routine", () =>

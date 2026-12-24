@@ -9,6 +9,7 @@ using BIMRadar.Mcp.Revit.CodeEngine;
 using BIMRadar.Mcp.Revit.Routines;
 using BIMRadar.Mcp.Revit.Tools.Write;
 using BIMRadar.Mcp.Shared.Routines;
+using BIMRadar.Mcp.Shared.Workflows;
 
 namespace BIMRadar.Mcp.Revit.RoutineUi
 {
@@ -92,6 +93,8 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             }
             finally { Mouse.OverrideCursor = before; }
 
+            // The workflow builder offers these names for "From step N". Names only, never values.
+            if (result.Ok) { new StepOutputs(StepOutputs.DefaultPath()).Remember(key, result.Data); }
             ShowResult(def.Name, result);
         }
 

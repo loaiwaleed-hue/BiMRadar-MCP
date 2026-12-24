@@ -252,6 +252,103 @@ namespace BIMRadar.Mcp.Revit.Tools
             return result;
         }
 
+        // ------------------------------------------------------------------ one step of a workflow (T12)
+
+        /// <summary>
+        /// Runs one routine inside a TransactionGroup that the workflow runner has already opened: a Transaction only, no
+        /// group of its own, so the whole workflow is one undo step. keepChanges=true commits a model-changing script into
+        /// the outer group (which a test run rolls back at the end); anything else is rolled back at once. The gate, the
+        /// danger scan and the compile are those of <see cref="Execute"/>. Result: ok, value, output, changes, committed,
+        /// error {type, message, line, lineText}, commitProblem.
+        /// </summary>
+        internal static Dictionary<string, object> RunInGroup(UIApplication app, RunRequest req, bool keepChanges)
+        {
+            UIDocument uidoc = app.ActiveUIDocument;
+            if (uidoc == null) { throw new ToolException(ErrorCodes.NoDocument, "No document is open in Revit."); }
+            Document doc = uidoc.Document;
+            Dictionary<string, object> audit = AuditArguments(req, CodeCacheKey.SourceHash(req.Source));
+            bool keep = keepChanges && req.Modifies;
+
+            McpSettings settings = SafetyService.Settings();
+            if (!req.SkipSettingsGates && (!settings.AllowRunCode || (keep && !settings.AllowWrites)))
+            {
+                string text = "Running this is disabled. " + Switches.TurnOn(settings.AllowRunCode ? "allowWrites" : "allowRunCode") + ".";
+                SafetyService.Audit(doc.Title, req.ToolName, audit, req.DryRun, "denied", text, null);
+                throw new RpcException(ErrorCodes.Disabled, text);
+            }
+            IList<DangerFinding> findings = DangerScan.Scan(req.Source);
+            if (findings.Count > 0 && !req.Acknowledge)
+            {
+                string text = "Not run. The code calls APIs that reach outside Revit:\n" + DangerScan.Describe(findings);
+                SafetyService.Audit(doc.Title, req.ToolName, audit, req.DryRun, "refused", "risky API calls: " + string.Join(", ", RuleIds(findings)), null);
+                throw new RpcException(ErrorCodes.ToolFailed, text);
+            }
+            CompileResult compiled = ScriptEngine.Compile(req.Source);
+            if (!compiled.Success)
+            {
+                SafetyService.Audit(doc.Title, req.ToolName, audit, req.DryRun, "refused", "compile failed: " + compiled.Errors.Count + " error(s)", null);
+                return CompileFailure(compiled, req.ToolName);
+            }
+
+            var d = new Dictionary<string, object>();
+            RunResult run = null;
+            string commitProblem = null;
+            bool committed = false;
+            TrackingUndoScope scope = null;
+            if (doc.IsReadOnly)
+            {
+                if (keep) { throw new RpcException(ErrorCodes.ToolFailed, "The document is read-only, so it cannot be changed."); }
+                run = ScriptEngine.Run(compiled.Script, app, req.Parameters);
+            }
+            else
+            {
+                scope = new TrackingUndoScope(doc);
+                bool stepOpen = false;
+                try
+                {
+                    scope.BeginStep(WriteRunner<UIApplication>.UndoPrefix + req.UndoAction);
+                    stepOpen = true;
+                    run = ScriptEngine.Run(compiled.Script, app, req.Parameters);
+                    if (run.Success && keep)
+                    {
+                        stepOpen = false;
+                        scope.CommitStep();
+                        committed = true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    commitProblem = ex.Message;
+                    if (scope.Errors.Count > 0) { commitProblem += " Revit reported: " + FailureCollector.JoinTexts(scope.Errors) + "."; }
+                }
+                finally
+                {
+                    // A rollback that fails is reported by the outer group's rollback, which the failure below triggers.
+                    try { if (stepOpen) { scope.RollbackStep(); } }
+                    catch (Exception ex) { commitProblem = "Rolling the step back failed: " + ex.Message; }
+                }
+            }
+
+            bool ok = run != null && run.Success && commitProblem == null;
+            d["tool"] = req.ToolName;
+            d["ok"] = ok;
+            d["committed"] = committed;
+            if (run != null)
+            {
+                foreach (KeyValuePair<string, object> kv in RunFields(run)) { d[kv.Key] = kv.Value; }
+                if (!run.Success) { d["error"] = run.ErrorDictionary(); }
+            }
+            if (scope != null)
+            {
+                d["changes"] = scope.Changes.ToResult();
+                if (scope.Warnings.Count > 0) { d["revitWarnings"] = FailureCollector.ToObjects(scope.Warnings); }
+            }
+            if (commitProblem != null) { d["commitProblem"] = commitProblem; }
+            string summary = (ok ? "ok" : "failed") + (scope != null ? ", " + scope.Changes.Total + " change(s)" : "");
+            SafetyService.Audit(doc.Title, req.ToolName, audit, req.DryRun, ok ? "workflow_step" : "run_failed", summary, null);
+            return d;
+        }
+
         private static List<string> RuleIds(IList<DangerFinding> findings)
         {
             var ids = new List<string>();

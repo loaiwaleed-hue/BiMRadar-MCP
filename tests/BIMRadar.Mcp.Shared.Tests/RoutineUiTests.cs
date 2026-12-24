@@ -430,6 +430,19 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(!whole.OutputCut, "no limit means no cut");
             });
 
+            Add("result text: an applied run shows its output and value, which sit under 'result'", () =>
+            {
+                var data = new Dictionary<string, object>
+                {
+                    { "applied", true },
+                    { "result", new Dictionary<string, object> { { "output", "3 doors numbered" }, { "value", 3L } } }
+                };
+                RoutineResultSummary r = RoutineResultText.Summarize("Number doors", true, null, data, 100);
+                Equal("3 doors numbered", r.Output, "output");
+                Equal("3", r.Value, "value");
+                True(!data.ContainsKey("output"), "the run's own data is not changed");
+            });
+
             Add("result: a read-only routine that tried to change something says its changes were discarded", () =>
             {
                 var data = new Dictionary<string, object>

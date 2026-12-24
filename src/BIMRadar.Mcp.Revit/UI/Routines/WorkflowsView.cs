@@ -518,7 +518,8 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
                 box.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => { v.Text = box.Text; Edited(); }));
                 box.SelectionChanged += (s, e) => { var picked = box.SelectedItem as string; if (picked != null) { v.Text = picked; Edited(); } };
                 editor = box;
-                note = "The name of a value step " + v.FromStep + " returns; empty = all it returns. Names appear after a test run.";
+                note = "The name of a value step " + v.FromStep + " returns; empty = all it returns. Names appear after a test run."
+                    + (p.Type == RoutineParamType.LengthMm ? " It must be in mm (Revit itself returns feet)." : "");
             }
             else
             {

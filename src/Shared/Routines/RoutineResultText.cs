@@ -43,6 +43,8 @@ namespace BIMRadar.Mcp.Shared.Routines
             r.Headline = ok ? "\"" + routineName + "\" finished" : "\"" + routineName + "\" did not run to the end";
 
             object v;
+            // An applied run keeps "value" and "output" one level down, under "result".
+            data = BIMRadar.Mcp.Shared.Workflows.StepData.Lift(data);
             if (data != null)
             {
                 Dictionary<string, object> changes = Sub(data, "changes");

@@ -61,11 +61,25 @@ namespace BIMRadar.Mcp.Shared.Recipes
             BindResult bound = Bind(recipe, given);
             if (!bound.Ok) { throw new RecipeException("Nothing was run: " + string.Join("; ", bound.Errors.ToArray())); }
 
+            // A step that needs the result of a switched-off step would be silently left out, so it is refused up front.
+            for (int i = 0; i < recipe.Steps.Count; i++)
+            {
+                if (recipe.Steps[i].Disabled) { continue; }
+                foreach (RecipeReference r in Placeholders.All(recipe.Steps[i].Arguments))
+                {
+                    if (r.Step > 0 && recipe.Steps[r.Step - 1].Disabled)
+                    {
+                        problems.Add("step " + (i + 1) + ": uses the result of step " + r.Step + ", which is switched off");
+                        break;
+                    }
+                }
+            }
+
             // Every step is looked up before the first one runs, so a missing tool does not leave the work half done.
             var infos = new List<RecipeStepInfo>();
             for (int i = 0; i < recipe.Steps.Count; i++)
             {
-                RecipeStepInfo info = host.Inspect(recipe.Steps[i]);
+                RecipeStepInfo info = recipe.Steps[i].Disabled ? new RecipeStepInfo() : host.Inspect(recipe.Steps[i]);
                 if (info.Problem != null) { problems.Add("step " + (i + 1) + ": " + info.Problem); }
                 infos.Add(info);
             }
@@ -84,6 +98,13 @@ namespace BIMRadar.Mcp.Shared.Recipes
                 row["app"] = step.App;
                 rows.Add(row);
                 if (failed) { row["status"] = NotRun; continue; }
+                if (step.Disabled)
+                {
+                    skipped[i] = true;
+                    row["status"] = Skipped;
+                    row["reason"] = "the step is switched off";
+                    continue;
+                }
 
                 string skip = null;
                 Dictionary<string, object> arguments = null;

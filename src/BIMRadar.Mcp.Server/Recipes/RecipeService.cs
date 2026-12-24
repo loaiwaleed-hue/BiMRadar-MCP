@@ -48,11 +48,12 @@ namespace BIMRadar.Mcp.Server
 
         internal Dictionary<string, object> Save(Dictionary<string, object> args)
         {
-            Only(args, "name", "id", "description", "author", "parameters", "steps", "store", "overwrite");
+            Only(args, "name", "id", "description", "group", "author", "parameters", "steps", "store", "overwrite");
             var d = new RecipeDefinition
             {
                 Name = Text(args, "name", true),
                 Description = Text(args, "description", false) ?? "",
+                Group = Text(args, "group", false) ?? "",
                 Author = Text(args, "author", false) ?? Environment.UserName
             };
             d.Id = Text(args, "id", false) ?? RoutineValidation.Slugify(d.Name);
@@ -211,6 +212,9 @@ namespace BIMRadar.Mcp.Server
                     arguments = wrapped;
                 }
                 object data = Client(step.App).Call(tool, arguments);
+                // An applied run nests what the routine returned one level down; lift it, so that
+                // {{steps.N.result.value...}} means the same in a preview, an applied run and a workflow in Revit.
+                if (step.IsRoutine) { data = BIMRadar.Mcp.Shared.Workflows.StepData.Lift(data as Dictionary<string, object>) ?? data; }
                 var call = new RecipeCallResult { Data = data };
                 // A routine or script that fails reports ok=false instead of an error.
                 var d = data as Dictionary<string, object>;

@@ -28,6 +28,8 @@
     <EmbeddedResource Include="Resources\routines32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.routines32.png" />
     <EmbeddedResource Include="Resources\manage16.png" LogicalName="BIMRadar.Mcp.Revit.Resources.manage16.png" />
     <EmbeddedResource Include="Resources\manage32.png" LogicalName="BIMRadar.Mcp.Revit.Resources.manage32.png" />
+    <!-- Built-in icons of pinned buttons (tools/icons/make_pin_icons.py). -->
+    <EmbeddedResource Include="Resources\pins\*.png" LogicalName="BIMRadar.Mcp.Revit.Resources.%(Filename).png" />
     <!-- Wire contract shared with the future server: compiled into both sides from src/Shared. -->
     <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
   </ItemGroup>

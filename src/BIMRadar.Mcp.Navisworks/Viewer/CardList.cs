@@ -7,7 +7,7 @@ using ModelItem = Autodesk.Navisworks.Api.ModelItem; // the namespace has a Colo
 
 namespace BIMRadar.Mcp.Navisworks.Viewer
 {
-    internal enum CardAction { Status, Assign, Comment }
+    internal enum CardAction { Status, Assign, Comment, ShowInRevit }
 
     /// <summary>
     /// The list of cards, drawn by hand so that only the visible rows cost anything, however many there are.
@@ -26,6 +26,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private int _closedWidth;
         private string _tipKey;
         private string _message;
+        private string _revitKey;
+        private string _revitNote;
+        private bool _looking;
 
         internal event Action<PanelGroup<ModelItem>> CardClicked;
         internal event Action<CardAction, Point> ActionClicked;
@@ -50,6 +53,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             get { return _message; }
             set { _message = value; Rebuild(); }
+        }
+
+        /// <summary>What "Show in Revit" says on the card <paramref name="key"/>; looking = the button is waiting.</summary>
+        internal void SetRevit(string key, string note, bool looking)
+        {
+            _revitKey = key;
+            _revitNote = note;
+            _looking = looking;
+            Rebuild();
         }
 
         /// <summary>Call after the list changed (new groups are new objects, so stale heights are not reused).</summary>
@@ -175,7 +187,14 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 DrawButton(g, CardAction.Status, "Status \u25BE", new Rectangle(x, y, each, height));
                 DrawButton(g, CardAction.Assign, "Assign", new Rectangle(x + each + gap, y, each, height));
                 DrawButton(g, CardAction.Comment, "Comment", new Rectangle(x + 2 * (each + gap), y, each, height));
+                y += height + gap;
+                DrawButton(g, CardAction.ShowInRevit, _looking ? "Looking in Revit\u2026" : "Show in Revit", new Rectangle(x, y, width, height));
                 y += height;
+                if (_revitNote != null && _revitKey == group.Key)
+                {
+                    y += Px(8);
+                    y += Block(g, _revitNote, PanelTheme.Body, PanelTheme.Text, x, y, width, 16);
+                }
             }
             return y + pad - at.Top;
         }

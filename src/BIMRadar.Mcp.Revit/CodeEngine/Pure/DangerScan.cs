@@ -45,7 +45,9 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
             new Rule { Id = "load-assembly", Message = "loads another assembly at run time (Assembly.Load*, Activator.CreateInstanceFrom)",
                 Pattern = new Regex(@"\bAssembly\s*\.\s*(?:Load|LoadFrom|LoadFile|UnsafeLoadFrom)\b|\bActivator\s*\.\s*CreateInstanceFrom\b", RegexOptions.CultureInvariant) },
             new Rule { Id = "exit", Message = "ends the Revit process (Environment.Exit / FailFast / Kill)",
-                Pattern = new Regex(@"\bEnvironment\s*\.\s*(?:Exit|FailFast)\b|\bGetCurrentProcess\s*\(\s*\)\s*\.\s*Kill\b", RegexOptions.CultureInvariant) }
+                Pattern = new Regex(@"\bEnvironment\s*\.\s*(?:Exit|FailFast)\b|\bGetCurrentProcess\s*\(\s*\)\s*\.\s*Kill\b", RegexOptions.CultureInvariant) },
+            new Rule { Id = "own-transaction", Message = "opens its own transaction: a change it makes to another open document is not previewed, rolled back or undone by BIMRadar",
+                Pattern = new Regex(@"\bnew\s+(?:[\w.]+\s*\.\s*)?Transaction(?:Group)?\s*\(", RegexOptions.CultureInvariant) }
         };
 
         private static readonly Regex TempHint = new Regex(@"GetTempPath|GetTempFileName", RegexOptions.CultureInvariant);
@@ -66,12 +68,12 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
             return found;
         }
 
-        private static readonly Regex OwnTransaction = new Regex(@"\bTransaction(?:Group)?\b", RegexOptions.CultureInvariant);
+        private static readonly Regex OwnTransaction = new Regex(@"\bTransaction(?:Group)?\b|\.\s*LoadFamily(?:Symbol)?\s*\(", RegexOptions.CultureInvariant);
 
         private static readonly Rule[] NoTransactionRules =
         {
             new Rule { Id = "irreversible", Message = "saves, synchronizes, reloads or unloads, closes or posts a command: Ctrl+Z cannot revert that",
-                Pattern = new Regex(@"\.\s*(?:Save|SaveAs|SaveCloudModel|SaveAsCloudModel|SynchronizeWithCentral|ReloadLatest|Reload|ReloadFrom|LoadFrom|Unload|UnloadLocally|PostCommand|RelinquishOwnership|CheckoutElements|CheckoutWorksets)\s*\(|\b\w*[dD]oc\w*\s*\.\s*Close\s*\(", RegexOptions.CultureInvariant) }
+                Pattern = new Regex(@"\.\s*(?:Save|SaveAs|SaveAndClose|SaveCloudModel|SaveAsCloudModel|SynchronizeWithCentral|ReloadLatest|Reload|ReloadFrom|LoadFrom|Unload|UnloadLocally|PostCommand|RelinquishOwnership|CheckoutElements|CheckoutWorksets)\s*\(|\b\w*[dD]oc\w*\s*\.\s*Close\s*\(", RegexOptions.CultureInvariant) }
         };
 
         /// <summary>
@@ -93,8 +95,8 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
         }
 
         /// <summary>
-        /// The first line that names Transaction or TransactionGroup, 0 when none does. With no transaction open a script
-        /// could start its own and change the model for good, so such a script may not run in that mode.
+        /// The first line that names Transaction or TransactionGroup, or calls LoadFamily (which opens one by itself), 0 when
+        /// none does. With no transaction open these change the model for good, so such a script may not run in that mode.
         /// </summary>
         public static int OwnTransactionLine(string source)
         {

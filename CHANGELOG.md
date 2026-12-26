@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (review 1; see docs/reviews/review-1.md)
+- `rename_element` on a room compares and previews the room name without its number (not yet run in Revit).
+- `run_code` with `transaction='none'` asks for `acknowledge_risks` before `SaveAndClose`, and refuses `LoadFamily`.
+- A script that opens its own transaction needs `acknowledge_risks` in every mode.
+- `delete_elements` cancels when Revit would delete more than the preview listed, also in workshared models; `accept_extra` continues after the user agrees.
+
 ### Added (N3d: Overview in the Clashes panel, #71; not yet run in Navisworks)
 - An **Overview** page next to the test cards: total, open and closed clashes of all tests (by priority when the project has priorities), a discipline matrix, and a test list with filters. Clicking a cell or a test narrows the cards.
 - A **Disciplines** window: give each loaded model a short discipline name. Kept in `bimradar-disciplines.json` in the same places as the clash rules.

@@ -142,7 +142,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             }
             if (risks.Length > 0)
             {
-                sb.Append("\n\nWARNING: the code calls APIs that reach outside Revit (this scan is best-effort, not a sandbox):\n").Append(risks);
+                sb.Append("\n\nWARNING: the code does things that reach outside Revit or that BIMRadar cannot undo (this scan is best-effort, not a sandbox):\n").Append(risks);
                 td.MainIcon = TaskDialogIcon.TaskDialogIconWarning;
             }
             td.MainContent = sb.ToString();

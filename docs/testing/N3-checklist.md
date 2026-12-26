@@ -56,3 +56,17 @@ Use a **copy** of a model with at least one clash test with results.
 - [ ] A card with more than 200 elements: the note appears; time it.
 - [ ] Revit minimised: it is restored. Maximised: it stays maximised.
 - [ ] Panel 280 px wide and 150 % scaling: button and message are readable.
+
+## Overview (N3d; a model with several tests)
+- [ ] Opens on the Overview with more than one test, on the cards with one. No tests, no model, Simulate: as before, no errors.
+- [ ] Total, Open (New + Active) and Closed match Clash Detective summed over all tests. Status, Assign or Run again on a card, then back: the numbers are updated.
+- [ ] Large project (75,000 clashes, 100+ tests): note the time; Navisworks stays usable; Cancel says only a part is counted; Refresh reads again.
+- [ ] Switch to Test cards while reading, then back: it goes on.
+- [ ] No disciplines set: the columns are the model files and can be told apart. **Also open the published NWD: is there still one column per file?** Anything under "Unknown"?
+- [ ] Disciplines: set several models at once, pick a name already used, clear one, Save; Cancel writes nothing. The file is next to the NWF; a second Save leaves a `.bak`; the rules still work.
+- [ ] Matrix: symmetric; a test inside one discipline is on the diagonal once; tooltip gives the exact number; darker = more.
+- [ ] Click a cell, then a heading: the list and the cards of a test show only that; **Clear** returns to all.
+- [ ] Without priorities: no priority line, badge or chip. With rules: the lines add up to the total; badges and chips make sense; a rule by search set counts like on the cards (note the extra time).
+- [ ] A test never run and one out of date say so.
+- [ ] Filter box and Outstanding only.
+- [ ] Panel 280 px wide, a low panel, and 125 % / 150 % scaling: nothing overlaps; the matrix scrolls.

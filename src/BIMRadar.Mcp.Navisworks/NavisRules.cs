@@ -10,10 +10,15 @@ namespace BIMRadar.Mcp.Navisworks
     /// <summary>The clash rules of one open document. Main thread only.</summary>
     internal static class NavisRules
     {
-        internal static ClashRulesStore For(Document doc)
+        internal static ClashRulesStore For(Document doc) { return new ClashRulesStore(Places(doc)); }
+
+        /// <summary>The disciplines of the models live in the same places as the rules, in a file of their own.</summary>
+        internal static DisciplineStore DisciplinesFor(Document doc) { return new DisciplineStore(Places(doc)); }
+
+        private static ClashRulesPlaces Places(Document doc)
         {
             McpSettings settings = new SettingsStore(SettingsStore.DefaultPath()).Load();
-            return new ClashRulesStore(new ClashRulesPlaces
+            return new ClashRulesPlaces
             {
                 DocumentFile = doc.FileName,
                 DocumentTitle = doc.Title,
@@ -22,17 +27,27 @@ namespace BIMRadar.Mcp.Navisworks
                     "Documents", "BIMRadar", "ClashRules"),
                 TempFolder = Path.GetTempPath(),
                 ExportsFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "BIMRadar", "Exports")
-            });
+            };
+        }
+
+        internal static void AuditDisciplines(Document doc, string path)
+        {
+            Log(doc, "disciplines_window", path, "disciplines saved");
         }
 
         /// <summary>A person saving from the Rules window needs no switch; it is logged like any other change.</summary>
         internal static void Audit(Document doc, ClashRulesFile file)
         {
+            Log(doc, "clash_rules_window", file.Path,
+                file.Rules.Rules.Count + " rule(s), " + file.Rules.Priorities.Count + " priorities saved");
+        }
+
+        private static void Log(Document doc, string tool, string path, string summary)
+        {
             new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()).Write(new AuditEntry
             {
-                TimeUtc = DateTime.UtcNow, User = Environment.UserName, Model = doc == null ? null : doc.Title, Tool = "clash_rules_window",
-                Arguments = new Dictionary<string, object> { { "path", file.Path } }, DryRun = false, Status = "applied",
-                Summary = file.Rules.Rules.Count + " rule(s), " + file.Rules.Priorities.Count + " priorities saved"
+                TimeUtc = DateTime.UtcNow, User = Environment.UserName, Model = doc == null ? null : doc.Title, Tool = tool,
+                Arguments = new Dictionary<string, object> { { "path", path } }, DryRun = false, Status = "applied", Summary = summary
             });
         }
     }

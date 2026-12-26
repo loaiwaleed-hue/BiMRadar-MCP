@@ -16,7 +16,8 @@ using ModelItem = Autodesk.Navisworks.Api.ModelItem;
 namespace BIMRadar.Mcp.Navisworks.Viewer
 {
     /// <summary>
-    /// The content of the Clashes pane: a test picker, one plain line, the cards. Everything runs on the Navisworks
+    /// The content of the Clashes pane: a switch between the Overview of all tests and the cards of one test (a test
+    /// picker, one plain line, the cards). Everything runs on the Navisworks
     /// main thread; results are read in small pieces on a timer so that the window stays usable.
     /// </summary>
     internal sealed class ClashPanel : UserControl
@@ -43,6 +44,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly ToolTip _rulesTip = new ToolTip();
         private int _rulesSeen;
         private readonly CardList _cards;
+        private readonly Button _overviewTab;
+        private readonly Button _cardsTab;
+        private readonly OverviewPage _overview = new OverviewPage();
+        private readonly Label _pickLine = new Label();
+        private readonly Button _pickClear;
         private readonly Timer _load = new Timer { Interval = 15 };
         private readonly Timer _watch = new Timer { Interval = 1000 };
 
@@ -52,6 +58,14 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private bool _filling;
         private bool _busy;
         private bool _looking;
+        private bool _onOverview;
+        /// <summary>The Overview | Test cards switch is there: there are tests to show.</summary>
+        private bool _hasSwitch;
+        private bool _pageChosen;
+        /// <summary>The cards of the selected test have to be read (the Overview is in front).</summary>
+        private bool _cardsStale;
+        /// <summary>The discipline filter the cards were opened with, or null.</summary>
+        private DisciplinePick _pick;
 
         internal ClashPanel(DockPanePlugin plugin)
         {
@@ -83,11 +97,22 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _showAll.BackColor = PanelTheme.Accent;
             _cancel.Visible = false;
             _cards = new CardList(_list);
+            _overviewTab = Flat("Overview");
+            _cardsTab = Flat("Test cards");
+            _pickClear = Flat("Clear");
+            _pickClear.BackColor = PanelTheme.Accent;
+            _pickLine.ForeColor = PanelTheme.Warning;
+            _pickLine.AutoEllipsis = true;
 
-            Controls.AddRange(new Control[] { _heading, _refresh, _tests, _summary, _detail, _rulesLine, _rules, _cancel, _run, _showAll,
-                _cards, _previous, _next });
+            Controls.AddRange(new Control[] { _heading, _refresh, _overviewTab, _cardsTab, _tests, _pickLine, _pickClear, _summary, _detail,
+                _rulesLine, _rules, _cancel, _run, _showAll, _cards, _previous, _next, _overview });
 
             _tests.SelectedIndexChanged += (s, e) => { if (!_filling) { Safe(StartReading); } };
+            _overviewTab.Click += (s, e) => Safe(() => SwitchTo(true));
+            _cardsTab.Click += (s, e) => Safe(() => SwitchTo(false));
+            _pickClear.Click += (s, e) => Safe(ClearPick);
+            _overview.TestChosen += id => Safe(() => OpenTest(id));
+            _overview.DisciplinesClicked += () => Safe(EditDisciplines);
             _refresh.Click += (s, e) => Safe(Reload);
             _run.Click += (s, e) => Safe(RunAgain);
             _showAll.Click += (s, e) => Safe(ShowAll);
@@ -145,8 +170,25 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _heading.SetBounds(pad, y, width - px(96), button);
             _refresh.SetBounds(pad + width - px(88), y, px(88), button);
             y += button + pad;
+            if (_hasSwitch)
+            {
+                _overviewTab.SetBounds(pad, y, half, button);
+                _cardsTab.SetBounds(pad + half + pad, y, half, button);
+                y += button + pad;
+            }
+            if (_onOverview)
+            {
+                _overview.SetBounds(0, y, Width, Math.Max(0, Height - y));
+                return;
+            }
             _tests.SetBounds(pad, y, width, button);
             y += _tests.Height + pad;
+            if (_pick != null)
+            {
+                _pickLine.SetBounds(pad, y + px(6), width - px(80), px(20));
+                _pickClear.SetBounds(pad + width - px(72), y, px(72), button);
+                y += button + pad;
+            }
             _summary.SetBounds(pad, y, width, px(24));
             y += px(24);
             _detail.SetBounds(pad, y, width - (_cancel.Visible ? px(80) : 0), px(36));
@@ -188,8 +230,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 if (_focus.Active) { ShowAll(); }
                 return;
             }
-            if (!_busy && Key(Current()) != _documentKey) { Reload(); }
-            else if (_rulesSeen != ClashRulesStore.Changes) { RegroupIfRead(); } // saved by a tool
+            if (!_busy && Key(Current()) != _documentKey) { Reload(); return; }
+            if (_rulesSeen != ClashRulesStore.Changes) { RegroupIfRead(); } // saved by a tool
+            if (!_busy && _onOverview && _overview.RulesChanged) { ShowPage(); }
         }
 
         /// <summary>The pane's own state where it can be read: an auto-hidden pane is still open.</summary>
@@ -206,6 +249,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _watch.Stop();
             _load.Stop();
             _reader = null;
+            _overview.Discard();
             _focus.Clear();
         }
 
@@ -232,7 +276,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _documentKey = key;
             Stop();
             _focus.Clear();
-            if (!sameDocument) { _list.Clear(); selected = null; }
+            _overview.Discard();
+            if (!sameDocument)
+            {
+                _list.Clear();
+                selected = null;
+                _pick = null;
+                _pageChosen = false;
+                _overview.Reset();
+            }
             _entries = new List<ClashTestEntry>();
 
             if (!NavisworksProduct.IsManage) { Empty("Clash results need Navisworks Manage.", false); return; }
@@ -255,7 +307,111 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
             finally { _filling = false; }
             if (_entries.Count == 0) { Empty(NoTests, true); return; }
-            StartReading();
+            // A new document opens on the Overview when there is more than one test; later the user's choice stays.
+            if (!_pageChosen)
+            {
+                _onOverview = _entries.Count > 1;
+                _pageChosen = true;
+            }
+            _cardsStale = true;
+            ShowPage();
+        }
+
+        // ------------------------------------------------------------------ Overview | Test cards
+
+        private void SwitchTo(bool overview)
+        {
+            if (_busy || overview == _onOverview) { return; }
+            _onOverview = overview;
+            // The switch at the top shows all cards of the test; a filtered list comes from a click in the Overview.
+            if (!overview && _pick != null)
+            {
+                _pick = null;
+                RegroupIfRead();
+            }
+            ShowPage();
+        }
+
+        /// <summary>Brings the chosen page to the front and reads what it still needs.</summary>
+        private void ShowPage()
+        {
+            _hasSwitch = true;
+            _overviewTab.Visible = true;
+            _cardsTab.Visible = true;
+            _overviewTab.BackColor = _onOverview ? PanelTheme.Accent : PanelTheme.Card;
+            _cardsTab.BackColor = _onOverview ? PanelTheme.Card : PanelTheme.Accent;
+            _overview.Visible = _onOverview;
+            foreach (Control c in CardControls()) { c.Visible = !_onOverview; }
+            _cancel.Visible = !_onOverview && _reader != null && !_reader.Finished;
+            _pickLine.Visible = _pickClear.Visible = !_onOverview && _pick != null;
+            Arrange();
+
+            if (_onOverview)
+            {
+                _load.Stop();
+                if (_focus.Active) { ShowAll(); }
+                Document doc = Current();
+                string key = _documentKey;
+                if (doc != null) { _overview.Open(doc, () => Key(Current()) == key); }
+                return;
+            }
+            _overview.Pause();
+            if (_cardsStale) { StartReading(); }
+            else if (_reader != null && !_reader.Finished) { _load.Start(); }
+        }
+
+        private Control[] CardControls()
+        {
+            return new Control[] { _tests, _summary, _detail, _rulesLine, _rules, _run, _showAll, _cards, _previous, _next };
+        }
+
+        /// <summary>A test clicked in the Overview, with its discipline filter.</summary>
+        private void OpenTest(string id)
+        {
+            if (_busy) { return; }
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                if (_entries[i].Id != id) { continue; }
+                _filling = true;
+                try { _tests.SelectedIndex = i; }
+                finally { _filling = false; }
+                _pick = _overview.Pick;
+                _pickLine.Text = _pick == null ? "" : "Only " + _overview.PickText;
+                _onOverview = false;
+                _cardsStale = true;
+                ShowPage();
+                return;
+            }
+            Reload(); // the test is gone
+        }
+
+        private void ClearPick()
+        {
+            _pick = null;
+            _overview.ClearPick();
+            _pickLine.Visible = _pickClear.Visible = false;
+            Arrange();
+            RegroupIfRead();
+        }
+
+        private void EditDisciplines()
+        {
+            Document doc = Current();
+            if (doc == null || _busy) { return; }
+            _busy = true;
+            try
+            {
+                IList<string> files = new ModelLookup<ModelItem>(new NavisModel(doc)).Files;
+                using (var window = new DisciplinesWindow(NavisRules.DisciplinesFor(doc), files))
+                {
+                    window.ShowDialog();
+                    if (window.Saved) { NavisRules.AuditDisciplines(doc, window.Path); }
+                }
+            }
+            finally { _busy = false; }
+            if (Key(Current()) != _documentKey) { return; }
+            _overview.LoadDisciplines(doc);
+            _overview.Redraw();
         }
 
         private void Empty(string message, bool canRefresh)
@@ -265,9 +421,17 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _detail.Text = "";
             RulesLine("", "", false);
             _rules.Visible = Current() != null;
-            foreach (Control c in new Control[] { _tests, _run, _showAll, _previous, _next }) { c.Visible = false; }
+            _onOverview = false;
+            _hasSwitch = false;
+            _pick = null;
+            foreach (Control c in new Control[] { _tests, _run, _showAll, _previous, _next, _overviewTab, _cardsTab, _overview, _pickLine, _pickClear })
+            {
+                c.Visible = false;
+            }
+            foreach (Control c in new Control[] { _summary, _detail, _rulesLine, _cards }) { c.Visible = true; }
             _refresh.Visible = canRefresh;
             _cards.Message = message;
+            Arrange();
         }
 
         private string SelectedTest()
@@ -283,9 +447,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (doc == null || id == null) { return; }
             Stop();
             _focus.Clear();
+            _cardsStale = false;
             IClashStore<ModelItem> store = ClashLoader.Store(doc);
             _reader = new PanelReader<ModelItem>(store, new NavisModel(doc), ClashArgs.FindTest(store.Tests(), id));
             foreach (Control c in new Control[] { _tests, _refresh, _run, _showAll, _previous, _next, _rules }) { c.Visible = true; }
+            _pickLine.Visible = _pickClear.Visible = _pick != null;
             _list.Set(new List<PanelGroup<ModelItem>>());
             Note(null, null);
             _cards.Message = "Reading\u2026";
@@ -338,25 +504,32 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             ClashRulesFile file = NavisRules.For(doc).Load();
             string test = TestName();
             var rules = new PanelRules<ModelItem>(file.Rules, test, new NavisSetStore(doc), new NavisModel(doc));
+            IList<PanelClash<ModelItem>> clashes = _reader.Clashes;
+            if (_pick != null)
+            {
+                clashes = DisciplineCards.Filter(clashes, new ModelLookup<ModelItem>(new NavisModel(doc)), _overview.Disciplines, _pick);
+            }
             bool ruled = rules.Ruled;
             string problem = file.Problem;
             List<PanelGroup<ModelItem>> groups;
-            try { groups = rules.Build(_reader.Clashes); }
+            try { groups = rules.Build(clashes); }
             catch (Exception ex)
             {
                 // Most likely a search set of a rule could not be run: show the clashes without priorities and say why.
                 Logger.Error("nw", "Applying the clash rules: " + ex);
                 problem = "The rules could not be applied: " + ex.Message;
                 ruled = false;
-                groups = PanelGrouping.Build(_reader.Clashes);
+                groups = PanelGrouping.Build(clashes);
             }
             _list.Set(groups, ruled, rules.MarksAttention);
             int open = 0;
-            foreach (PanelClash<ModelItem> c in _reader.Clashes) { if (c.Open) { open++; } }
+            foreach (PanelClash<ModelItem> c in clashes) { if (c.Open) { open++; } }
             _summary.Text = _list.Summary;
-            _detail.Text = _reader.Total.ToString("N0", CultureInfo.CurrentCulture) + (_reader.Total == 1 ? " clash" : " clashes") + " in this test, "
-                + open.ToString("N0", CultureInfo.CurrentCulture) + " open.";
-            _cards.Message = _reader.Total == 0 ? "This test has no results. Press Run again." : _list.Rows.Count == 0 ? "Everything here is approved or resolved." : null;
+            // Cards show what is not approved or resolved (Reviewed included): not the Overview's "Open", so not that word.
+            _detail.Text = OverviewText.Clashes(clashes.Count) + (_pick == null ? " in this test, " : " for this selection, ")
+                + open.ToString("N0", CultureInfo.CurrentCulture) + " not approved or resolved.";
+            _cards.Message = _reader.Total == 0 ? "This test has no results. Press Run again."
+                : clashes.Count == 0 ? "No clashes for this selection." : _list.Rows.Count == 0 ? "Everything here is approved or resolved." : null;
 
             // The path in use is always shown: on the line when there are rules, else in its tooltip.
             if (problem != null) { RulesLine(problem, problem, true); }
@@ -524,6 +697,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 MessageBox.Show(ex.Message, "BIMRadar Clashes");
                 return;
             }
+            _overview.Discard(); // its counts have changed
             if (remember != null) { foreach (PanelClash<ModelItem> c in group.Clashes) { remember(c); } }
             Regroup();
             if (_list.Open == null) { _focus.Clear(); }

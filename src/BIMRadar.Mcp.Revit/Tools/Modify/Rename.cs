@@ -156,7 +156,7 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
             {
                 kind = "room";
                 group = number ? "room number" : "room name";
-                before = number ? room.Number : room.Name;
+                before = number ? room.Number : RoomName(room);
                 return null;
             }
             if (number) { return "Only sheets and rooms have a number. Use property 'name' for this element."; }
@@ -184,6 +184,13 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
                 return null;
             }
             return "Renaming is supported for views, sheets, levels, grids, rooms and types; this is " + (e.Category != null ? e.Category.Name : "an element without category") + ".";
+        }
+
+        /// <summary>The name alone: Room.Name reads back as "name number", while setting it sets only the name.</summary>
+        private static string RoomName(Room room)
+        {
+            Parameter p = room.get_Parameter(BuiltInParameter.ROOM_NAME);
+            return p == null ? "" : p.AsString() ?? "";
         }
 
         private static string TypeGroup(ElementType t)

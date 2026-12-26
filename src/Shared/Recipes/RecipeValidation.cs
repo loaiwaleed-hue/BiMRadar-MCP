@@ -20,7 +20,7 @@ namespace BIMRadar.Mcp.Shared.Recipes
         /// </summary>
         private static readonly string[] Forbidden =
         {
-            "run_code", "save_routine", "delete_routine", "run_routine",
+            "run_code", "save_routine", "delete_routine", "run_routine", "run_workflow",
             "save_recipe", "list_recipes", "get_recipe", "run_recipe", "delete_recipe",
             "attach_session", "call_revit_tool", "call_navisworks_tool", "list_revit_tools", "list_navisworks_tools"
         };

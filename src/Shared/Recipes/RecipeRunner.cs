@@ -174,7 +174,8 @@ namespace BIMRadar.Mcp.Shared.Recipes
                 { "elapsedMs", clockMs() - started },
                 { "note", dryRun
                     ? "Preview: every step that supports dry_run was called with dry_run=true; steps that need an applied result were skipped."
-                    : "Each step is its own undo step in its application; one Ctrl+Z does not revert the whole recipe."
+                        + " When applied, each Revit step is its own undo step."
+                    : "Each step is its own undo step in its application (each Revit step is a separate Ctrl+Z); one Ctrl+Z does not revert the whole recipe."
                         + (failed ? " Steps before the failed one stay applied." : "") }
             };
         }
@@ -187,7 +188,7 @@ namespace BIMRadar.Mcp.Shared.Recipes
         }
 
         /// <summary>Large values are named, not repeated, so the reply stays readable.</summary>
-        private static object Echo(object value)
+        internal static object Echo(object value)
         {
             int length = Json.Serialize(value).Length;
             if (length <= MaxEchoChars) { return value; }

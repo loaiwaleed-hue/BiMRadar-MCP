@@ -77,6 +77,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             new GetRoutine(),
             new SaveRoutine(),
             new RunRoutine(),
+            new RunWorkflow(),
             new DeleteRoutine()
         };
 

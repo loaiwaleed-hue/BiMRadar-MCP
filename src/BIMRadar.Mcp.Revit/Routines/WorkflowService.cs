@@ -72,6 +72,11 @@ namespace BIMRadar.Mcp.Revit.Routines
             return new WorkflowRun(new WorkflowExecution(plan, answers, testRun, host), plan, doc.Title, source);
         }
 
+        private static string SourceText(RoutineRunSource source)
+        {
+            return source == RoutineRunSource.Ribbon ? WorkflowGates.Ribbon : source == RoutineRunSource.Mcp ? WorkflowGates.Mcp : "api";
+        }
+
         /// <summary>One workflow run and its single audit line.</summary>
         public sealed class WorkflowRun
         {
@@ -122,7 +127,7 @@ namespace BIMRadar.Mcp.Revit.Routines
                 {
                     { "workflow_id", _plan.Recipe.Id },
                     { "steps", _plan.Steps.Count },
-                    { "source", _source == RoutineRunSource.Ribbon ? "ribbon" : _source == RoutineRunSource.Mcp ? "mcp" : "api" }
+                    { "source", SourceText(_source) }
                 };
                 string status = r.Status != WorkflowReport.Ok ? "rolled_back" : r.TestRun ? "preview" : "applied";
                 string summary = r.Status + (r.FailedStep > 0 ? " at step " + r.FailedStep : "") + (r.RollbackProblem != null ? ", rollback problem" : "");
@@ -168,7 +173,7 @@ namespace BIMRadar.Mcp.Revit.Routines
                     return new WorkflowStepOutcome { Error = "The active document changed during the workflow." };
                 }
                 RoutineDefinition def = step.Routine.Definition;
-                string origin = _source == RoutineRunSource.Ribbon ? "ribbon" : _source == RoutineRunSource.Mcp ? "mcp" : "api";
+                string origin = SourceText(_source);
                 var req = new RunCode.RunRequest
                 {
                     Source = def.Code,
@@ -187,7 +192,7 @@ namespace BIMRadar.Mcp.Revit.Routines
                         { "origin", origin },
                         { "source", origin }
                     },
-                    SkipSettingsGates = _source == RoutineRunSource.Ribbon
+                    SkipSettingsGates = WorkflowGates.SkipsSettingsGates(origin)
                 };
                 Dictionary<string, object> data = RunCode.RunInGroup(_app, req, true);
                 object v;

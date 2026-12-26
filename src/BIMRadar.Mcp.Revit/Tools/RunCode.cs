@@ -8,6 +8,7 @@ using BIMRadar.Mcp.Revit.Safety;
 using BIMRadar.Mcp.Revit.Tools.Read;
 using BIMRadar.Mcp.Revit.Tools.Write;
 using BIMRadar.Mcp.Shared;
+using BIMRadar.Mcp.Shared.Workflows;
 
 namespace BIMRadar.Mcp.Revit.Tools
 {
@@ -270,9 +271,11 @@ namespace BIMRadar.Mcp.Revit.Tools
             bool keep = keepChanges && req.Modifies;
 
             McpSettings settings = SafetyService.Settings();
-            if (!req.SkipSettingsGates && (!settings.AllowRunCode || (keep && !settings.AllowWrites)))
+            // A preview of a workflow commits into the outer group and rolls that back, so it keeps nothing.
+            string off = WorkflowGates.MissingSwitch(settings, req.SkipSettingsGates, keep, req.DryRun);
+            if (off != null)
             {
-                string text = "Running this is disabled. " + Switches.TurnOn(settings.AllowRunCode ? "allowWrites" : "allowRunCode") + ".";
+                string text = "Running this is disabled. " + Switches.TurnOn(off) + ".";
                 SafetyService.Audit(doc.Title, req.ToolName, audit, req.DryRun, "denied", text, null);
                 throw new RpcException(ErrorCodes.Disabled, text);
             }

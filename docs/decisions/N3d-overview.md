@@ -36,3 +36,7 @@ The whole project at a glance, in the panel that already exists. No new window o
 - Changes made in Clash Detective or by the AI tools are not noticed: press Refresh.
 - Disciplines saved by a colleague are read at the next full read.
 - The test list has no keyboard navigation.
+
+## Published NWD files
+
+A published NWD can be one loaded model that holds the others. The Overview then uses the files inside it: children with the same class as the loaded file and a name with a file extension, up to 8 levels down. The class is compared, not spelled out, because its name follows the Navisworks language. An item placed directly in the container shows as "Unknown". That an NWD keeps these file items is to be verified live.

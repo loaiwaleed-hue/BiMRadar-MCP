@@ -161,6 +161,23 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(-1, lookup.ModelOf(new Node()), "not in a model");
             });
 
+            Add("overview: a published NWD is split into the model files inside it", () =>
+            {
+                var model = new FakeModel();
+                var nwd = new Node { Name = "Federated.nwd" };
+                model.RootList.Add(nwd);
+                Node arc = nwd.Add("Arc.nwc"), mep = nwd.Add("Mep.nwd");
+                Node wall = arc.Add("Level 1").Add("Wall 1.5");
+                Node duct = mep.Add("Ducts.nwc").Add("Level 1").Add("Duct"), pipe = mep.Add("Pipes.rvt").Add("Pipe");
+                Node loose = nwd.Add("Sheet");
+                var lookup = new ModelLookup<Node>(model);
+                Equal("Arc.nwc,Ducts.nwc,Pipes.rvt", string.Join(",", lookup.Files), "inner files, not the containers");
+                Equal("Arc.nwc", lookup.FileOf(wall), "wall");
+                Equal("Ducts.nwc", lookup.FileOf(duct), "file two levels down");
+                Equal("Pipes.rvt", lookup.FileOf(pipe), "pipe");
+                Equal(-1, lookup.ModelOf(loose), "directly in the container");
+            });
+
             Add("overview: the cards behind a cell hold only its clashes", () =>
             {
                 List<List<Node>> items;

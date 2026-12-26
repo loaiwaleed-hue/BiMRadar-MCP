@@ -26,14 +26,20 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         ClashDetails<T> Sides(ClashResultEntry result);
     }
 
-    /// <summary>Which loaded model an item belongs to: the one whose top item is above it. Main thread only.</summary>
+    /// <summary>
+    /// Which model file an item belongs to: the nearest file above it. A published NWD is one loaded model that holds the
+    /// others, so its inner files are used instead of the NWD itself. Main thread only.
+    /// </summary>
     public sealed class ModelLookup<T> where T : class
     {
         private readonly INavisModel<T> _model;
         private readonly Dictionary<T, int> _known = new Dictionary<T, int>();
         private readonly List<T> _walked = new List<T>();
 
-        /// <summary>The file of each loaded model, in the document's order.</summary>
+        private const int MaxNesting = 8;
+        private const int MaxChildrenRead = 5000;
+
+        /// <summary>The model files, in the document's order.</summary>
         public readonly List<string> Files = new List<string>();
 
         public ModelLookup(INavisModel<T> model)
@@ -43,9 +49,52 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 string file = string.IsNullOrEmpty(entry.FileName) ? entry.SourceFileName : entry.FileName;
                 if (string.IsNullOrEmpty(file)) { file = "Model " + (Files.Count + 1); }
-                if (entry.Root != null) { _known[entry.Root] = Files.Count; }
-                Files.Add(file);
+                Add(entry.Root, file, entry.Root == null ? null : model.ClassName(entry.Root), 0);
             }
+        }
+
+        private void Add(T item, string file, string fileClass, int depth)
+        {
+            List<T> inner = item == null || depth >= MaxNesting ? null : InnerFiles(item, fileClass);
+            if (inner == null || inner.Count == 0)
+            {
+                if (item != null) { _known[item] = Files.Count; }
+                Files.Add(file);
+                return;
+            }
+            _known[item] = -1;      // only a container; something placed directly in it shows as "Unknown"
+            foreach (T child in inner) { Add(child, _model.DisplayName(child), fileClass, depth + 1); }
+        }
+
+        /// <summary>
+        /// Children that are files too: the same class as the loaded file itself (its name depends on the Navisworks
+        /// language, so it is compared, not spelled out) and a name with a file extension.
+        /// </summary>
+        private List<T> InnerFiles(T item, string fileClass)
+        {
+            var found = new List<T>();
+            if (string.IsNullOrEmpty(fileClass)) { return found; }
+            int read = 0;
+            foreach (T child in _model.Children(item))
+            {
+                if (++read > MaxChildrenRead) { break; }
+                if (_model.ClassName(child) == fileClass && HasFileExtension(_model.DisplayName(child))) { found.Add(child); }
+            }
+            return found;
+        }
+
+        private static bool HasFileExtension(string name)
+        {
+            int dot = string.IsNullOrEmpty(name) ? -1 : name.LastIndexOf('.');
+            int length = dot < 1 ? 0 : name.Length - dot - 1;
+            if (length < 2 || length > 5) { return false; }
+            bool letter = false;
+            for (int i = dot + 1; i < name.Length; i++)
+            {
+                if (!char.IsLetterOrDigit(name[i])) { return false; }
+                if (char.IsLetter(name[i])) { letter = true; }
+            }
+            return letter;
         }
 
         /// <summary>The index of the model, or -1. Every item passed on the way up is remembered.</summary>

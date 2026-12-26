@@ -64,7 +64,9 @@ namespace BIMRadar.Mcp.Navisworks
         public bool TryOpen(string path) { return Application.ActiveDocument.TryOpenFile(path); }
         public bool TryAppend(string path) { return Application.ActiveDocument.TryAppendFile(path); }
 
-        public IList<string> ModelFiles()
+        public IList<string> ModelFiles() { return LoadedModels(); }
+
+        internal static IList<string> LoadedModels()
         {
             var files = new List<string>();
             foreach (object item in (System.Collections.IEnumerable)Application.ActiveDocument.Models)
@@ -73,6 +75,86 @@ namespace BIMRadar.Mcp.Navisworks
                 files.Add(string.IsNullOrEmpty(model.SourceFileName) ? model.FileName : model.SourceFileName);
             }
             return files;
+        }
+    }
+
+    /// <summary>save_file and refresh_files: the Revit-free logic is in Pure/SaveOps.cs.</summary>
+    internal sealed class SaveTool : INavisTool, INavisToolTraits, ILongRunningNavisTool, ISaveStore
+    {
+        private readonly bool _refresh;
+
+        private SaveTool(bool refresh) { _refresh = refresh; }
+
+        internal static INavisTool[] Create() { return new INavisTool[] { new SaveTool(false), new SaveTool(true) }; }
+
+        public string Name { get { return _refresh ? SaveOps.RefreshName : SaveOps.SaveName; } }
+        public string Description { get { return (_refresh ? SaveOps.RefreshDescription : SaveOps.SaveDescription) + SaveOps.PermissionText; } }
+        public Dictionary<string, object> InputSchema { get { return _refresh ? SaveOps.RefreshSchema() : SaveOps.SaveSchema(); } }
+        public PermissionLevel Level { get { return PermissionLevel.Write; } }
+        public bool Irreversible { get { return true; } }
+        public int TimeoutMs { get { return 0; } }
+        public int RunTimeoutSeconds { get { return 600; } }
+
+        public object Run(Dictionary<string, object> arguments)
+        {
+            ActiveDocument.Require();
+            var settings = new SettingsStore(SettingsStore.DefaultPath());
+            var ops = new SaveOps(settings.Load, new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()), new NavisWrites.DialogConfirm(),
+                () => Environment.UserName,
+                () => ExportPlanner.DefaultFolder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), DateTime.Now));
+            return _refresh ? ops.Refresh(this, arguments) : ops.Save(this, arguments);
+        }
+
+        // Read the document each time: refreshing may replace it.
+        public string Title { get { return Application.ActiveDocument.Title; } }
+
+        public bool TrySave(string path)
+        {
+            Document doc = Application.ActiveDocument;
+            // By name: which of the two exists is not verified.
+            try { return !Equals(LooseCall.Invoke(doc, "TrySaveFile", path), false); }
+            catch (MissingMethodException) { return !Equals(LooseCall.Invoke(doc, "SaveFile", path), false); }
+        }
+
+        public bool TryRefresh() { return !Equals(LooseCall.Invoke(Application.ActiveDocument, "UpdateFiles"), false); }
+
+        public IList<string> ModelFiles() { return FileTool.LoadedModels(); }
+    }
+
+    /// <summary>The viewpoint tools: document check, then the Revit-free logic in Pure/ViewpointOps.cs.</summary>
+    internal sealed class ViewpointTool : INavisTool
+    {
+        private readonly Func<Document, Dictionary<string, object>, object> _run;
+
+        private ViewpointTool(string name, string description, Dictionary<string, object> schema, PermissionLevel level,
+            Func<Document, Dictionary<string, object>, object> run)
+        {
+            Name = name;
+            Description = description;
+            InputSchema = schema;
+            Level = level;
+            _run = run;
+        }
+
+        public string Name { get; private set; }
+        public string Description { get; private set; }
+        public Dictionary<string, object> InputSchema { get; private set; }
+        public PermissionLevel Level { get; private set; }
+
+        public object Run(Dictionary<string, object> arguments) { return _run(ActiveDocument.Require(), arguments); }
+
+        internal static INavisTool[] Create()
+        {
+            return new INavisTool[]
+            {
+                new ViewpointTool("list_viewpoints", ViewpointSchemas.ListDescription, ViewpointSchemas.List(), PermissionLevel.Read,
+                    (doc, a) => ViewpointQueries.List(new NavisViewpointStore(doc), a)),
+                new ViewpointTool("go_to_viewpoint", ViewpointSchemas.GoToDescription, ViewpointSchemas.GoTo(), PermissionLevel.Read,
+                    (doc, a) => ViewpointQueries.GoTo(new NavisViewpointStore(doc), a)),
+                new ViewpointTool("save_viewpoint", ViewpointSchemas.SaveDescription, ViewpointSchemas.Save(), PermissionLevel.Write,
+                    (doc, a) => ViewpointResults.Tidy(NavisWrites.Run<IViewpointStore>(doc, new NavisViewpointStore(doc),
+                        new SaveViewpointOp(), a ?? new Dictionary<string, object>())))
+            };
         }
     }
 
@@ -257,7 +339,7 @@ namespace BIMRadar.Mcp.Navisworks
         {
             if (!NavisworksProduct.IsManage)
             {
-                Note = "Clash Detective tools (list_clash_tests, get_clash_results and the others) are not available: this "
+                Note = "Clash Detective tools (list_clash_tests, get_clash_results, create_clash_viewpoints and the others) are not available: this "
                     + "Navisworks has no Clash API. They need Navisworks Manage.";
                 return new INavisTool[0];
             }
@@ -328,6 +410,8 @@ namespace BIMRadar.Mcp.Navisworks
             list.AddRange(SetTool.Create());
             list.AddRange(FileTool.Create());
             list.AddRange(RulesTool.Create());
+            list.AddRange(SaveTool.Create());
+            list.AddRange(ViewpointTool.Create());
             list.AddRange(ClashLoader.Load());
             return list.ToArray();
         }
@@ -355,8 +439,8 @@ namespace BIMRadar.Mcp.Navisworks
                 {
                     { "name", t.Name },
                     // The file tools word their permission themselves: the shared text promises an undo step.
-                    // The rules tools too: their file is not part of the document's Undo.
-                    { "description", t is FileTool || t is RulesTool ? t.Description : ToolDescriptions.Decorate(t.Description, t.Level, false) },
+                    // save_file and refresh_files the same. The rules tools too: their file is not part of the document's Undo.
+                    { "description", t is FileTool || t is SaveTool || t is RulesTool ? t.Description : ToolDescriptions.Decorate(t.Description, t.Level, false) },
                     { "inputSchema", t.InputSchema },
                     { "readOnly", t.Level == PermissionLevel.Read },
                     { "permission", PermissionGate.Label(t.Level) },
@@ -380,7 +464,9 @@ namespace BIMRadar.Mcp.Navisworks
                 return _dispatcher.Execute(name, () => tool.Run(arguments), Math.Max(_timeoutMs(), traits == null ? 0 : traits.TimeoutMs),
                     slow == null ? 0 : slow.RunTimeoutSeconds * 1000);
             }
-            throw new RpcException(ErrorCodes.InvalidParams, "Unknown tool '" + name + "'. Use tools/list to see the available tools.");
+            // In Simulate a clash tool is "unknown": say why.
+            throw new RpcException(ErrorCodes.InvalidParams, "Unknown tool '" + name + "'. Use tools/list to see the available tools."
+                + (ClashLoader.Note == null ? "" : " " + ClashLoader.Note));
         }
 
         public Dictionary<string, object> ServerInfo() { return _info(); }

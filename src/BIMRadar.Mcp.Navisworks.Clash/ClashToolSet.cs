@@ -40,8 +40,28 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                     (s, m, p, b) => new UpdateClashTestOp<ModelItem>(s, m, p, b)),
                 TestWrite("clash_between", ClashSchemas.BetweenDescription, ClashSchemas.Between(), true,
                     (s, m, p, b) => new ClashBetweenOp<ModelItem>(s, m, p, b)),
-                Read("export_clash_report", ClashSchemas.ExportDescription, ClashSchemas.Export(), Export)
+                Read("export_clash_report", ClashSchemas.ExportDescription, ClashSchemas.Export(), Export),
+                new ViewpointsTool()
             };
+        }
+
+        /// <summary>Up to 50 zooms and saves take longer than a request, hence a run limit of its own.</summary>
+        private sealed class ViewpointsTool : INavisTool, ILongRunningNavisTool
+        {
+            public string Name { get { return "create_clash_viewpoints"; } }
+            public string Description { get { return ViewpointSchemas.ClashDescription; } }
+            public Dictionary<string, object> InputSchema { get { return ViewpointSchemas.Clash(); } }
+            public PermissionLevel Level { get { return PermissionLevel.Write; } }
+            public int RunTimeoutSeconds { get { return 600; } }
+
+            public object Run(Dictionary<string, object> arguments)
+            {
+                Document doc = ActiveDocument.Require();
+                var op = new CreateClashViewpointsOp<ModelItem>(new NavisClashStore(doc), new NavisModel(doc),
+                    ReadToolList.Paths, ScanBudget.Default());
+                return ViewpointResults.Tidy(NavisWrites.Run<IClashViewStore<ModelItem>>(doc, new NavisViewpointStore(doc), op,
+                    arguments ?? new Dictionary<string, object>()));
+            }
         }
 
         private static object Export(Document doc, Dictionary<string, object> arguments)

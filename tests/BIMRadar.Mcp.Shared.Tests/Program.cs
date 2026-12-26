@@ -65,6 +65,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterNavisworksPanel();
             RegisterNavisworksRules();
             RegisterNavisworksShowInRevit();
+            RegisterNavisworksViewpoints();
 
             int failed = 0;
             foreach (var t in Tests)

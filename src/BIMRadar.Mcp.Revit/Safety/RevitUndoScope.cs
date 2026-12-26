@@ -54,8 +54,10 @@ namespace BIMRadar.Mcp.Revit.Safety
         {
             Transaction t = _step;
             _step = null;
-            TransactionStatus st = t.Commit();
-            t.Dispose();
+            TransactionStatus st;
+            // Disposing also after a Commit that threw, so a still open transaction cannot block the group rollback.
+            try { st = t.Commit(); }
+            finally { t.Dispose(); }
             if (st != TransactionStatus.Committed)
             {
                 throw new InvalidOperationException("Revit did not commit the transaction (status " + st

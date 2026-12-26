@@ -24,6 +24,9 @@ namespace BIMRadar.Mcp.Shared
         internal ServerToolException(string message, CallFailure kind) : base(message) { Kind = kind; }
 
         internal CallFailure Kind { get; private set; }
+
+        /// <summary>The call was sent and no final answer came back: it may have run, or still be running.</summary>
+        internal bool OutcomeUnknown { get; set; }
     }
 
     /// <summary>
@@ -218,6 +221,12 @@ namespace BIMRadar.Mcp.Shared
                         { "arguments", arguments }
                     }, ResponseWaitMs(name));
                 }
+                catch (ServerToolException ex)
+                {
+                    // An unreadable answer to a call that was sent: it may well have run.
+                    ex.OutcomeUnknown = true;
+                    throw;
+                }
                 catch (LinkBrokenBeforeSendException ex)
                 {
                     // The message never reached the application, so sending it again on a fresh connection is safe.
@@ -229,7 +238,8 @@ namespace BIMRadar.Mcp.Shared
                 {
                     DropLink();
                     throw new ServerToolException("The connection to " + App.Name + " was lost while running '" + name + "' (" + ex.Message
-                        + "). Whether the tool ran is unknown. The next call reconnects automatically.", ex.TimedOut ? CallFailure.Busy : CallFailure.Other);
+                        + "). Whether the tool ran is unknown. The next call reconnects automatically.", ex.TimedOut ? CallFailure.Busy : CallFailure.Other)
+                    { OutcomeUnknown = true };
                 }
 
                 ThrowIfError(response);
@@ -293,7 +303,7 @@ namespace BIMRadar.Mcp.Shared
             }
             CallFailure kind = code == ErrorCodes.Busy || code == ErrorCodes.Timeout ? CallFailure.Busy
                 : code == ErrorCodes.NoDocument ? CallFailure.NoDocument : CallFailure.Other;
-            throw new ServerToolException(MapError(code, message, App), kind);
+            throw new ServerToolException(MapError(code, message, App), kind) { OutcomeUnknown = code == ErrorCodes.Timeout };
         }
 
         /// <summary>Turns an application-side error into text the AI can act on.</summary>

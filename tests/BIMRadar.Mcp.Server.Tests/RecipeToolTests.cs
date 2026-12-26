@@ -109,8 +109,119 @@ namespace BIMRadar.Mcp.Server.Tests
             return ((List<object>)Body(response)["steps"]).Cast<Dictionary<string, object>>().ToList();
         }
 
+        /// <summary>A Revit with run_workflow (600 s) and run_routine behind the fake pipe, and a saved two-step workflow.</summary>
+        private static Harness WorkflowRig(out FakeRevit revit, bool newAddin = true)
+        {
+            var h = new Harness();
+            revit = newAddin ? h.AddRevit(1, "Doc", "run_routine", "run_workflow") : h.AddRevit(1, "Doc", "run_routine");
+            if (newAddin) { revit.TimeoutSeconds["run_workflow"] = 600; }
+            revit.Handler = (n, a) => RD("ok", true, "singleUndo", true);
+            ToolCall(h, "save_recipe", RD("name", "Flow", "steps", Arr(RD("routine", "a"), RD("routine", "b"))));
+            return h;
+        }
+
+        private static Dictionary<string, object> ToolCall(Harness h, string tool, Dictionary<string, object> args)
+        {
+            var msg = RD("jsonrpc", "2.0", "id", Guid.NewGuid().ToString("N"), "method", "tools/call", "params", RD("name", tool, "arguments", args));
+            return Harness.Parse(h.Server.Handle(Json.Serialize(msg)))[0];
+        }
+
         private static void RegisterRecipeTools()
         {
+            Add("run_recipe: a workflow goes to run_workflow in one call, with the long wait; a preview by default", () =>
+            {
+                FakeRevit revit;
+                Harness h = WorkflowRig(out revit);
+                var run = ToolCall(h, "run_recipe", RD("id", "flow", "parameters", RD("level", "L1"), "dry_run", false, "acknowledge_risks", true));
+                True(!Harness.IsError(run), Harness.Text(run));
+                Equal(1, revit.Executed, "one call");
+                Equal("{\"id\":\"flow\",\"store\":\"personal\",\"dry_run\":false,\"parameters\":{\"level\":\"L1\"},\"acknowledge_risks\":true}",
+                    Json.Serialize(revit.LastArguments), "arguments");
+                Equal(615000, h.Factory.LastLink.Waits.Last(), "waits past the add-in's 600 s");
+
+                ToolCall(h, "run_recipe", RD("id", "flow"));
+                Equal(true, revit.LastArguments["dry_run"], "preview by default");
+                True(!revit.LastArguments.ContainsKey("acknowledge_risks"), "not acknowledged by itself");
+
+                revit.Handler = (n, a) => RD("ok", false, "error", "Step 2 (b) failed: boom (line 3)", "failedStep", 2L);
+                var failed = ToolCall(h, "run_recipe", RD("id", "flow", "dry_run", false));
+                True(Harness.IsError(failed) && Harness.Text(failed).Contains("Step 2"), Harness.Text(failed));
+                Equal(3, revit.Executed, "a failure is not retried step by step");
+            });
+
+            Add("run_recipe: a refusal from Revit is passed on and nothing falls back", () =>
+            {
+                FakeRevit revit;
+                Harness h = WorkflowRig(out revit);
+                revit.Handler = (n, a) => { throw new RpcException(ErrorCodes.Disabled, "run code is off"); };
+                var run = ToolCall(h, "run_recipe", RD("id", "flow", "dry_run", false));
+                True(Harness.IsError(run) && Harness.Text(run).Contains("run code is off"), Harness.Text(run));
+                Equal(1, revit.Executed, "no run_routine calls");
+            });
+
+            Add("run_recipe: no final answer is reported as unknown, never as failed, never retried", () =>
+            {
+                Action<string, Action<Harness, FakeRevit>> check = (what, arrange) =>
+                {
+                    foreach (string tool in new[] { "run_recipe", "run_workflow" })
+                    {
+                        FakeRevit revit;
+                        Harness h = WorkflowRig(out revit);
+                        ToolCall(h, "run_recipe", RD("id", "flow"));   // connect
+                        arrange(h, revit);
+                        int before = revit.Executed;
+                        var run = ToolCall(h, tool, RD("id", "flow", "dry_run", false));
+                        True(!Harness.IsError(run), what + " " + tool + ": " + Harness.Text(run));
+                        Equal("unknown", Body(run)["outcome"], what + " " + tool);
+                        True(((string)Body(run)["note"]).Contains("Do NOT run it again"), "told not to repeat");
+                        True(revit.Executed - before <= 1, what + ": at most once");
+                    }
+                };
+                check("timeout in Revit", (h, r) => r.Handler = (n, a) => { throw new RpcException(ErrorCodes.Timeout, "did not finish within 600 s."); });
+                check("connection lost", (h, r) => h.Factory.LastLink.Drop = DropMode.AfterSend);
+                check("unreadable answer", (h, r) => r.RawReplyOverride = "garbage");
+
+                FakeRevit other;
+                Harness named = WorkflowRig(out other);
+                other.Handler = (n, a) => { throw new RpcException(ErrorCodes.Timeout, "slow"); };
+                True(((string)Body(ToolCall(named, "run_recipe", RD("id", "flow", "dry_run", false)))["note"]).Contains("BIMRadar: Flow"), "names the undo entry");
+            });
+
+            Add("run_recipe: an unreachable Revit runs nothing and does not fall back", () =>
+            {
+                FakeRevit revit;
+                Harness h = WorkflowRig(out revit);
+                revit.BusyForConnect = true;
+                h.Client.Close();
+                var run = ToolCall(h, "run_recipe", RD("id", "flow", "dry_run", false));
+                True(Harness.IsError(run) && Harness.Text(run).Contains("Nothing was run"), Harness.Text(run));
+                Equal(0, revit.Executed, "nothing");
+            });
+
+            Add("run_recipe: an add-in without run_workflow runs step by step as before and says so", () =>
+            {
+                FakeRevit revit;
+                Harness h = WorkflowRig(out revit, false);
+                var run = ToolCall(h, "run_recipe", RD("id", "flow", "dry_run", false));
+                True(!Harness.IsError(run), Harness.Text(run));
+                Equal(2, revit.Executed, "one run_routine per step");
+                Equal(false, Body(run)["singleUndo"], "flag");
+                string note = (string)Body(run)["note"];
+                True(note.Contains("older than this server") && note.Contains("separate Ctrl+Z"), note);
+            });
+
+            Add("run_recipe: a mixed recipe stays step by step and says each Revit step is its own undo", () =>
+            {
+                var rig = new RecipeRig();
+                rig.Revit.Tools = new[] { "change", "run_routine", "run_workflow" };
+                rig.Call("save_recipe", RD("name", "m", "steps", Arr(RD("routine", "a"), RStep("change", "revit"))));
+                var run = rig.Call("run_recipe", RD("id", "m", "dry_run", false));
+                True(!Harness.IsError(run) && ((string)Body(run)["note"]).Contains("separate Ctrl+Z"), Harness.Text(run));
+                True(rig.Revit.Calls.All(c => !c.StartsWith("run_workflow")), "not used");
+                True(((string)Body(rig.Call("run_recipe", RD("id", "m")))["note"]).Contains("own undo step"), "preview says it too");
+                True(Harness.IsError(rig.Call("run_recipe", RD("id", "m", "acknowledge_risks", true))), "workflows only");
+            });
+
             Add("recipes: save checks tools and warns for a session that is not attached", () =>
             {
                 var rig = new RecipeRig(true, false);

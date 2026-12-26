@@ -49,13 +49,16 @@ namespace BIMRadar.Mcp.Server
 
             yield return Tool("run_recipe", "Runs a saved recipe: the steps in order, stopping at the first failure, with a result and timing per step. "
                 + "dry_run defaults to true and calls every step that supports it with dry_run=true (steps that need an applied result are skipped). "
-                + "dry_run=false applies. Each application's permission switches and confirmations apply to every step, and each change is its own "
-                + "undo step: one Ctrl+Z does not revert the whole recipe.",
+                + "dry_run=false applies. Each application's permission switches and confirmations apply to every step. "
+                + "A recipe made only of routine steps (a workflow) runs inside Revit as ONE undo step: a failing step rolls everything back, and its preview "
+                + "runs every step and rolls back. Any other recipe: each change is its own undo step and one Ctrl+Z does not revert the whole recipe. "
+                + "If the result says outcome 'unknown', do not run it again: ask the user to check Revit.",
                 new Dictionary<string, object>
                 {
                     { "id", Str("Recipe id.") }, { "store", Store() },
                     { "parameters", new Dictionary<string, object> { { "type", "object" }, { "description", "Parameter values by name." } } },
-                    { "dry_run", new Dictionary<string, object> { { "type", "boolean" }, { "default", true } } }
+                    { "dry_run", new Dictionary<string, object> { { "type", "boolean" }, { "default", true } } },
+                    { "acknowledge_risks", Bool("Workflows only. true only after the user has seen the refusal listing risky calls and agreed.") }
                 }, false, "id");
 
             yield return Tool("delete_recipe", "Moves a saved recipe to the store's .trash folder. Needs the delete switch.",

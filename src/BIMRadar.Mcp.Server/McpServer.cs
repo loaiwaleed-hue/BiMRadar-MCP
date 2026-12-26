@@ -616,7 +616,17 @@ namespace BIMRadar.Mcp.Server
 
         private object Forward(HostClient client, string name, Dictionary<string, object> args)
         {
-            object result = client.Call(name, args);
+            object result;
+            try { result = client.Call(name, args); }
+            catch (ServerToolException ex) when (ex.OutcomeUnknown && name == BIMRadar.Mcp.Shared.Workflows.McpWorkflow.ToolName)
+            {
+                // A workflow that may still be running is not reported as failed, or it could be run twice.
+                object id, store, preview;
+                args.TryGetValue("id", out id);
+                args.TryGetValue("store", out store);
+                bool dryRun = !args.TryGetValue("dry_run", out preview) || !(preview is bool) || (bool)preview;
+                result = RecipeService.UnknownOutcome(id as string, store as string, "BIMRadar: <workflow name>", dryRun, ex.Message);
+            }
             var structured = result as Dictionary<string, object> ?? new Dictionary<string, object> { { "value", result } };
             return ToolResult(PrettyJson.Format(result), structured, false);
         }

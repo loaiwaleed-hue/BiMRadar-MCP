@@ -39,6 +39,8 @@ namespace BIMRadar.Mcp.Shared.Workflows
         public string Status = NotRun;
         public string Reason = "";
         public bool ModifiesModel;
+        /// <summary>Line of the failed routine's code, 0 when unknown.</summary>
+        public int Line;
         public Dictionary<string, object> Data;
     }
 
@@ -166,7 +168,12 @@ namespace BIMRadar.Mcp.Shared.Workflows
             WorkflowStepPlan s = _plan.Steps[i];
             WorkflowStepReport row = Report.Steps[i];
             if (!s.Enabled) { Skip(i, "switched off"); }
-            else { Run(i, s, row); }
+            else
+            {
+                // Anything unexpected must still end the run, or the group would stay open.
+                try { Run(i, s, row); }
+                catch (Exception ex) { Fail(s, row, ex.Message, 0, null); }
+            }
             // The end is its own call, so a Cancel pressed during the last step is still in time.
         }
 
@@ -234,6 +241,7 @@ namespace BIMRadar.Mcp.Shared.Workflows
             row.Status = WorkflowStepReport.Failed;
             string where = line > 0 ? " (line " + line + (string.IsNullOrEmpty(lineText) ? "" : ": " + lineText.Trim()) + ")" : "";
             row.Reason = error + where;
+            row.Line = line;
             Report.FailedStep = s.Number;
             End(WorkflowReport.Failed, s.Title + " failed: " + row.Reason);
         }

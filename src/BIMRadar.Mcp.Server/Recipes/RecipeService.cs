@@ -4,6 +4,7 @@ using System.Diagnostics;
 using BIMRadar.Mcp.Shared;
 using BIMRadar.Mcp.Shared.Recipes;
 using BIMRadar.Mcp.Shared.Routines;
+using BIMRadar.Mcp.Shared.Workflows;
 
 namespace BIMRadar.Mcp.Server
 {
@@ -114,8 +115,9 @@ namespace BIMRadar.Mcp.Server
 
         internal Dictionary<string, object> Run(Dictionary<string, object> args, out bool failed)
         {
-            Only(args, "id", "store", "parameters", "dry_run");
+            Only(args, "id", "store", "parameters", "dry_run", "acknowledge_risks");
             bool dryRun = Flag(args, "dry_run", true);
+            bool acknowledge = Flag(args, "acknowledge_risks", false);
             object v;
             Dictionary<string, object> values = null;
             if (args.TryGetValue("parameters", out v) && v != null)
@@ -125,11 +127,75 @@ namespace BIMRadar.Mcp.Server
             }
             RecipeEntry entry = Find(args, _env.Settings());
             if (entry.Error != null) { throw new ServerToolException("Recipe '" + entry.Id + "' cannot run: " + entry.Error); }
+
+            // A workflow (routine steps only) runs inside Revit as one undo step, when the add-in can.
+            bool olderAddin = false;
+            if (StepData.IsWorkflow(entry.Definition))
+            {
+                // No fallback when Revit cannot be reached: a moment later the step-by-step path could get through and
+                // apply the steps one by one although the add-in can run them as one.
+                try { _revit.EnsureConnected(); }
+                catch (ServerToolException ex) { throw new ServerToolException("Nothing was run: " + ex.Message, ex.Kind); }
+
+                if (_revit.HasTool(McpWorkflow.ToolName)) { return RunWorkflow(entry, values, dryRun, acknowledge, out failed); }
+                olderAddin = true;
+            }
+            if (acknowledge && !olderAddin)
+            {
+                throw new ServerToolException("'acknowledge_risks' applies only to a workflow (routine steps only) . Nothing was run.");
+            }
+
             Stopwatch watch = Stopwatch.StartNew();
             Dictionary<string, object> result = RecipeRunner.Run(entry.Definition, values, dryRun, this, () => watch.ElapsedMilliseconds);
             result["store"] = entry.Store;
+            if (olderAddin)
+            {
+                result["singleUndo"] = false;
+                result["note"] = "The attached Revit add-in has no '" + McpWorkflow.ToolName + "' tool (it is older than this server; update it for one undo step), "
+                    + "so the workflow ran step by step, as before. " + result["note"]
+                    + (acknowledge ? " 'acknowledge_risks' cannot be passed this way." : "");
+            }
             failed = !(bool)result["ok"];
             return result;
+        }
+
+        /// <summary>One call, never repeated. No answer is reported as unknown, not as failed.</summary>
+        private Dictionary<string, object> RunWorkflow(RecipeEntry entry, Dictionary<string, object> values, bool dryRun, bool acknowledge, out bool failed)
+        {
+            var args = new Dictionary<string, object> { { "id", entry.Id }, { "store", entry.Store }, { "dry_run", dryRun } };
+            if (values != null) { args["parameters"] = values; }
+            if (acknowledge) { args["acknowledge_risks"] = true; }
+            try
+            {
+                var result = _revit.Call(McpWorkflow.ToolName, args) as Dictionary<string, object>;
+                object ok;
+                if (result == null || !result.TryGetValue("ok", out ok) || !(ok is bool))
+                {
+                    throw new ServerToolException("Revit's answer to " + McpWorkflow.ToolName + " was not understood.") { OutcomeUnknown = true };
+                }
+                failed = !(bool)ok;
+                return result;
+            }
+            catch (ServerToolException ex)
+            {
+                if (!ex.OutcomeUnknown) { throw; }
+                failed = false;
+                return UnknownOutcome(entry.Id, entry.Store, "BIMRadar: " + entry.Definition.Name, dryRun, ex.Message);
+            }
+        }
+
+        /// <summary>The reply when a workflow was sent to Revit and no final answer came back.</summary>
+        internal static Dictionary<string, object> UnknownOutcome(string id, string store, string undoName, bool dryRun, string detail)
+        {
+            var d = new Dictionary<string, object>
+            {
+                { "recipe", id }, { "dryRun", dryRun }, { "outcome", "unknown" }, { "detail", detail },
+                { "note", "No final answer from Revit: the workflow may still be running or may have finished. This is NOT a reported failure. Do NOT run it again. "
+                    + (dryRun ? "It was a preview, so nothing is kept."
+                        : "When Revit responds, look for the Undo list entry '" + undoName + "' (or the run_workflow line in the audit log).") }
+            };
+            if (store != null) { d["store"] = store; }
+            return d;
         }
 
         internal Dictionary<string, object> Delete(Dictionary<string, object> args)
@@ -214,7 +280,7 @@ namespace BIMRadar.Mcp.Server
                 object data = Client(step.App).Call(tool, arguments);
                 // An applied run nests what the routine returned one level down; lift it, so that
                 // {{steps.N.result.value...}} means the same in a preview, an applied run and a workflow in Revit.
-                if (step.IsRoutine) { data = BIMRadar.Mcp.Shared.Workflows.StepData.Lift(data as Dictionary<string, object>) ?? data; }
+                if (step.IsRoutine) { data = StepData.Lift(data as Dictionary<string, object>) ?? data; }
                 var call = new RecipeCallResult { Data = data };
                 // A routine or script that fails reports ok=false instead of an error.
                 var d = data as Dictionary<string, object>;

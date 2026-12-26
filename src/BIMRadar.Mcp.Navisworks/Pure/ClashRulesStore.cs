@@ -53,48 +53,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public ClashRulesStore(ClashRulesPlaces places) { _places = places; }
 
-        private struct Candidate
-        {
-            internal string Path;
-            internal string Place;
-        }
-
-        private List<Candidate> Candidates()
-        {
-            var list = new List<Candidate>();
-            string file = _places.DocumentFile;
-            string folder = null;
-            if (!string.IsNullOrEmpty(file) && System.IO.Path.IsPathRooted(file)) { folder = System.IO.Path.GetDirectoryName(file); }
-            if (!string.IsNullOrEmpty(folder) && !IsTemporary(folder))
-            {
-                list.Add(new Candidate { Path = System.IO.Path.Combine(folder, FileName), Place = "next to the model" });
-            }
-            string project = Project(file, _places.DocumentTitle);
-            if (project == null) { return list; }
-            if (!string.IsNullOrEmpty(_places.TeamFolder))
-            {
-                list.Add(new Candidate { Path = System.IO.Path.Combine(_places.TeamFolder, "clash-rules", project, FileName), Place = "team folder" });
-            }
-            if (!string.IsNullOrEmpty(_places.PersonalFolder))
-            {
-                list.Add(new Candidate { Path = System.IO.Path.Combine(_places.PersonalFolder, project, FileName), Place = "personal folder" });
-            }
-            return list;
-        }
-
-        private bool IsTemporary(string folder)
-        {
-            return IsUnder(folder, _places.TempFolder) || IsUnder(folder, _places.ExportsFolder);
-        }
-
-        private static bool IsUnder(string folder, string parent)
-        {
-            if (string.IsNullOrEmpty(parent)) { return false; }
-            string root = parent.TrimEnd('\\', '/');
-            return folder.Equals(root, StringComparison.OrdinalIgnoreCase)
-                || (folder.StartsWith(root, StringComparison.OrdinalIgnoreCase) && (folder[root.Length] == '\\' || folder[root.Length] == '/'));
-        }
-
         /// <summary>A folder name for this document, or null.</summary>
         public static string Project(string documentFile, string title)
         {
@@ -117,25 +75,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             var result = new ClashRulesFile();
             try
             {
-                List<Candidate> candidates = Candidates();
-                foreach (Candidate c in candidates)
+                ProjectFile found = ProjectFile.Find(_places, FileName);
+                result.Path = found.Path;
+                result.Place = found.Place;
+                result.Exists = found.Exists;
+                if (found.Exists)
                 {
-                    if (!File.Exists(c.Path)) { continue; }
-                    result.Path = c.Path;
-                    result.Place = c.Place;
-                    result.Exists = true;
-                    if (new FileInfo(c.Path).Length > MaxBytes) { throw new ClashRulesException("the file is larger than 2 MB"); }
-                    result.Stamp = File.ReadAllText(c.Path, Encoding.UTF8);
+                    result.Stamp = ProjectFile.Read(found.Path, MaxBytes);
+                    if (result.Stamp == null) { throw new ClashRulesException("the file is larger than 2 MB"); }
                     result.Rules = ClashRuleSet.Read(Json.Parse(result.Stamp));
                     return result;
-                }
-                foreach (Candidate c in candidates)
-                {
-                    // The last one is the fallback: if even that fails, saving reports why.
-                    if (!c.Path.Equals(candidates[candidates.Count - 1].Path) && !CanWrite(System.IO.Path.GetDirectoryName(c.Path), c.Place)) { continue; }
-                    result.Path = c.Path;
-                    result.Place = c.Place;
-                    break;
                 }
                 if (result.Path == null) { result.Problem = "There is no place for a rules file yet: save the Navisworks file first."; }
             }
@@ -149,24 +98,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return result;
         }
 
-        /// <summary>Only next to the model and in the team folder is the answer in doubt; those folders must already exist.</summary>
-        private bool CanWrite(string folder, string place)
-        {
-            try
-            {
-                if (place == "team folder")
-                {
-                    if (!Directory.Exists(_places.TeamFolder)) { return false; }
-                    folder = _places.TeamFolder;
-                }
-                if (!Directory.Exists(folder)) { return false; }
-                string probe = System.IO.Path.Combine(folder, ".bimradar-" + Guid.NewGuid().ToString("N"));
-                using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
-                return true;
-            }
-            catch (Exception) { return false; }
-        }
-
         /// <summary>
         /// Writes the whole file atomically, keeping the previous one as .bak. <paramref name="read"/> is what
         /// <see cref="Load"/> returned: a damaged file is never replaced, and neither is one changed since then.
@@ -176,18 +107,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (read.Problem != null) { throw new ClashRulesException(read.Problem + " Fix or remove it first; nothing was saved."); }
             string path = read.Path;
             string text = BIMRadar.Mcp.Shared.Routines.RoutineJson.WriteIndented(rules.Copy().ToDictionary());
-            string temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
             try
             {
-                bool exists = File.Exists(path);
-                if (exists != read.Exists || (exists && File.ReadAllText(path, Encoding.UTF8) != read.Stamp))
+                if (!ProjectFile.Write(path, text, read.Exists, read.Stamp))
                 {
                     throw new ClashRulesException("The rules file was changed by someone else meanwhile; nothing was saved. Read it again: " + path);
                 }
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
-                File.WriteAllText(temp, text, new UTF8Encoding(false));
-                if (exists) { File.Replace(temp, path, path + ".bak"); }
-                else { File.Move(temp, path); }
                 Changes++;
                 read.Exists = true;
                 read.Stamp = text;
@@ -195,10 +120,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
             catch (IOException ex) { throw new ClashRulesException("The rules file could not be written (" + ex.Message + "): " + path); }
             catch (UnauthorizedAccessException ex) { throw new ClashRulesException("The rules file could not be written (" + ex.Message + "): " + path); }
-            finally
-            {
-                try { if (File.Exists(temp)) { File.Delete(temp); } } catch (Exception) { }
-            }
         }
     }
 }

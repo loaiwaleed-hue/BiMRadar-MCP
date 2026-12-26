@@ -50,6 +50,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public bool MarksAttention { get { return _rules.MarksAttention; } }
 
+        /// <summary>What the rules say about one clash of this test; null when nothing.</summary>
+        public RuleHit Hit(PanelClash<T> clash) { return Evaluate(clash); }
+
         private RuleHit Evaluate(PanelClash<T> clash)
         {
             return _rules.Evaluate(new ClashFacts

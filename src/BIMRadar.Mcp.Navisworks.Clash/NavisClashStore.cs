@@ -14,7 +14,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
     /// The only code that touches the Clash API (assumptions: docs/verification/N1c.md). Edits go through
     /// DocumentClashTests and items are looked up again after every edit. Main thread only.
     /// </summary>
-    internal sealed class NavisClashStore : IClashTestStore<ModelItem>
+    internal sealed class NavisClashStore : IClashTestStore<ModelItem>, IClashSides<ModelItem>
     {
         private const string TestPrefix = "test:";
         private const string ResultPrefix = "result:";
@@ -102,6 +102,12 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                 ApprovedBy = Optional(() => ReadApprovedBy(r)),
                 Created = Optional(() => ReadCreated(r))
             };
+        }
+
+        public ClashDetails<ModelItem> Sides(ClashResultEntry entry)
+        {
+            var r = Read(entry);
+            return new ClashDetails<ModelItem> { Distance = r.Distance, Item1 = r.Item1, Item2 = r.Item2 };
         }
 
         public IList<ClashComment> Comments(ClashResultEntry entry)

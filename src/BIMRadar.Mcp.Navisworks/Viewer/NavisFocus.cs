@@ -43,16 +43,22 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
         }
 
-        internal void Clear()
+        /// <summary>Returns null, or why the colours could not be removed (already logged).</summary>
+        internal string Clear()
         {
-            if (!Active) { return; }
+            if (!Active) { return null; }
             Active = false;
             try
             {
                 Document doc = Application.ActiveDocument;
                 if (doc != null && !doc.IsClear) { LooseCall.Invoke(doc.Models, "ResetAllTemporaryMaterials"); }
+                return null;
             }
-            catch (Exception ex) { Logger.Error("nw", "Clashes panel: resetting the colours failed: " + ex.Message); }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Clashes panel: resetting the colours failed: " + ex.Message);
+                return ex.Message;
+            }
         }
 
         private static void Paint(Document doc, ModelItemCollection items, double r, double g, double b, double transparency)

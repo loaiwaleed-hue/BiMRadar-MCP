@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - `create_clash_viewpoints` (Manage): up to 50 zoomed viewpoints from clash results or element pairs. The red and green are temporary and are probably not stored in the viewpoint.
 - `save_file` (NWD or NWF) and `refresh_files`; both confirm in Navisworks and cannot be undone.
 - That Undo reverts saved viewpoints is not verified. Image export of a viewpoint is not included.
+### Changed (T12b: one undo step through Claude, #70; not yet run in Revit)
+- `run_recipe` on a workflow (routine steps only) now runs inside Revit as **one undo step**; a failing step rolls every step back and is named with its line, and a preview runs every step and rolls back. New Revit tool `run_workflow`; the permission switches, preview default and risk acknowledgement apply as before.
+- A run with no final answer from Revit is reported as unknown, not failed, and is never repeated.
+- With an older add-in, and for mixed recipes, steps run one by one as before and the result says each is its own undo step.
 
 ### Added (N3c: Show in Revit; not yet run in Navisworks or Revit)
 - **Show in Revit** on the open card of the Navisworks Clashes panel: selects and zooms to the card's elements in the running Revit. No AI and no server needed.

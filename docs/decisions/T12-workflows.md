@@ -40,5 +40,26 @@ Workflows come first, under "— Workflows —", sharing the 50 rows. When there
 - Not changed: the team folder box (Settings and team-folder dialog) accepts a typed path, but has Browse. Status, Manage > Info and the Navisworks Rules window show file paths, read-only.
 
 ## Follow-ups
-- `run_recipe` through MCP still gives one undo step per step. Sharing the single-undo path needs a Revit-side entry for a whole workflow (with the MCP gates and a long time limit) without adding a second tool set; not clean enough for this ticket.
 - Existing (T10), not changed here: after an **applied** single routine run the ribbon result box shows no Output or Result, because `RoutineResultText` reads them at the top level and the apply path nests them under `result`. `StepData.Lift` would fix it in one line.
+
+## T12b: the same single undo through Claude (#70)
+
+**Route: one Revit tool, `run_workflow`, chosen by the server.** `run_recipe` sends a recipe made only of routine steps to it (id, store, parameters, dry_run, acknowledge_risks). The tool runs `WorkflowService.Start` with source `mcp`, so the ribbon and the AI client share one run path and one undo group.
+- Why a Revit tool: the group must be opened and closed on Revit's API thread within one call. A "begin group / run step / end group" protocol would leave a group open between requests whenever the server or client stopped.
+- Why not `batch`: it takes write tools with a plan, not routines, and has no values passed between steps.
+- Why not let the server send the steps: Revit reads the recipe and routines from the same stores, and checks them there before anything runs.
+- The rules that need no Revit are in `McpWorkflow` (Shared, tested); the tool is a thin adapter.
+
+**Gates.** allowRunCode for every call (also at the pipe backend, as for any run_code level tool), allowWrites to apply a workflow that changes the model, asked again at every step; dry_run defaults to true; risky calls need acknowledge_risks, for the whole workflow, before the first step. Only the `ribbon` source skips the switches (`WorkflowGates`). Audit source is `mcp`, for step lines, the `run_workflow` line and refusals.
+
+**Preview** is the ribbon's test run: every step runs, later steps see earlier results, the group is rolled back.
+
+**Questions** are answered by `parameters`; all missing required ones are listed in one message before anything runs.
+
+**Fallback.** If the attached add-in has no `run_workflow`, the server runs the steps one by one as before and the result says so (`singleUndo: false`). There is **no** fallback when Revit cannot be reached, refuses, or does not answer: any of these could otherwise turn into a second, step-by-step run.
+
+**Time.** `run_workflow` is an `ILongRunningTool` (600 s); the server waits 615 s. With no final answer (run limit, lost connection, unreadable reply) the result is `outcome: "unknown"`, not an error, and says not to run again. The same for a direct call of `run_workflow`. Nothing that may have reached Revit is sent twice.
+
+**Mixed recipes** (tool, Navisworks or server steps) run as before; the note says each Revit step is its own undo step.
+
+**Not covered by the rollback** (ribbon and Claude alike): files a step writes, and changes a script makes to another open document with a transaction of its own.

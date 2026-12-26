@@ -181,10 +181,45 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return discipline != null ? "d:" + discipline.ToUpperInvariant() : "f:" + DisciplineMap.ModelName(file).ToUpperInvariant();
         }
 
-        /// <summary>A long file name keeps its beginning and end, where files of one project usually differ.</summary>
+        /// <summary>A long name keeps its beginning and end.</summary>
         public static string Shorten(string name)
         {
-            return name.Length <= 14 ? name : name.Substring(0, 7) + "\u2026" + name.Substring(name.Length - 6);
+            return name.Length <= 10 ? name : name.Substring(0, 5) + "\u2026" + name.Substring(name.Length - 4);
+        }
+
+        private static readonly char[] Separators = { '-', '_', ' ', '.' };
+
+        /// <summary>
+        /// File names without the whole parts that all loaded files share at the start and at the end: in a narrow
+        /// heading only what differs can be read. No naming standard is assumed; a single file keeps its name.
+        /// </summary>
+        public static string[] Distinct(IList<string> names)
+        {
+            var result = new string[names.Count];
+            names.CopyTo(result, 0);
+            if (names.Count < 2) { return result; }
+            string first = names[0];
+            int start = first.Length, end = first.Length;
+            foreach (string name in names)
+            {
+                int n = 0;
+                while (n < start && n < name.Length && char.ToUpperInvariant(name[n]) == char.ToUpperInvariant(first[n])) { n++; }
+                start = n;
+                n = 0;
+                while (n < end && n < name.Length
+                    && char.ToUpperInvariant(name[name.Length - 1 - n]) == char.ToUpperInvariant(first[first.Length - 1 - n])) { n++; }
+                end = n;
+            }
+            start = start == 0 ? 0 : first.LastIndexOfAny(Separators, start - 1) + 1;
+            int tail = end == 0 ? -1 : first.IndexOfAny(Separators, first.Length - end);
+            end = tail < 0 ? 0 : first.Length - tail;
+            for (int i = 0; i < result.Length; i++)
+            {
+                int length = names[i].Length - start - end;
+                if (length > 0) { result[i] = names[i].Substring(start, length).Trim(Separators); }
+                if (result[i].Length == 0) { result[i] = names[i]; }
+            }
+            return result;
         }
 
         /// <summary>
@@ -195,11 +230,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             var byKey = new Dictionary<string, DisciplineColumn>(StringComparer.Ordinal);
             var keys = new string[files.Count];
+            var models = new List<string>(files.Count);
+            foreach (string file in files) { models.Add(DisciplineMap.ModelName(file)); }
+            string[] shown = Distinct(models);
             for (int i = 0; i < files.Count; i++)
             {
                 string key = KeyOf(files[i], map);
                 keys[i] = key;
-                string model = DisciplineMap.ModelName(files[i]);
+                string model = models[i];
                 DisciplineColumn column;
                 if (byKey.TryGetValue(key, out column))
                 {
@@ -209,7 +247,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 string discipline = key == UnknownKey ? null : map.Of(files[i]);
                 byKey[key] = column = discipline != null
                     ? new DisciplineColumn { Key = key, Label = discipline, Full = discipline + ": " + model, Assigned = true }
-                    : new DisciplineColumn { Key = key, Label = Shorten(model), Full = DocumentSummary.FileNameOf(files[i]) };
+                    : new DisciplineColumn { Key = key, Label = Shorten(shown[i]), Full = DocumentSummary.FileNameOf(files[i]) };
                 if (key == UnknownKey) { column.Label = "Unknown"; column.Full = "The model of the item is not known"; }
             }
             if (unknown && !byKey.ContainsKey(UnknownKey))

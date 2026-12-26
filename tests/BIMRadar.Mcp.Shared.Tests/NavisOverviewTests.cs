@@ -135,6 +135,16 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(2, v.All.Total, "in the totals");
             });
 
+            Add("overview: unnamed columns show what differs between the files", () =>
+            {
+                Func<string[], string> labels = names => string.Join(",", DisciplineColumn.Distinct(names));
+                Equal("A,E,M", labels(new[] { "Tower-West_A_001", "Tower-West_E_001", "tower-west_M_001" }), "shared start and end");
+                Equal("Arch,Art", labels(new[] { "p1 Arch", "p1 Art" }), "whole parts only");
+                Equal("Tower,Tower_S", labels(new[] { "Tower", "Tower_S" }), "nothing that would leave a name empty");
+                Equal("only-one", labels(new[] { "only-one" }), "single");
+                Equal("Abcde\u2026wxyz", DisciplineColumn.Shorten("Abcdefghijklmnopqrstuvwxyz"), "long");
+            });
+
             Add("overview: the model of an item is walked once per item and ancestor", () =>
             {
                 List<List<Node>> items;

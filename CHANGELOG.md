@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (N4: Navisworks viewpoints, save and refresh, #69; not yet run in Navisworks)
+- `list_viewpoints`, `go_to_viewpoint` and `save_viewpoint`.
+- `create_clash_viewpoints` (Manage): up to 50 zoomed viewpoints from clash results or element pairs. The red and green are temporary and are probably not stored in the viewpoint.
+- `save_file` (NWD or NWF) and `refresh_files`; both confirm in Navisworks and cannot be undone.
+- That Undo reverts saved viewpoints is not verified. Image export of a viewpoint is not included.
+
 ### Added (N3c: Show in Revit; not yet run in Navisworks or Revit)
 - **Show in Revit** on the open card of the Navisworks Clashes panel: selects and zooms to the card's elements in the running Revit. No AI and no server needed.
 - `select_elements` has an optional `zoom`.

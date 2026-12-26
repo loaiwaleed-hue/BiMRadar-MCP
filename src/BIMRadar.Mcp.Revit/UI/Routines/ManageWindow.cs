@@ -446,7 +446,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             IList<DangerFinding> risks = DangerScan.Scan(d.Code ?? "");
             sb.AppendLine();
             if (risks.Count == 0) { sb.AppendLine("Risk scan: no calls that reach outside Revit were found (best-effort, not a sandbox)."); }
-            else { sb.AppendLine("Risk scan (best-effort): the code calls APIs that reach outside Revit. Running it shows this list first:"); sb.AppendLine(DangerScan.Describe(risks)); }
+            else { sb.AppendLine("Risk scan (best-effort): the code does things that reach outside Revit or that BIMRadar cannot undo. Running it shows this list first:"); sb.AppendLine(DangerScan.Describe(risks)); }
             return sb.ToString();
         }
 
@@ -598,7 +598,7 @@ namespace BIMRadar.Mcp.Revit.RoutineUi
             RoutinesRibbon.RefreshNow();
             AddMessage("Saved. The previous version is in the store's .trash folder.", 0, false);
             IList<DangerFinding> risks = DangerScan.Scan(d.Code);
-            if (risks.Count > 0) { AddMessage("Note: the code calls APIs that reach outside Revit; running it will show a warning first.", 0, false); }
+            if (risks.Count > 0) { AddMessage("Note: the code does things that reach outside Revit or that BIMRadar cannot undo; running it will show a warning first.", 0, false); }
         }
 
         private void OnRun()

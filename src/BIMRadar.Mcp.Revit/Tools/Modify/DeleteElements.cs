@@ -19,6 +19,7 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
             internal List<ElementId> Requested = new List<ElementId>();
             internal HashSet<long> Expected = new HashSet<long>();   // requested + dependents the preview showed
             internal bool Exact;                                    // true when the dependents come from a dry deletion, false when from the dependency query
+            internal bool AcceptExtra;                              // the user agreed to more than the preview could list (dependency query only)
         }
 
         public override string Name { get { return "delete_elements"; } }
@@ -33,24 +34,26 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
                      + "instances of a deleted type, views of a deleted level ...). The preview lists those dependent elements too ('ALSO DELETED' rows, at most " + ModifyLimits.MaxListedDependents
                      + " listed, the rest counted) and says how many extra elements will go; always show that count to the user before applying. "
                      + "Applying needs the switches '" + Switches.Delete + "' and '" + Switches.Writes + "' (" + Switches.Where + "). It is one undo step in this session, but a deleted element is not recoverable once the model is saved and closed, so treat it as hard to reverse. "
-                     + "If Revit would delete more than the preview showed, the apply is cancelled and nothing changes. Example: {\"elements\":[12345,12346]}.";
+                     + "If Revit would delete more than the preview showed, the apply is cancelled, nothing changes and the extra ids are returned. In a workshared model the preview can miss some: look those ids up, show them to the user, "
+                     + "and only if they agree apply again with accept_extra=true. Example: {\"elements\":[12345,12346]}.";
             }
         }
 
         protected override Dictionary<string, object> ArgumentProperties(out List<object> required)
         {
             required = new List<object> { "elements" };
-            return new Dictionary<string, object> { { "elements", ModifyTargets.ElementsSchema() } };
+            return new Dictionary<string, object> { { "elements", ModifyTargets.ElementsSchema() },
+                { "accept_extra", Schema.Bool("Workshared models only: true lets Revit delete more than the preview listed. Use it only after a cancelled apply, when the user has seen the extra elements and agreed.", false) } };
         }
 
         public override Plan BuildPlan(UIApplication app, Dictionary<string, object> args)
         {
             Document doc = RequireDocument(app);
-            Arg.Only(args, new[] { "elements" });
+            Arg.Only(args, new[] { "elements", "accept_extra" });
             List<IdRef> refs = ModifyTargets.ParseElements(args);
 
             var plan = new Plan();
-            var state = new State();
+            var state = new State { AcceptExtra = Arg.Flag(args, "accept_extra", false) };
             var seen = new HashSet<long>();
             ElementId activeView = doc.ActiveView != null ? doc.ActiveView.Id : null;
 
@@ -183,11 +186,14 @@ namespace BIMRadar.Mcp.Revit.Tools.Modify
             foreach (ElementId id in deleted) { actual.Add(ElementResolver.ValueOf(id)); }
 
             List<long> unexpected = DeleteSummary.Unexpected(s.Expected, actual);
-            if (s.Exact && unexpected.Count > 0)
+            // Throwing here rolls the whole write back, so nothing is deleted.
+            if (unexpected.Count > 0 && (s.Exact || !s.AcceptExtra))
             {
-                throw new InvalidOperationException("Revit would delete " + unexpected.Count + " more element(s) than the preview showed (first ids: "
-                    + string.Join(", ", unexpected.GetRange(0, Math.Min(10, unexpected.Count)).ConvertAll(x => x.ToString()).ToArray())
-                    + "). Cancelled; nothing was deleted. Run the preview again.");
+                string text = "Revit would delete " + unexpected.Count + " more element(s) than the preview showed (ids: "
+                    + string.Join(", ", unexpected.GetRange(0, Math.Min(50, unexpected.Count)).ConvertAll(x => x.ToString()).ToArray())
+                    + (unexpected.Count > 50 ? ", ..." : "") + "). Cancelled; nothing was deleted. ";
+                throw new InvalidOperationException(text + (s.Exact ? "Run the preview again."
+                    : "Look these ids up and show them to the user; only if they agree, apply again with accept_extra=true."));
             }
 
             var result = new Dictionary<string, object>

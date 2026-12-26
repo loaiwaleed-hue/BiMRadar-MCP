@@ -235,6 +235,10 @@ namespace BIMRadar.Mcp.Shared.Tests
             {
                 Equal(2, DangerScan.OwnTransactionLine("var a = 1;\nusing (var t = new Transaction(doc, \"x\")) { }"), "own transaction");
                 Equal(1, DangerScan.OwnTransactionLine("var g = new Autodesk.Revit.DB.TransactionGroup(doc);"), "group");
+                Equal(2, DangerScan.OwnTransactionLine("var f = doc.EditFamily(fam);\nf.LoadFamily(doc);"), "LoadFamily opens one by itself");
+                Equal(1, DangerScan.Scan("using (var t = new Transaction(other, \"x\")) { }").Count, "own transaction needs a yes in every mode");
+                Equal(1, DangerScan.Scan("var g = new Autodesk.Revit.DB.TransactionGroup(other);").Count, "own group too");
+                Equal(0, DangerScan.Scan("var s = new SubTransaction(doc); var n = t.TransactionName;").Count, "a sub-transaction stays inside ours");
                 Equal(0, DangerScan.OwnTransactionLine("// Transaction\nreturn \"TransactionGroup\";"), "comments and text do not count");
                 Equal(3, DangerScan.ScanNoTransaction("doc.Save();\ndoc.SynchronizeWithCentral(a, b);\nlinkType.Unload(null);").Count, "flagged");
                 Equal(0, DangerScan.ScanNoTransaction("doc.Export(folder, name, options);\nwriter.Close();").Count, "an export is not flagged");

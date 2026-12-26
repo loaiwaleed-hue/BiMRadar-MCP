@@ -88,7 +88,7 @@ namespace BIMRadar.Mcp.Shared.Workflows
             if (risks.Length > 0 && !acknowledge)
             {
                 env.Refused(id, dryRun, "refused", "risky API calls");
-                throw new RpcException(ErrorCodes.ToolFailed, "Not run. The workflow's code calls APIs that reach outside Revit:\n" + risks
+                throw new RpcException(ErrorCodes.ToolFailed, "Not run. The workflow's code does things that reach outside Revit or that BIMRadar cannot undo:\n" + risks
                     + "This check is best-effort and is not a sandbox. Show these lines to the user; only if they agree, call again with acknowledge_risks=true. Nothing was run and nothing was changed.");
             }
 

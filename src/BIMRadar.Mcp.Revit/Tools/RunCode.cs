@@ -218,7 +218,7 @@ namespace BIMRadar.Mcp.Revit.Tools
                 int line = DangerScan.OwnTransactionLine(req.Source);
                 if (line > 0)
                 {
-                    string text = "Not run. transaction='none' does not allow Transaction or TransactionGroup in the script (line " + line + "): it could change the model for good although modifies_model=false. Nothing was run and nothing was changed.";
+                    string text = "Not run. transaction='none' does not allow Transaction, TransactionGroup or LoadFamily in the script (line " + line + "): it could change the model for good although modifies_model=false. Nothing was run and nothing was changed.";
                     SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "refused", "own transaction in a no-transaction run", null);
                     throw new RpcException(ErrorCodes.ToolFailed, text);
                 }
@@ -226,7 +226,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             }
             if (findings.Count > 0 && !req.Acknowledge)
             {
-                string text = "Not run. The script calls APIs that reach outside Revit:\n" + DangerScan.Describe(findings)
+                string text = "Not run. The script does things that reach outside Revit or that BIMRadar cannot undo:\n" + DangerScan.Describe(findings)
                     + "\nThis check is best-effort and is not a sandbox. Show these lines to the user; only if they agree, call again with acknowledge_risks=true. Nothing was run and nothing was changed.";
                 SafetyService.Audit(doc.Title, tool, audit, req.DryRun, "refused", "risky API calls: " + string.Join(", ", RuleIds(findings)), null);
                 throw new RpcException(ErrorCodes.ToolFailed, text);
@@ -282,7 +282,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             IList<DangerFinding> findings = DangerScan.Scan(req.Source);
             if (findings.Count > 0 && !req.Acknowledge)
             {
-                string text = "Not run. The code calls APIs that reach outside Revit:\n" + DangerScan.Describe(findings);
+                string text = "Not run. The code does things that reach outside Revit or that BIMRadar cannot undo:\n" + DangerScan.Describe(findings);
                 SafetyService.Audit(doc.Title, req.ToolName, audit, req.DryRun, "refused", "risky API calls: " + string.Join(", ", RuleIds(findings)), null);
                 throw new RpcException(ErrorCodes.ToolFailed, text);
             }

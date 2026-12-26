@@ -71,7 +71,7 @@ namespace BIMRadar.Mcp.Revit.CodeEngine
         private static readonly Rule[] NoTransactionRules =
         {
             new Rule { Id = "irreversible", Message = "saves, synchronizes, reloads or unloads, closes or posts a command: Ctrl+Z cannot revert that",
-                Pattern = new Regex(@"\.\s*(?:Save|SaveAs|SaveCloudModel|SaveAsCloudModel|SynchronizeWithCentral|ReloadLatest|Reload|ReloadFrom|LoadFrom|Unload|UnloadLocally|PostCommand|RelinquishOwnership|CheckoutElements|CheckoutWorksets)\s*\(|\b\w*[dD]oc\w*\s*\.\s*Close\s*\(", RegexOptions.CultureInvariant) }
+                Pattern = new Regex(@"\.\s*(?:Save|SaveAs|SaveAndClose|SaveCloudModel|SaveAsCloudModel|SynchronizeWithCentral|ReloadLatest|Reload|ReloadFrom|LoadFrom|Unload|UnloadLocally|PostCommand|RelinquishOwnership|CheckoutElements|CheckoutWorksets)\s*\(|\b\w*[dD]oc\w*\s*\.\s*Close\s*\(", RegexOptions.CultureInvariant) }
         };
 
         /// <summary>

@@ -239,6 +239,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(3, DangerScan.ScanNoTransaction("doc.Save();\ndoc.SynchronizeWithCentral(a, b);\nlinkType.Unload(null);").Count, "flagged");
                 Equal(0, DangerScan.ScanNoTransaction("doc.Export(folder, name, options);\nwriter.Close();").Count, "an export is not flagged");
                 Equal(1, DangerScan.ScanNoTransaction("doc.Close(false);").Count, "closing the document is");
+                Equal(1, DangerScan.ScanNoTransaction("uidoc.SaveAndClose();").Count, "save and close is");
             });
 
             Add("result shaper: long lists and strings are cut and flagged", () =>

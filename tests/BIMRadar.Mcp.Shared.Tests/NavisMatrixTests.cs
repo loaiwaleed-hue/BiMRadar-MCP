@@ -28,6 +28,18 @@ namespace BIMRadar.Mcp.Shared.Tests
             return m;
         }
 
+        /// <summary>Walls (ARC), Walls (STR), Doors; both walls against the doors, under the same test name.</summary>
+        private static ClashMatrix SameLabels()
+        {
+            var m = new ClashMatrix { Sheet = "M", IsGrid = true };
+            foreach (string s in new[] { "ARC|Walls", "STR|Walls", "ARC|Doors" })
+            {
+                m.Elements.Add(new MatrixElement { Discipline = s.Split('|')[0], Label = s.Split('|')[1], Name = s.Split('|')[1] });
+            }
+            foreach (int a in new[] { 0, 1 }) { m.Tests.Add(new MatrixTest { A = a, B = 2, Type = MatrixTestType.Hard, Name = "Walls VS Doors" }); }
+            return m;
+        }
+
         private static void RegisterNavisworksMatrix()
         {
             Add("matrix sets: suggestions by the matrix's own rule, then a parameter, then the category per discipline and file", () =>
@@ -92,6 +104,25 @@ namespace BIMRadar.Mcp.Shared.Tests
                     request.UpdateExisting = true;
                     request.HardMm = 5;
                     Equal("0 3", run()["testsCreated"] + " " + store.Saved.Count, "changed instead");
+                }
+                finally { Directory.Delete(root, true); }
+            });
+
+            Add("matrix sets: an element keeps its set name when another of the same label is not used", () =>
+            {
+                string root;
+                ClashRulesStore rules = RulesStore(out root);
+                try
+                {
+                    ClashMatrix m = SameLabels();
+                    var sets = new FakeSets();
+                    var request = new MatrixRequest
+                    {
+                        Matrix = m, Folder = "M", HardMm = 10, Counts = new int?[] { 0, 5, 5 },
+                        Finds = m.Elements.Select(e => new MatrixFind { Tab = "Item", Property = "Name", Values = { e.Discipline } }).ToList()
+                    };
+                    RunTestOp(new FakeTestStore(), new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
+                    Equal("Walls (2),Doors", string.Join(",", sets.Tree()[0].Children.Select(n => n.Name)), "the first Walls keeps the plain name");
                 }
                 finally { Directory.Delete(root, true); }
             });

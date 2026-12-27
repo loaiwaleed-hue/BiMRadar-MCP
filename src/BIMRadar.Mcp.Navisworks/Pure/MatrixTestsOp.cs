@@ -129,18 +129,38 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
             if (left > 0) { plan.Warnings.Add(left + " clash test(s) of these names exist already and stay as they are."); }
 
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string> setNames = SetNames(_request.Matrix);
             foreach (int i in state.Tests.SelectMany(t => new[] { t.Key.A, t.Key.B }).Distinct().OrderBy(i => i))
             {
-                string name = SetName(_request.Matrix.Elements[i].Label);
-                for (int n = 2; !names.Add(name); n++) { name = SetName(_request.Matrix.Elements[i].Label) + " (" + n.ToString(CultureInfo.InvariantCulture) + ")"; }
-                SetTarget target = SetTarget.Locate(tree, folder, name);
+                SetTarget target = SetTarget.Locate(tree, folder, setNames[i]);
                 target.Preview(plan, "search set: " + _request.Finds[i].Text, true);
                 state.Sets[i] = target;
             }
             plan.Warnings.Add(ClashWriteOp<T>.UndoNotVerified);
             plan.State = state;
             return plan;
+        }
+
+        /// <summary>
+        /// The set name of every element. Numbered over the whole matrix, not only the elements used now, so that an
+        /// element keeps its set from one run to the next.
+        /// </summary>
+        private static List<string> SetNames(ClashMatrix matrix)
+        {
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return matrix.Elements.Select(e => Unique(taken, SetName(e.Label), 180)).ToList();
+        }
+
+        /// <summary>The name, or "name (2)", "name (3)" when it is taken.</summary>
+        private static string Unique(HashSet<string> taken, string name, int max)
+        {
+            string unique = name;
+            for (int n = 2; !taken.Add(unique); n++)
+            {
+                string number = " (" + n.ToString(CultureInfo.InvariantCulture) + ")";
+                unique = (name.Length + number.Length <= max ? name : name.Substring(0, max - number.Length).Trim()) + number;
+            }
+            return unique;
         }
 
         private string TestName(MatrixTest t)

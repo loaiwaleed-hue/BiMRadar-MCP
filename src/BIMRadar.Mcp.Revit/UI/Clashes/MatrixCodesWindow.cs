@@ -277,8 +277,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 }
             }
             finally { _filling = false; }
-            _readFor = null;
-            foreach (Row r in _rows) { r.Fixed = false; }
+            Forget();
             ParameterChanged();
         }
 
@@ -305,19 +304,22 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             // One parameter is either on types or on instances for the whole model.
             _types.IsEnabled = _instances.IsEnabled = !there.Exists;
             _state.Text = MatrixParameter.Problem(name) ?? (there.Exists ? there.IsText ? "is in this model already" : "is in this model already, but not as text" : "will be added as a shared parameter");
-            _readFor = name;
-            ReadModel();
+            ReadModel(name);
         }
 
-        private void ReadModel()
+        private void ReadModel() { ReadModel(_readFor ?? ParameterName()); }
+
+        private void ReadModel(string parameter)
         {
             if (_matrix == null) { return; }
+            var byHand = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (Row r in _rows.Where(r => r.Fixed)) { byHand[KeyOf(r.Data)] = r.Element; }
+            // Nothing old stays behind when the reading fails: it could be filled with the wrong codes.
+            Forget();
             Mouse.OverrideCursor = Cursors.Wait;
             try
             {
-                var byHand = new Dictionary<string, int>(StringComparer.Ordinal);
-                foreach (Row r in _rows.Where(r => r.Fixed)) { byHand[KeyOf(r.Data)] = r.Element; }
-                _rows = MatrixCodes.Rows(_doc, _readFor, OnTypes).Select(d => new Row { Data = d }).ToList();
+                _rows = MatrixCodes.Rows(_doc, parameter, OnTypes).Select(d => new Row { Data = d }).ToList();
                 foreach (Row r in _rows)
                 {
                     int known;
@@ -325,7 +327,16 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 }
             }
             finally { Mouse.OverrideCursor = null; }
+            _readFor = parameter;
             Suggest();
+        }
+
+        /// <summary>Drops the rows; the next <see cref="ParameterChanged"/> reads again.</summary>
+        private void Forget()
+        {
+            _rows = new List<Row>();
+            _readFor = null;
+            ShowRows();
         }
 
         private static string KeyOf(CodeRow r) { return r.Category + "\n" + r.Family + "\n" + r.Type + "\n" + r.System; }

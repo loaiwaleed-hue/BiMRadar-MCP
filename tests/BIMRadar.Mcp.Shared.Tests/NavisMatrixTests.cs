@@ -65,6 +65,16 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(finds[0].Text, MatrixFind.Read(Json.Parse(Json.Serialize(finds[0].ToDictionary()))).Text, "kept as written");
             });
 
+            Add("matrix sets: the matrix's own rule gets no categories added; an incomplete one is replaced", () =>
+            {
+                ClashMatrix m = SmallMatrix();
+                m.Elements[0].Rule = new MatrixSetRule { Category = "Element", Property = "Category", Value = "Basic Walls" };
+                m.Elements[1].Rule = new MatrixSetRule { Category = "", Property = "Name", Value = "X06" };
+                List<MatrixFind> finds = MatrixSuggestions.For(m, null, null, new List<KeyValuePair<string, string>>());
+                Equal("Element / Category = Basic Walls", finds[0].Text, "as written");
+                Equal("Element / Category = Walls", finds[1].Text, "no half rule");
+            });
+
             Add("matrix tests: sets, tests and priorities; missing values are asked for; tests that exist stay unless wanted", () =>
             {
                 string root;

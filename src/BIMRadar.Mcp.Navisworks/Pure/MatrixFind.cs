@@ -88,9 +88,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// <param name="files">The loaded model files with the discipline the user gave them (null when none).</param>
         public static List<MatrixFind> For(ClashMatrix matrix, string parameterTab, string parameter, IList<KeyValuePair<string, string>> files)
         {
-            var finds = matrix.Elements.Select(e =>
+            // The matrix's own rule, when it is complete, is used as it is: nothing is added to it below.
+            var own = new HashSet<int>();
+            var finds = matrix.Elements.Select((e, i) =>
             {
-                if (e.Rule != null) { return new MatrixFind { Tab = e.Rule.Category, Property = e.Rule.Property, Contains = e.Rule.Contains, Values = { e.Rule.Value } }; }
+                if (e.Rule != null)
+                {
+                    var rule = new MatrixFind { Tab = e.Rule.Category, Property = e.Rule.Property, Contains = e.Rule.Contains, Values = { e.Rule.Value } };
+                    if (rule.Usable) { own.Add(i); return rule; }
+                }
                 return parameterTab == null ? new MatrixFind() : ByParameter(parameterTab, parameter, e);
             }).ToList();
             // Each discipline on its own, because "Walls" is a fair name in two of them.
@@ -102,8 +108,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 {
                     int i = matcher.Suggest(category);
                     if (i < 0) { continue; }
-                    MatrixFind find = finds[matrix.Elements.IndexOf(Only(matrix, discipline).Elements[i])];
-                    if (find.Usable && (find.Tab != ElementTab || find.Property != CategoryProperty)) { continue; }
+                    int at = matrix.Elements.IndexOf(Only(matrix, discipline).Elements[i]);
+                    MatrixFind find = finds[at];
+                    if (own.Contains(at) || find.Usable && (find.Tab != ElementTab || find.Property != CategoryProperty)) { continue; }
                     find.Tab = ElementTab;
                     find.Property = CategoryProperty;
                     find.Values.Add(category);

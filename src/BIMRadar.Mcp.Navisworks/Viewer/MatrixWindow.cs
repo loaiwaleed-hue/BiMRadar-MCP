@@ -290,8 +290,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             int i = Array.FindIndex(_counts, c => !c.HasValue);
             if (i < 0) { _count.Stop(); Summarize(); return; }
-            _counts[i] = 0; // should this search fail, the next tick goes on with the next one
-            _counts[i] = _sets.CountMatches(_finds[i].Search());
+            try { _counts[i] = _sets.CountMatches(_finds[i].Search()); }
+            catch (Exception ex)
+            {
+                _counts[i] = 0; // one bad search must not stop the others
+                Logger.Error("nw", "Matrix: counting '" + _matrix.Elements[i].Label + "': " + ex.Message);
+            }
             ShowRow(i);
             Summarize();
         }

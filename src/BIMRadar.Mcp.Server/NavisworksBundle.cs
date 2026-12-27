@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Xml.Linq;
 
 namespace BIMRadar.Mcp.Server
@@ -101,10 +102,75 @@ namespace BIMRadar.Mcp.Server
             }
 
             WriteManifest(manifest, Path.Combine(work, "PackageContents.xml"), installed);
-            if (Directory.Exists(target)) { Directory.Delete(target, true); }
-            Directory.Move(work, target);
+            Swap(work, target, output);
             output.WriteLine("Navisworks bundle installed: " + target);
             return installed.Count == years.Count ? 0 : 1;
+        }
+
+        // Replaced by the tests to stand in for a folder that another program holds.
+        internal static Action<string, string> MoveFolder = Directory.Move;
+        internal static int RetryDelayMs = 500;
+
+        /// <summary>
+        /// Puts the new bundle in place. A virus scanner or a sync client can hold the freshly written files for a moment, and
+        /// Windows then refuses to move the folder: so it is retried, then copied. The old bundle is set aside first and put back
+        /// when nothing works, so a failed update never leaves Navisworks without the plugin.
+        /// </summary>
+        private static void Swap(string work, string target, TextWriter output)
+        {
+            string old = target + ".old";
+            if (Directory.Exists(target))
+            {
+                if (Directory.Exists(old)) { Directory.Delete(old, true); }
+                Retry(() => MoveFolder(target, old));
+            }
+            try
+            {
+                try { Retry(() => MoveFolder(work, target)); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    output.WriteLine("The new bundle folder is in use (" + ex.GetType().Name + "); its files are copied instead.");
+                    Retry(() => CopyFolder(work, target));
+                }
+            }
+            catch (Exception)
+            {
+                if (Directory.Exists(old))
+                {
+                    if (Directory.Exists(target)) { Directory.Delete(target, true); }
+                    Retry(() => MoveFolder(old, target));
+                    output.WriteLine("The previous Navisworks bundle was put back.");
+                }
+                throw;
+            }
+            // Leftovers do no harm: Navisworks loads only folders whose name ends with .bundle, and the next Setup removes them.
+            TryDelete(work);
+            TryDelete(old);
+        }
+
+        private static void Retry(Action action)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try { action(); return; }
+                catch (Exception ex) when (attempt < 10 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(RetryDelayMs); }
+            }
+        }
+
+        private static void CopyFolder(string from, string to)
+        {
+            foreach (string file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(to, Path.GetRelativePath(from, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy));
+                File.Copy(file, copy, true);
+            }
+        }
+
+        private static void TryDelete(string dir)
+        {
+            try { if (Directory.Exists(dir)) { Directory.Delete(dir, true); } }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
 
         private static string CopyAndBind(string from, string to, string navisworksDir, TextWriter output)

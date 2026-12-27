@@ -67,6 +67,51 @@ namespace BIMRadar.Mcp.Server.Tests
                         }
                     }
 
+                    // Windows refuses to move the new folder (a virus scanner holds it)
+                    string[] again = { NavisworksBundle.Flag, "--source", source, "--target", target, "--year", "2025=" + api };
+                    NavisworksBundle.RetryDelayMs = 0;
+                    try
+                    {
+                        int refusals = 3;
+                        NavisworksBundle.MoveFolder = (a, b) =>
+                        {
+                            if (a.EndsWith(".new") && refusals-- > 0) { throw new UnauthorizedAccessException("held"); }
+                            Directory.Move(a, b);
+                        };
+                        var held = new StringWriter();
+                        Equal(0, NavisworksBundle.Run(again, held), held.ToString());
+                        True(!held.ToString().Contains("copied instead"), "a short hold is waited out");
+
+                        NavisworksBundle.MoveFolder = (a, b) =>
+                        {
+                            if (a.EndsWith(".new")) { throw new UnauthorizedAccessException("held"); }
+                            Directory.Move(a, b);
+                        };
+                        File.WriteAllText(Path.Combine(target, "old.txt"), "old");
+                        held = new StringWriter();
+                        Equal(0, NavisworksBundle.Run(again, held), held.ToString());
+                        True(held.ToString().Contains("copied instead"), "a long hold falls back to a copy");
+                        True(!File.Exists(Path.Combine(target, "old.txt")) && File.Exists(Path.Combine(target, "Contents", "v22", "Images", "start16.png")), "copied bundle replaces the old one");
+                        True(!Directory.Exists(target + ".new") && !Directory.Exists(target + ".old"), "no leftovers");
+
+                        // nothing works: the previous bundle comes back
+                        File.WriteAllText(Path.Combine(target, "old.txt"), "old");
+                        NavisworksBundle.MoveFolder = (a, b) =>
+                        {
+                            if (a.EndsWith(".new")) { File.WriteAllText(b, "in the way"); throw new UnauthorizedAccessException("held"); }
+                            if (File.Exists(b)) { File.Delete(b); }
+                            Directory.Move(a, b);
+                        };
+                        held = new StringWriter();
+                        Equal(1, NavisworksBundle.Run(again, held), held.ToString());
+                        True(File.Exists(Path.Combine(target, "old.txt")), "previous bundle put back");
+                    }
+                    finally
+                    {
+                        NavisworksBundle.MoveFolder = Directory.Move;
+                        NavisworksBundle.RetryDelayMs = 500;
+                    }
+
                     Equal(2, NavisworksBundle.Run(new[] { NavisworksBundle.Flag, "--source", source, "--target", target }, new StringWriter()), "no year");
                     Equal(2, NavisworksBundle.Run(new[] { NavisworksBundle.Flag, "--source", source, "--target", target, "--year", "2019=x" }, new StringWriter()), "bad year");
                 }

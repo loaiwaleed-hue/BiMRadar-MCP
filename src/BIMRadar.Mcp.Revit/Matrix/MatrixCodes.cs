@@ -28,6 +28,10 @@ namespace BIMRadar.Mcp.Revit.Matrix
         /// <summary>What the parameter holds now; null when it is not there or empty.</summary>
         internal string Current;
         internal bool Mixed;
+        /// <summary>The different values that are there, without the empty one.</summary>
+        internal readonly HashSet<string> Values = new HashSet<string>(StringComparer.Ordinal);
+        /// <summary>True when something other than this code is there: kept unless the user replaces it.</summary>
+        internal bool HoldsOther(string code) { return Values.Any(v => v != code); }
         /// <summary>Elements without a type can only be filled on the instance.</summary>
         internal bool NoType { get { return !Ids.IsSet(TypeId); } }
     }
@@ -134,13 +138,19 @@ namespace BIMRadar.Mcp.Revit.Matrix
         private static void ReadCurrent(Document doc, CodeRow row, Func<Element, Parameter> find, bool onTypes)
         {
             if (find == null) { return; }
-            if (onTypes) { row.Current = row.NoType ? null : Text(doc.GetElement(row.TypeId), find); return; }
+            if (onTypes)
+            {
+                row.Current = row.NoType ? null : Text(doc.GetElement(row.TypeId), find);
+                if (row.Current != null) { row.Values.Add(row.Current); }
+                return;
+            }
             bool first = true;
             foreach (ElementId id in row.Instances)
             {
                 string value = Text(doc.GetElement(id), find);
+                if (value != null) { row.Values.Add(value); }
                 if (first) { row.Current = value; first = false; }
-                else if (value != row.Current) { row.Mixed = true; return; }
+                else if (value != row.Current) { row.Mixed = true; }
             }
         }
 

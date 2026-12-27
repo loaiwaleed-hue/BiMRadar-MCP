@@ -416,7 +416,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             if (rows.Count == 0) { TaskDialog.Show(Caption, "No row has a matrix element yet. Select rows, choose the element and press 'Set for selected rows'."); return; }
             bool replace = _replace.IsChecked == true;
             var values = rows.Select(r => new KeyValuePair<CodeRow, string>(r.Data, _matrix.Elements[r.Element].Value)).ToList();
-            int other = values.Count(v => v.Key.Mixed || v.Key.Current != null && v.Key.Current != v.Value);
+            int other = values.Count(v => v.Key.HoldsOther(v.Value));
             List<string> shared = values.Select(v => v.Value).Distinct(StringComparer.OrdinalIgnoreCase).Where(v => _matrix.SharedValues.Contains(v, StringComparer.OrdinalIgnoreCase)).ToList();
 
             var ask = new TaskDialog(Caption)
@@ -451,7 +451,11 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             object value;
             var result = reply.TryGetValue("result", out value) ? value as Dictionary<string, object> : null;
             string text;
-            if (result == null) { text = "Nothing to change: the codes are in the model already."; }
+            if (result == null)
+            {
+                text = other == 0 || replace ? "Nothing to change: the codes are in the model already."
+                    : "Nothing was changed: " + other + " row(s) hold other values, which are kept. Tick 'Replace other values that are there already' to overwrite them.";
+            }
             else
             {
                 Func<string, string, string> line = (key, after) => (int)result[key] == 0 ? "" : "\n" + result[key] + after;

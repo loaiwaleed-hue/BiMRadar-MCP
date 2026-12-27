@@ -358,7 +358,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void UseParameter()
         {
             if (_matrix == null) { return; }
-            string name = TextPrompt.Pick("Use a parameter", "Parameter that holds the code of the matrix (for example SX-11):",
+            List<int> rows = Selected();
+            if (rows.Count < 2) { rows = Enumerable.Range(0, _finds.Count).ToList(); }
+            // Said here, because one selected line means all of them.
+            string name = TextPrompt.Pick("Use a parameter", "Parameter with the matrix code, for " + (rows.Count == _finds.Count ? "all " : "the selected ")
+                + rows.Count.ToString(CultureInfo.InvariantCulture) + " elements:",
                 _matrix.Parameters.FirstOrDefault() ?? MatrixParameter.DefaultName, _matrix.Parameters, 100);
             if (string.IsNullOrWhiteSpace(name)) { return; }
             name = name.Trim();
@@ -371,8 +375,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Tell("No item in this model has a property '" + name + "'.\n\nFill it in Revit (BIMRadar > Clashes > Clash matrix), export the NWC again and press Refresh in Navisworks.");
                 return;
             }
-            List<int> rows = Selected();
-            if (rows.Count < 2) { rows = Enumerable.Range(0, _finds.Count).ToList(); }
             foreach (int i in rows) { _finds[i] = MatrixSuggestions.ByParameter(tab, name, _matrix.Elements[i]); }
             Changed(rows);
         }

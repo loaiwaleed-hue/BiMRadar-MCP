@@ -525,9 +525,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             int open = 0;
             foreach (PanelClash<ModelItem> c in clashes) { if (c.Open) { open++; } }
             _summary.Text = _list.Summary;
-            // Cards show what is not approved or resolved (Reviewed included): not the Overview's "Open", so not that word.
             _detail.Text = OverviewText.Clashes(clashes.Count) + (_pick == null ? " in this test, " : " for this selection, ")
-                + open.ToString("N0", CultureInfo.CurrentCulture) + " not approved or resolved.";
+                + open.ToString("N0", CultureInfo.CurrentCulture) + " open.";
             _cards.Message = _reader.Total == 0 ? "This test has no results. Press Run again."
                 : clashes.Count == 0 ? "No clashes for this selection." : _list.Rows.Count == 0 ? "Everything here is approved or resolved." : null;
 

@@ -56,8 +56,8 @@ namespace BIMRadar.Mcp.Shared.Tests
 
         private static ClashRuleSet OverviewRules(string json) { return ClashRuleSet.Read(Json.Parse(json)); }
 
-        /// <summary>Models a, s, m: "Hard" has a-s (x2, one closed), a-a, s-m; "Soft" has m-m Reviewed.</summary>
-        private static OverviewData SmallOverview(ClashRuleSet rules = null)
+        /// <summary>Models a, s, m: "Hard" has a-s (x2, one closed), a-a, s-m; "Soft" has one m-m, Approved unless said otherwise.</summary>
+        private static OverviewData SmallOverview(ClashRuleSet rules = null, string soft1 = "Approved")
         {
             List<List<Node>> items;
             FakeModel model = OverviewModel(out items, 4, "a", "s", "m");
@@ -68,7 +68,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             Clash(store, hard, items[1][1], items[0][1], "Resolved");
             Clash(store, hard, items[0][0], items[0][2], "Active");
             Clash(store, hard, items[1][0], items[2][1]);
-            Clash(store, soft, items[2][0], items[2][1], "Reviewed");
+            Clash(store, soft, items[2][0], items[2][1], soft1);
             return ReadOverview(store, model, rules);
         }
 
@@ -86,16 +86,23 @@ namespace BIMRadar.Mcp.Shared.Tests
 
         private static void RegisterNavisworksOverview()
         {
-            Add("overview: open is New and Active only; Reviewed, Approved and Resolved are closed", () =>
+            Add("overview: open is New, Active and Reviewed; Approved and Resolved are closed", () =>
             {
-                Equal("New,Active", string.Join(",", ClashStatus.All.Where(ClashSplit.IsOpen)), "open");
-                True(!ClashSplit.IsOpen("reviewed") && ClashSplit.IsOpen(null), "case, unknown");
+                Equal("New,Active,Reviewed", string.Join(",", ClashStatus.All.Where(ClashSplit.IsOpen)), "open");
+                True(ClashSplit.IsOpen("reviewed") && !ClashSplit.IsOpen("approved") && ClashSplit.IsOpen(null), "case, unknown");
                 OverviewView v = View(SmallOverview());
                 Equal(5, v.All.Total, "total");
                 Equal(3, v.All.Open, "open");
                 Equal(2, v.All.Closed, "closed");
+                OverviewView r = View(SmallOverview(null, "Reviewed"));
+                Equal(4, r.All.Open, "a reviewed clash is open");
+                Equal(1, r.All.Closed, "until it is approved or resolved");
+                r.OutstandingOnly = true;
+                r.Update();
+                Equal(1, Cell(r, "m", "m"), "and outstanding in the matrix");
+                True(r.Rows.Any(x => x.Test.Name == "Soft"), "and its test stays listed");
                 Equal(0, v.ByPriority.Count, "no priorities, none shown");
-                True(v.Rows.All(r => r.Badge == null), "no badges");
+                True(v.Rows.All(x => x.Badge == null), "no badges");
             });
 
             Add("overview: the matrix is symmetric, a clash within one discipline counts once, unassigned models keep their file", () =>
@@ -111,7 +118,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 v.OutstandingOnly = true;
                 v.Update();
                 Equal(1, Cell(v, "ARC", "STR"), "outstanding only");
-                Equal(0, Cell(v, "m", "m"), "reviewed is not outstanding");
+                Equal(0, Cell(v, "m", "m"), "approved is not outstanding");
                 v.Disciplines.Set("s", "arc");
                 v.OutstandingOnly = false;
                 v.Update();

@@ -17,7 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Added (N3d: Overview in the Clashes panel, #71; not yet run in Navisworks)
 - An **Overview** page next to the test cards: total, open and closed clashes of all tests (by priority when the project has priorities), a discipline matrix, and a test list with filters. Clicking a cell or a test narrows the cards.
 - A **Disciplines** window: give each loaded model a short discipline name. Kept in `bimradar-disciplines.json` in the same places as the clash rules.
-- Open means New or Active here; Reviewed counts as closed.
+- Open means New, Active or Reviewed, the same as on the cards; Approved and Resolved are closed.
 
 ### Added (N4: Navisworks viewpoints, save and refresh, #69; not yet run in Navisworks)
 - `list_viewpoints`, `go_to_viewpoint` and `save_viewpoint`.

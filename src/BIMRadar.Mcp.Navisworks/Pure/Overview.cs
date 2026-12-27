@@ -5,13 +5,13 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 {
     /// <summary>
     /// The one place that says which clash statuses still need work. The Overview's Open, Closed, Outstanding and
-    /// matrix all follow it. To count Reviewed as open, remove it from <see cref="Closed"/>.
+    /// matrix all follow it. Reviewed is open until someone approves or resolves it, the same as on the cards.
     /// </summary>
     public static class ClashSplit
     {
-        private static readonly string[] Closed = { "Reviewed", "Approved", "Resolved" };
+        private static readonly string[] Closed = { "Approved", "Resolved" };
 
-        /// <summary>New and Active (and a status nobody knows: work must not disappear).</summary>
+        /// <summary>New, Active and Reviewed (and a status nobody knows: work must not disappear).</summary>
         public static bool IsOpen(string status)
         {
             foreach (string s in Closed) { if (string.Equals(s, status, StringComparison.OrdinalIgnoreCase)) { return false; } }

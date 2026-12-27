@@ -113,7 +113,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Put(close, 775, 622, 95, 30);
             CancelButton = close;
 
-            _count.Tick += (s, e) => Guard(CountOne);
+            // Stopped when a tick fails, or every tick would show the same message again.
+            _count.Tick += (s, e) => Guard(() =>
+            {
+                try { CountOne(); }
+                catch (Exception) { _count.Stop(); throw; }
+            });
             _folder.Text = _memory.Folder;
             _hard.Text = _memory.HardMm.HasValue ? LengthUnits.Text(_memory.HardMm.Value) : "";
             _clearance.Text = _memory.ClearanceMm.HasValue ? LengthUnits.Text(_memory.ClearanceMm.Value) : "";
@@ -141,7 +146,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             try { action(); }
             catch (Exception ex)
             {
-                _count.Stop();
                 Cursor = Cursors.Default;
                 Logger.Error("nw", "Matrix window: " + ex);
                 Tell(ex.Message);
@@ -169,7 +173,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private void OpenFile(string file)
         {
-            _count.Stop();
             Cursor = Cursors.WaitCursor;
             try { _found = MatrixReader.Find(XlsxReader.Read(file)); }
             finally { Cursor = Cursors.Default; }

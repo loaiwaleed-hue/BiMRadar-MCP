@@ -52,6 +52,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Code;
         /// <summary>The loaded models. Not saved: they are looked at again every time.</summary>
         public IList<MatrixModel> Models;
+        /// <summary>The code parameter to wait for when there is no other way; see <see cref="Waits"/>. Not saved.</summary>
+        public string WaitFor;
 
         public bool RuleUsable { get { return !string.IsNullOrEmpty(Tab) && !string.IsNullOrEmpty(Property) && Values.Count > 0; } }
 
@@ -71,6 +73,18 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
         }
 
+        /// <summary>
+        /// Nothing can find the element now: no rule, and no model has the parameter. Its search asks for the code all the
+        /// same, so that the set fills up once the codes are there. Never without a code: that would find everything.
+        /// </summary>
+        public bool Waits { get { return !string.IsNullOrEmpty(WaitFor) && !string.IsNullOrWhiteSpace(Code) && !Usable; } }
+
+        /// <summary>A search with conditions can be made: it finds the element now, or once its code is filled.</summary>
+        public bool HasSearch { get { return Usable || Waits; } }
+
+        /// <summary>The parameter a waiting element is searched by.</summary>
+        public string WaitName { get { return string.IsNullOrEmpty(Parameter) ? WaitFor : Parameter; } }
+
         public bool ByCategory
         {
             get { return !Contains && Tab == MatrixSuggestions.ElementTab && Property == MatrixSuggestions.CategoryProperty && Values.Count > 0; }
@@ -80,6 +94,18 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         /// <summary>Does this model have the parameter this element's code is read from?</summary>
         public bool HasCode(MatrixModel model) { return CodeWanted && model.Tabs.ContainsKey(Parameter); }
+
+        /// <summary>Is this element's code looked for in this model?</summary>
+        internal bool AsksCodeIn(MatrixModel model) { return HasCode(model) && In(model, CodeFiles); }
+
+        /// <summary>Is the rule looked for in a model that has no parameter?</summary>
+        internal bool RuleAppliesBesideCode { get { return RuleUsable && Loaded.Any(m => !HasCode(m) && In(m, Files)); } }
+
+        /// <summary>The rule in words for a message: "category Walls" or "rule Item / Name contains X".</summary>
+        internal string RuleWords
+        {
+            get { return ByCategory ? "category " + string.Join(" or ", Values.ToArray()) + Only(Files) : "rule " + RuleText; }
+        }
 
         private IList<MatrixModel> Loaded { get { return Models ?? new MatrixModel[0]; } }
 
@@ -97,6 +123,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             get
             {
+                if (Waits) { return WaitName + " = " + Code + Only(CodeFiles); }
                 if (!CodeWanted) { return RuleUsable ? RuleText : ""; }
                 string code = Parameter + " = " + Code + Only(CodeFiles);
                 return RuleUsable ? code + "; in models without " + Parameter + ": " + RuleText : code;
@@ -106,6 +133,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public SearchSpec Search()
         {
             var spec = new SearchSpec();
+            if (Waits)
+            {
+                foreach (string tab in MatrixSuggestions.ParameterTabs)
+                {
+                    Groups(spec, new ConditionSpec { Category = tab, Property = WaitName, Op = ConditionOp.EqualTo, Value = Code }, ByName(CodeFiles));
+                }
+                return spec;
+            }
             List<MatrixModel> with = Loaded.Where(HasCode).ToList();
             if (with.Count > 0)
             {
@@ -191,6 +226,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// </summary>
         public string How(ICollection<int> found)
         {
+            if (Waits) { return "waits for the code in " + WaitName + " - double-click to choose"; }
             if (!Usable)
             {
                 return CodeWanted && !Loaded.Any(HasCode) ? "no model has " + Parameter + " - double-click to choose" : "not set - double-click to choose";
@@ -212,6 +248,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             MatrixFind copy = Read(ToDictionary());
             copy.Code = Code;
             copy.Models = Models;
+            copy.WaitFor = WaitFor;
             return copy;
         }
 
@@ -313,6 +350,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public const string ElementTab = "Element";
         public const string CategoryProperty = "Category";
 
+        /// <summary>The tabs a code parameter is usually on.</summary>
+        public static readonly IList<string> ParameterTabs = Array.AsReadOnly(new[]
+        {
+            ElementTab, "Element Properties", "Revit Type", "Element Type", "Type", "Identity Data", "Data", "Other", "Custom"
+        });
+
         /// <summary>Model categories of Revit, by their English names. A suggestion only: the item count shows whether it fits.</summary>
         private static readonly string[] Categories =
         {
@@ -331,6 +374,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public static string ParameterOf(ClashMatrix matrix, IList<MatrixModel> models)
         {
             return Names(matrix).FirstOrDefault(n => models.Any(m => m.Tabs.ContainsKey(n)));
+        }
+
+        /// <summary>
+        /// Gives every element the parameter it waits for when it cannot be found otherwise: the one chosen for the
+        /// matrix, else the first name in the matrix, else BIMRadar's own. An element's own choice comes first.
+        /// </summary>
+        public static void Wait(ClashMatrix matrix, IList<MatrixFind> finds, IList<MatrixModel> models, string chosen)
+        {
+            string name = !string.IsNullOrEmpty(chosen) ? chosen : ParameterOf(matrix, models) ?? Names(matrix).First(n => !string.IsNullOrEmpty(n));
+            foreach (MatrixFind find in finds) { find.WaitFor = name; }
         }
 
         /// <summary>The parameter names a matrix's codes are expected under.</summary>

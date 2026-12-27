@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (clash matrix, #95; not yet run live)
+- All tests of the matrix are created by default; an element that cannot be found yet gets a set that waits for its code. **Not found** lists what finds nothing, why, and which tests it affects, and saves it to Excel.
+
 ### Changed (clash matrix, #94; not yet run live)
 - One element can be found differently per model: by the code where a model has the parameter, by category in the others. The window says in how many models each was used.
 

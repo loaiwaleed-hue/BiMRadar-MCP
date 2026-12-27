@@ -40,6 +40,15 @@ namespace BIMRadar.Mcp.Shared.Tests
             return m;
         }
 
+        /// <summary>SmallMatrix with the first test's sides the other way round for Ducts.</summary>
+        private static ClashMatrix Swapped()
+        {
+            ClashMatrix m = Coded();
+            m.Tests.Clear();
+            m.Tests.Add(new MatrixTest { A = 0, B = 2, Type = MatrixTestType.Hard, Name = "t" });
+            return m;
+        }
+
         private static string Both(Dictionary<string, object> made) { return made["testsCreated"] + " " + made["testsChanged"]; }
 
         /// <summary>"file.nwc|discipline|source file|tab of the parameter X_CODE", empty parts for none.</summary>
@@ -219,7 +228,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     var store = new FakeTestStore();
                     var request = new MatrixRequest
                     {
-                        Matrix = SmallMatrix(), Folder = "Clash matrix", Counts = new int?[] { 5, 3, 2, 0 },
+                        Matrix = SmallMatrix(), Folder = "Clash matrix", OnlyFilled = true, Counts = new int?[] { 5, 3, 2, 0 },
                         Finds = MatrixSuggestions.For(SmallMatrix(), Loaded())
                     };
                     request.Finds[3] = new MatrixFind { Tab = "Item", Property = "Name", Values = { "none" } };
@@ -264,7 +273,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     var sets = new FakeSets();
                     var request = new MatrixRequest
                     {
-                        Matrix = m, Folder = "M", HardMm = 10, Counts = new int?[] { 0, 5, 5 },
+                        Matrix = m, Folder = "M", OnlyFilled = true, HardMm = 10, Counts = new int?[] { 0, 5, 5 },
                         Finds = m.Elements.Select(e => new MatrixFind { Tab = "Item", Property = "Name", Values = { e.Discipline } }).ToList()
                     };
                     RunTestOp(new FakeTestStore(), new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
@@ -351,6 +360,149 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("ARC|Walls,STR|Walls,STR|Walls#2,Doors", string.Join(",", Enumerable.Range(0, 4).Select(i => MatrixMemory.Key(m, i))), "keys");
             });
 
+            Add("matrix wait: an element without any way is searched by its code on the usual tabs, never without conditions", () =>
+            {
+                ClashMatrix m = Coded();
+                List<MatrixModel> models = Loaded("T-ARC.nwc|ARC||", "T-STR.nwc|STR||");
+                List<MatrixFind> finds = MatrixSuggestions.For(m, models);
+                True(!finds[3].HasSearch, "nothing to wait for yet");
+                MatrixSuggestions.Wait(m, finds, models, null);
+                True(finds[3].Waits && finds[3].HasSearch && !finds[3].Usable, "waits, and counts as not found");
+                True(!finds[0].Waits, "an element with a category does not wait");
+                List<List<ConditionSpec>> groups = finds[3].Search().Groups;
+                Equal(MatrixSuggestions.ParameterTabs.Count, groups.Count, "one group per tab");
+                True(groups.All(g => g.Count == 1 && g[0].Property == "X_CODE" && g[0].Op == ConditionOp.EqualTo && (string)g[0].Value == "Site-Manholes"), finds[3].Search().Text);
+                Equal("waits for the code in X_CODE - double-click to choose", finds[3].How(new int[0]), "said plainly");
+                Equal("X_CODE = Site-Manholes", finds[3].Text, "text");
+                Equal(finds[3].Search().Text, finds[3].Copy().Search().Text, "copied");
+                finds[3].CodeFiles.Add("T-ARC");
+                True(finds[3].Search().Groups.All(g => g.Count == 2 && (string)g[1].Value == "T-ARC"), "the user's file limit stays");
+
+                MatrixSuggestions.Wait(m, finds, models, "Y_CODE");
+                Equal("Y_CODE", finds[3].WaitName, "the chosen one");
+                MatrixSuggestions.Wait(SmallMatrix(), finds, models, null);
+                Equal(MatrixParameter.DefaultName, finds[3].WaitName, "a matrix that names none");
+                finds[3].Parameter = "Z_CODE";
+                Equal("Z_CODE", finds[3].WaitName, "the element's own choice");
+                var empty = new MatrixFind { WaitFor = "X_CODE" };
+                True(!empty.HasSearch && empty.Search().Groups.Count == 0, "no code: no search");
+            });
+
+            Add("matrix tests: all tests are made by default, also with empty sides, and the confirmation counts them", () =>
+            {
+                string root;
+                ClashRulesStore rules = RulesStore(out root);
+                try
+                {
+                    ClashMatrix m = Coded();
+                    List<MatrixModel> models = Loaded("T-ARC.nwc|ARC||", "T-STR.nwc|STR||");
+                    List<MatrixFind> finds = MatrixSuggestions.For(m, models);
+                    MatrixSuggestions.Wait(m, finds, models, null);
+                    var sets = new FakeSets();
+                    var store = new FakeTestStore();
+                    var request = new MatrixRequest { Matrix = m, Finds = finds, Counts = new int?[] { 5, 3, 0, 0 }, Folder = "M" };
+                    Equal(4, MatrixTestsOp<Node>.Wanted(request).Count, "all of them");
+                    True(MatrixTestsOp<Node>.Missing(request).Contains("tolerance"), "a tolerance is still asked for");
+                    request.HardMm = 10;
+                    request.ClearanceMm = 10;
+                    string effect = MatrixTestsOp<Node>.Effect(new MatrixTestsOp<Node>(request, sets, rules).BuildPlan(store, A()));
+                    True(effect.Contains("4 clash test(s) are created") && effect.Contains("3 of these tests have an empty side"), effect);
+                    Dictionary<string, object> made = RunTestOp(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
+                    Equal("4 4", made["sets"] + " " + made["testsCreated"], "a set for the waiting element too");
+                    request.OnlyFilled = true;
+                    Equal(1, MatrixTestsOp<Node>.Wanted(request).Count, "only when ticked");
+                }
+                finally { Directory.Delete(root, true); }
+            });
+
+            Add("matrix not found: reasons, tests, totals and the empty side", () =>
+            {
+                ClashMatrix m = Coded();
+                List<MatrixModel> models = Loaded("T-ARC.nwc|ARC||Element", "T-STR.nwc|STR||");
+                List<MatrixFind> finds = MatrixSuggestions.For(m, models);
+                MatrixSuggestions.Wait(m, finds, models, null);
+                var request = new MatrixRequest
+                {
+                    Matrix = m, Finds = finds, Counts = new int?[] { 5, 0, 0, 0 },
+                    In = new[] { new List<int> { 0 }, new List<int>(), new List<int>(), new List<int>() }, Errors = new string[4]
+                };
+                MatrixNotFound found = MatrixNotFound.Of(request);
+                Equal("Structure-Walls,MEP-Ducts/Fittings,Site-Manholes", string.Join(",", found.Lines.Select(l => l.Element)), "one line per element");
+                Equal("X_CODE is in the models, but no element has the code Structure-Walls. In the other models the category Walls, only in files with T-STR finds nothing.",
+                    found.Lines[0].Reason, "no element has the code");
+                Equal(0, found.NotFilled.Count, "the model holds another code");
+                Equal("4 of 4", found.EmptyTests + " of " + found.AllTests, "totals");
+                Equal("Structure-Walls VS Architecture-Walls|A: Structure-Walls,MEP-Ducts/Fittings VS Structure-Walls|both,Site-Manholes VS Structure-Walls|both",
+                    string.Join(",", found.Lines[0].Tests.Select(t => t.Name + "|" + t.EmptySide)), "tests of the element");
+                Equal("B: MEP-Ducts/Fittings", MatrixNotFound.Of(new MatrixRequest { Matrix = Swapped(), Finds = finds, Counts = request.Counts }).Lines[1].Tests[0].EmptySide, "second side");
+                request.PriorityInName = true;
+                Equal("A_Structure-Walls_VS_Architecture-Walls", MatrixNotFound.Of(request).Lines[0].Tests[0].Name, "the names that are created");
+            });
+
+            Add("matrix not found: no parameter anywhere: waiting, or the category finds nothing", () =>
+            {
+                ClashMatrix m = Coded();
+                List<MatrixModel> models = Loaded("T-ARC.nwc|ARC||", "T-STR.nwc|STR||");
+                List<MatrixFind> finds = MatrixSuggestions.For(m, models);
+                MatrixSuggestions.Wait(m, finds, models, null);
+                MatrixNotFound found = MatrixNotFound.Of(new MatrixRequest { Matrix = m, Finds = finds, Counts = new int?[] { 0, 1, 1, 0 } });
+                Equal("No model has X_CODE, and the category Walls, only in files with T-ARC finds nothing.", found.Lines[0].Reason, "category");
+                Equal("No model has X_CODE and no category fits. It waits for the code.", found.Lines[1].Reason, "no rule at all");
+                finds[0] = new MatrixFind { Tab = "Item", Property = "Name", Contains = true, Values = { "X06" } };
+                Equal("The rule Item / Name contains X06 finds nothing.", MatrixNotFound.Of(new MatrixRequest { Matrix = m, Finds = finds, Counts = new int?[] { 0, 1, 1, 1 } }).Lines[0].Reason, "rule");
+            });
+
+            Add("matrix not found: a failed search keeps its text and proves nothing about the model", () =>
+            {
+                ClashMatrix m = Coded();
+                List<MatrixModel> models = Loaded("T-ARC.nwc|ARC||Element");
+                List<MatrixFind> finds = MatrixSuggestions.For(m, models);
+                var request = new MatrixRequest
+                {
+                    Matrix = m, Finds = finds, Counts = new int?[] { 0, 0, 0, 0 },
+                    In = finds.Select(f => new List<int>()).ToList(), Errors = new[] { null, "Bad condition", null, null }
+                };
+                MatrixNotFound found = MatrixNotFound.Of(request);
+                Equal("The search failed: Bad condition", found.Lines[1].Reason, "kept");
+                Equal(0, found.NotFilled.Count, "not proven");
+            });
+
+            Add("matrix not found: a model with the parameter but no code of the matrix is named as not filled", () =>
+            {
+                ClashMatrix m = Coded();
+                List<MatrixModel> models = Loaded("T-ARC.nwc|ARC||Element", "T-STR.nwc|STR||Element");
+                List<MatrixFind> finds = MatrixSuggestions.For(m, models);
+                var request = new MatrixRequest
+                {
+                    Matrix = m, Finds = finds, Counts = new int?[] { 5, 0, 0, 0 },
+                    In = new[] { new List<int> { 0 }, new List<int>(), new List<int>(), new List<int>() }
+                };
+                MatrixNotFound found = MatrixNotFound.Of(request);
+                Equal("T-STR", string.Join(",", found.NotFilled), "which model");
+                Equal("Not filled yet: none of the codes looked for is in T-STR.", found.Lines[0].Reason, "its own discipline");
+                Equal("X_CODE is in the models, but no element has the code Site-Manholes. Not filled yet: T-STR.", found.Lines[2].Reason, "no model of its own");
+                True(found.Totals.EndsWith("Not filled yet: T-STR."), found.Totals);
+            });
+
+            Add("matrix not found: one Excel sheet holds the elements, their tests and the empty side", () =>
+            {
+                var found = new MatrixNotFound();
+                var line = new MatrixNotFoundLine { Element = "Walls", Code = "W", Reason = "why" };
+                line.Tests.Add(new MatrixMissedTest { Name = "Walls VS Doors", EmptySide = "both" });
+                line.Tests.Add(new MatrixMissedTest { Name = "Walls VS Ducts", EmptySide = "A: Walls" });
+                found.Lines.Add(line);
+                found.Lines.Add(new MatrixNotFoundLine { Element = "Roofs", Code = "R", Reason = "no test" });
+                IList<IList<string>> rows = found.Rows();
+                Equal("Element|Discipline|Code|Why nothing is found|Tests affected|Test|Empty side", string.Join("|", rows[0]), "header");
+                Equal("Walls||W|why|2|Walls VS Doors|both;Walls||W|why|2|Walls VS Ducts|A: Walls;Roofs||R|no test|0||",
+                    string.Join(";", rows.Skip(1).Select(r => string.Join("|", r))), "rows");
+                using (var stream = new MemoryStream())
+                {
+                    XlsxWriter.Write(stream, "Not found", rows, 1);
+                    True(stream.Length > 0, "written");
+                }
+            });
+
             Add("matrix window: what was chosen is remembered per project", () =>
             {
                 string root = TempDir();
@@ -360,12 +512,15 @@ namespace BIMRadar.Mcp.Shared.Tests
                     var places = new ClashRulesPlaces { DocumentFile = Path.Combine(root, "model", "T.nwf"), DocumentTitle = "T", PersonalFolder = Path.Combine(root, "p"), TempFolder = Path.Combine(root, "t") };
                     MatrixMemory m = MatrixMemory.Load(places);
                     Equal("Clash matrix", m.Folder, "first time");
+                    True(!m.OnlyFilled && m.Parameter == null && !new MatrixRequest().OnlyFilled, "all tests unless the user ticks it");
+                    m.OnlyFilled = true; m.Parameter = "X_CODE";
                     m.File = @"C:\x\m.xlsx"; m.Sheet = "Grid"; m.IsGrid = true; m.HardMm = 12.5; m.PriorityInName = true;
                     m.Finds["SX-11 / a"] = new MatrixFind { Tab = "Element", Property = "Category", Values = { "Walls" } };
                     Equal(null, m.Save(places), "saved");
                     m = MatrixMemory.Load(places);
                     Equal(@"C:\x\m.xlsx Grid True 12.5  True", m.File + " " + m.Sheet + " " + m.IsGrid + " " + m.HardMm.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + m.ClearanceMm + " " + m.PriorityInName, "read");
                     Equal("Element / Category = Walls", m.Finds["sx-11 / a"].Text, "finds");
+                    True(m.OnlyFilled && m.Parameter == "X_CODE", "the box and the parameter are remembered");
                     Equal(null, m.Save(places), "saved over");
                 }
                 finally { Directory.Delete(root, true); }

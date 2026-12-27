@@ -50,7 +50,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
         public void Save(string path, string model)
         {
             Dictionary<string, object> all = All(path);
-            if (all.Count >= MaxModels) { all.Clear(); }
+            if (all.Count >= MaxModels && !all.ContainsKey(model)) { all.Clear(); }
             all[model] = new Dictionary<string, object>
             {
                 { "file", File }, { "sheet", Sheet }, { "grid", IsGrid }, { "parameter", Parameter }, { "types", OnTypes },

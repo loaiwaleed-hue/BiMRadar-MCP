@@ -206,6 +206,9 @@ namespace BIMRadar.Mcp.Shared.Tests
                 MatrixRecent r = MatrixRecent.Load(path, "a.rvt");
                 Equal("m.xlsx S True P False ST", r.File + " " + r.Sheet + " " + r.IsGrid + " " + r.Parameter + " " + r.OnTypes + " " + string.Join(",", r.Disciplines), "a");
                 True(MatrixRecent.Load(path, "b.rvt").Disciplines == null, "b: all disciplines");
+                for (int i = 2; i < 200; i++) { new MatrixRecent().Save(path, i + ".rvt"); }
+                new MatrixRecent { File = "o.xlsx" }.Save(path, "b.rvt");
+                Equal("m.xlsx", MatrixRecent.Load(path, "a.rvt").File, "a full file stays when a known model is saved again");
                 File.WriteAllText(path, "{ broken");
                 True(MatrixRecent.Load(path, "a.rvt").File == null, "damaged: start again");
                 Directory.Delete(Path.GetDirectoryName(path), true);

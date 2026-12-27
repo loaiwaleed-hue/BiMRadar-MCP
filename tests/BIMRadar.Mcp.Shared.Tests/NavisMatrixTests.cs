@@ -42,24 +42,158 @@ namespace BIMRadar.Mcp.Shared.Tests
 
         private static string Both(Dictionary<string, object> made) { return made["testsCreated"] + " " + made["testsChanged"]; }
 
+        /// <summary>"file.nwc|discipline|source file|tab of the parameter X_CODE", empty parts for none.</summary>
+        private static List<MatrixModel> Loaded(params string[] models)
+        {
+            return models.Select(s =>
+            {
+                string[] p = (s + "|||").Split('|');
+                var m = new MatrixModel { File = p[0], Discipline = p[1].Length == 0 ? null : p[1], SourceFile = p[2].Length == 0 ? null : p[2] };
+                if (p[3].Length > 0) { m.Tabs["X_CODE"] = p[3]; }
+                return m;
+            }).ToList();
+        }
+
+        /// <summary>SmallMatrix with X_CODE as its parameter.</summary>
+        private static ClashMatrix Coded()
+        {
+            ClashMatrix m = SmallMatrix();
+            m.Parameters.Add("X_CODE");
+            return m;
+        }
+
         private static void RegisterNavisworksMatrix()
         {
+            Add("matrix find: all models have the parameter: the code alone, by tab, without a file limit", () =>
+            {
+                MatrixFind walls = MatrixSuggestions.For(Coded(), Loaded("T-ARC.nwc|ARC|T-ARC.rvt|Revit Type", "T-STR.nwc|STR|T-STR.rvt|Element", "T-MEP.nwc|MEP||Element"))[0];
+                Equal("(Revit Type/X_CODE equals 'Architecture-Walls') OR (Element/X_CODE equals 'Architecture-Walls')", walls.Search().Text, "types in one, elements in another");
+                Equal("code in 3 models", walls.How(new[] { 0, 1, 2 }), "shown");
+                Equal("nothing found by code or category", walls.How(new int[0]), "none");
+            });
+
+            Add("matrix find: some models have the parameter: code there, category only in the others of the discipline", () =>
+            {
+                List<MatrixModel> models = Loaded("T-ARC-1.nwc|ARC||Element", "T-ARC-2.nwc|ARC||", "T-STR.nwc|STR||");
+                List<MatrixFind> finds = MatrixSuggestions.For(Coded(), models);
+                Equal("(Element/X_CODE equals 'Architecture-Walls') OR (Element/Category equals 'Walls' AND Item/Source File contains 'T-ARC-2')", finds[0].Search().Text, "walls");
+                Equal("code in 1 model, category in 1", finds[0].How(new[] { 0, 1 }), "shown");
+                Equal("category in 1 model", finds[0].How(new[] { 1 }), "a model with the parameter but without this code is fine");
+                Equal("(Element/X_CODE equals 'Structure-Walls') OR (Element/Category equals 'Walls' AND Item/Source File contains 'T-STR')", finds[1].Search().Text, "structure");
+                Equal("Element/X_CODE equals 'Site-Manholes'", finds[3].Search().Text, "no category for it: the code alone");
+                models[1].Tabs["X_CODE"] = "Element";
+                Equal("Element/X_CODE equals 'Architecture-Walls'", finds[0].Search().Text, "no model of the discipline without it: no category");
+            });
+
+            Add("matrix find: no model has the parameter: category and discipline files as before", () =>
+            {
+                List<MatrixFind> finds = MatrixSuggestions.For(Coded(), Loaded("T-ARC.nwc|ARC||", "T-STR.nwc|STR||"));
+                Equal("Element/Category equals 'Walls' AND Item/Source File contains 'T-ARC'", finds[0].Search().Text, "walls");
+                True(!finds[3].Usable && finds[3].Search().Groups.Count == 0, "nothing to search for is never a search for everything");
+                Equal("not set - double-click to choose", finds[3].How(null), "shown");
+                var coded = new MatrixFind { Parameter = "X_CODE", Code = "c", Models = Loaded("a.nwc") };
+                True(!coded.Usable, "a parameter no model has");
+                Equal("no model has X_CODE - double-click to choose", coded.How(null), "told");
+            });
+
+            Add("matrix find: the file limit matches the Source File of the elements when it is another name", () =>
+            {
+                List<MatrixFind> finds = MatrixSuggestions.For(Coded(), Loaded("Tower.nwc|ARC|Design.rvt|", "Tower-2.nwc|ARC|Tower-2.rvt|Element"));
+                Equal("(Element/X_CODE equals 'Architecture-Walls') OR (Element/Category equals 'Walls' AND Item/Source File equals 'Design.rvt')", finds[0].Search().Text,
+                    "'Tower' also fits the model with the parameter, so the whole name");
+                finds = MatrixSuggestions.For(Coded(), Loaded("A.nwc|ARC|Design.rvt|", "B.nwc|STR||"));
+                Equal("(Element/Category equals 'Walls' AND Item/Source File contains 'A') OR (Element/Category equals 'Walls' AND Item/Source File equals 'Design.rvt')",
+                    finds[0].Search().Text, "both names");
+                finds = MatrixSuggestions.For(Coded(), Loaded("T.nwc|||", "T-2.nwc|||Element"));
+                True(finds[0].Search().Text.EndsWith("(Element/Category equals 'Walls' AND Item/Source File equals 'T.nwc') OR (Element/Category equals 'Walls' AND Item/Source File equals 'T.rvt')"), finds[0].Search().Text);
+            });
+
+            Add("matrix find: usable exactly when the search has a condition", () =>
+            {
+                string[] models = { "a.nwc|ARC||Element", "a-2.nwc|ARC||", "s.nwc|STR||", "s2.nwc|STR|a.rvt|Element" };
+                for (int mask = 0; mask < 16; mask++)
+                {
+                    List<MatrixModel> loaded = Loaded(models.Where((s, i) => (mask & 1 << i) != 0).ToArray());
+                    foreach (MatrixFind f in MatrixSuggestions.For(Coded(), loaded))
+                    {
+                        foreach (string limit in new[] { null, "a", "s", "none" })
+                        {
+                            MatrixFind copy = f.Copy();
+                            if (limit != null) { copy.CodeFiles = new List<string> { limit }; }
+                            Equal(copy.Search().Groups.Count > 0, copy.Usable, mask + " " + limit + " " + copy.Text);
+                        }
+                    }
+                }
+            });
+
+            Add("matrix find: a discipline without a model is named", () =>
+            {
+                Equal("MEP,Site", string.Join(",", MatrixSuggestions.WithoutModel(Coded(), Loaded("a.nwc|ARC", "s.nwc|STR"))), "unset");
+                Equal(0, MatrixSuggestions.WithoutModel(Coded(), Loaded("a.nwc")).Count, "one model: no limit anyway");
+            });
+
+            Add("matrix window: choices of the first version still load, and get the code or the category added", () =>
+            {
+                ClashMatrix m = Coded();
+                List<MatrixFind> fresh = MatrixSuggestions.For(m, Loaded("T-ARC.nwc|ARC||Element", "T-ARC-2.nwc|ARC||"));
+                Func<string, MatrixFind> old = json => MatrixSuggestions.Remembered(MatrixFind.Read(Json.Parse(json)), fresh[0], m.Elements[0]);
+                Equal("(Element/X_CODE equals 'Architecture-Walls') OR (Element/Category equals 'Basic Walls' AND Item/Source File contains 'T-ARC-2')",
+                    old("{\"tab\":\"Element\",\"property\":\"Category\",\"contains\":false,\"values\":[\"Basic Walls\"],\"files\":[]}").Search().Text, "category");
+                Equal("(Element/X_CODE equals 'Architecture-Walls') OR (Element/Category equals 'Walls' AND Item/Source File contains 'T-ARC-2')",
+                    old("{\"tab\":\"Element\",\"property\":\"X_CODE\",\"contains\":false,\"values\":[\"Architecture-Walls\"],\"files\":[]}").Search().Text, "parameter");
+                Equal("Item / Name contains X", old("{\"tab\":\"Item\",\"property\":\"Name\",\"contains\":true,\"values\":[\"X\"],\"files\":[]}").Text, "another rule stays");
+                Equal(fresh[0].Text, old("{}").Text, "nothing saved");
+                MatrixFind only = fresh[0].Copy();
+                only.Parameter = null;
+                only.RuleOnly = true;
+                Equal("Element / Category = Walls, only in files with T-ARC or T-ARC-2", old(Json.Serialize(only.ToDictionary())).Text, "'the rule only' is kept");
+                MatrixFind code = fresh[0].Copy();
+                code.CodeFiles.Add("T-ARC");
+                MatrixFind back = old(Json.Serialize(code.ToDictionary()));
+                Equal(code.Text + " " + code.Search().Text, back.Text + " " + back.Search().Text, "kept as written");
+            });
+
+            Add("matrix probe: one search per step, source file and tab per model", () =>
+            {
+                var models = Loaded("a.nwc", "b.nwc", "c.nwc");
+                var tabs = new[] { "Revit Type", "Element", null };
+                var searches = new List<string>();
+                var probe = new MatrixProbe<int>(models, new[] { "X_CODE" }, new[] { "Element", "Revit Type" }, (model, tab, property) =>
+                {
+                    searches.Add(model + " " + tab + "/" + property);
+                    return property == "Category" || tab == tabs[model] ? new[] { model } : new int[0];
+                }, i => new List<PropertyRow> { new PropertyRow("Item", "Source File", i + ".rvt", false) });
+                int before = 0;
+                while (true)
+                {
+                    bool more = probe.Step();
+                    Equal(++before, searches.Count, "one search");
+                    if (!more) { break; }
+                }
+                Equal("0 Element/Category,0 Element/X_CODE,0 Revit Type/X_CODE,1 Element/Category,1 Element/X_CODE,2 Element/Category,2 Element/X_CODE,2 Revit Type/X_CODE", string.Join(",", searches), "stops at the tab found");
+                Equal("Revit Type,Element,", string.Join(",", models.Select(x => x.Tabs.ContainsKey("x_code") ? x.Tabs["x_code"] : "")), "tabs");
+                Equal("0.rvt,1.rvt,2.rvt", string.Join(",", models.Select(x => x.SourceFile)), "source files");
+                True(!probe.Step() && probe.Done == 3, "done");
+                var seen = Loaded("d.nwc");
+                var other = new MatrixProbe<int>(seen, new[] { "X_CODE" }, new[] { "Element" }, (model, tab, property) => new[] { 1 },
+                    i => new List<PropertyRow> { new PropertyRow("Own Tab", "X_CODE", "c", false) });
+                True(!other.Step() && seen[0].Tabs["X_CODE"] == "Own Tab", "a tab seen on an element needs no more searches");
+            });
+
             Add("matrix sets: suggestions by the matrix's own rule, then a parameter, then the category per discipline and file", () =>
             {
                 ClashMatrix m = SmallMatrix();
                 m.Elements[3].Rule = new MatrixSetRule { Category = "Item", Property = "Name", Contains = true, Value = "X06" };
-                var files = new List<KeyValuePair<string, string>>
-                {
-                    new KeyValuePair<string, string>(@"C:\j\T-ARC-01.nwc", "ARC"), new KeyValuePair<string, string>(@"C:\j\T-STR-01.nwc", "Structural"),
-                    new KeyValuePair<string, string>(@"C:\j\Other.nwc", null)
-                };
-                List<MatrixFind> finds = MatrixSuggestions.For(m, null, null, files);
+                List<MatrixModel> files = Loaded(@"C:\j\T-ARC-01.nwc|ARC", @"C:\j\T-STR-01.nwc|Structural", @"C:\j\Other.nwc");
+                List<MatrixFind> finds = MatrixSuggestions.For(m, files);
                 Equal("Element / Category = Walls, only in files with T-ARC-01", finds[0].Text, "architecture");
                 Equal("Element / Category = Walls, only in files with T-STR-01", finds[1].Text, "structure");
                 Equal("Element / Category = Duct Accessories or Duct Fittings or Duct Insulations or Duct Linings or Ducts or Flex Ducts", finds[2].Text, "several categories, no file known");
                 Equal("Item / Name contains X06", finds[3].Text, "the matrix's own rule");
-                Equal("", MatrixSuggestions.For(SmallMatrix(), null, null, files)[3].Text, "nothing to suggest");
-                Equal("Data / X_CODE = Structure-Walls", MatrixSuggestions.For(m, "Data", "X_CODE", files)[1].Text, "parameter");
+                Equal("", MatrixSuggestions.For(SmallMatrix(), files)[3].Text, "nothing to suggest");
+                m.Parameters.Add("X_CODE");
+                Equal("X_CODE = Structure-Walls; in models without X_CODE: Element / Category = Walls, only in files with T-STR-01",
+                    MatrixSuggestions.For(m, Loaded(@"C:\j\T-STR-01.nwc|Structural||Data", @"C:\j\Other.nwc"))[1].Text, "parameter");
                 Equal("(Element/Category equals 'Ducts' AND Item/Source File contains 'a') OR (Element/Category equals 'Ducts' AND Item/Source File contains 'b')",
                     new MatrixFind { Tab = "Element", Property = "Category", Values = { "Ducts" }, Files = { "a", "b" } }.Search().Text, "search");
                 Equal(finds[0].Text, MatrixFind.Read(Json.Parse(Json.Serialize(finds[0].ToDictionary()))).Text, "kept as written");
@@ -70,7 +204,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 ClashMatrix m = SmallMatrix();
                 m.Elements[0].Rule = new MatrixSetRule { Category = "Element", Property = "Category", Value = "Basic Walls" };
                 m.Elements[1].Rule = new MatrixSetRule { Category = "", Property = "Name", Value = "X06" };
-                List<MatrixFind> finds = MatrixSuggestions.For(m, null, null, new List<KeyValuePair<string, string>>());
+                List<MatrixFind> finds = MatrixSuggestions.For(m, Loaded());
                 Equal("Element / Category = Basic Walls", finds[0].Text, "as written");
                 Equal("Element / Category = Walls", finds[1].Text, "no half rule");
             });
@@ -86,7 +220,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     var request = new MatrixRequest
                     {
                         Matrix = SmallMatrix(), Folder = "Clash matrix", Counts = new int?[] { 5, 3, 2, 0 },
-                        Finds = MatrixSuggestions.For(SmallMatrix(), null, null, new List<KeyValuePair<string, string>>())
+                        Finds = MatrixSuggestions.For(SmallMatrix(), Loaded())
                     };
                     request.Finds[3] = new MatrixFind { Tab = "Item", Property = "Name", Values = { "none" } };
                     Equal(3, MatrixTestsOp<Node>.Wanted(request).Count, "a side without items makes no test");

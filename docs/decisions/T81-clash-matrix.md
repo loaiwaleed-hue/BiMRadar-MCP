@@ -13,8 +13,9 @@ written into the Revit models first.
 ## Navisworks (Clashes panel > Matrix; Manage only)
 - One line per element: how it is found and how many items that finds. Counting is one search at a time, so the window
   stays usable.
-- How an element is found, in this order: what the user chose last time; the parameter with the codes, when the model has
-  it; the set rule of the matrix; Revit category plus model file by discipline. Each line can be edited.
+- How an element is found is decided per loaded model (M2): by its code where the model has the parameter, by Revit
+  category (inside the discipline's files) in the others. A set rule of the matrix, and what the user chose last time,
+  come first. Each line can be edited.
 - Test names, types, tolerances and priorities come from the matrix. A tolerance the matrix does not give must be typed;
   BIMRadar does not assume one.
 - Sets and tests are made in one transaction. Existing tests stay as they are unless "Change tests" is ticked. Tests are

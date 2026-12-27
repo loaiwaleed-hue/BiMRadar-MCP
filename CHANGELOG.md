@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (clash matrix, #94; not yet run live)
+- One element can be found differently per model: by the code where a model has the parameter, by category in the others. The window says in how many models each was used.
+
 ### Added (check the model before the export, #98; not yet run live)
 - **Check model** in the Clash matrix window in Revit: lists what has no code, codes the matrix does not have, several codes in one row, unused matrix elements and parameter problems. A click selects the elements. Nothing is changed.
 

@@ -1,56 +1,226 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using BIMRadar.Mcp.Shared.Matrix;
 
 namespace BIMRadar.Mcp.Navisworks.Pure
 {
-    /// <summary>How the items of one matrix element are found: a property with one of some values, in some of the files.</summary>
+    /// <summary>One loaded model file, and what the searches found out about it.</summary>
+    public sealed class MatrixModel
+    {
+        /// <summary>The loaded file, e.g. an NWC.</summary>
+        public string File;
+        /// <summary>The discipline the user gave it, or null.</summary>
+        public string Discipline;
+        /// <summary>'Item / Source File' as an element of it shows it, or null: often another name than the loaded file.</summary>
+        public string SourceFile;
+        /// <summary>The tab that holds a code parameter, by parameter name; a parameter the model lacks has no entry.</summary>
+        public readonly Dictionary<string, string> Tabs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public string Name { get { return DisciplineMap.ModelName(File); } }
+
+        internal bool Named(string text)
+        {
+            return Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0
+                || SourceFile != null && SourceFile.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+    }
+
+    /// <summary>
+    /// How the items of one matrix element are found, as one search. Either one rule (a property with one of some
+    /// values, in some of the files), or the element's code in the models that have the parameter and that rule in the
+    /// others.
+    /// </summary>
     public sealed class MatrixFind
     {
-        /// <summary>The tab and the property as Navisworks shows them, e.g. Element and Category.</summary>
+        /// <summary>The rule: tab and property as Navisworks shows them, e.g. Element and Category.</summary>
         public string Tab;
         public string Property;
         public bool Contains;
         public List<string> Values = new List<string>();
-        /// <summary>Only in files whose name contains one of these; empty for all.</summary>
+        /// <summary>The rule looks only in files whose name contains one of these; empty for all.</summary>
         public List<string> Files = new List<string>();
+        /// <summary>The parameter with the matrix codes; null to use the rule alone.</summary>
+        public string Parameter;
+        /// <summary>The code is looked for only in files whose name contains one of these; empty for all.</summary>
+        public List<string> CodeFiles = new List<string>();
+        /// <summary>The user wants the rule exactly as written: no code is added to it.</summary>
+        public bool RuleOnly;
 
-        public bool Usable { get { return !string.IsNullOrEmpty(Tab) && !string.IsNullOrEmpty(Property) && Values.Count > 0; } }
+        /// <summary>The code of the element. Not saved: it comes from the matrix that is open.</summary>
+        public string Code;
+        /// <summary>The loaded models. Not saved: they are looked at again every time.</summary>
+        public IList<MatrixModel> Models;
+
+        public bool RuleUsable { get { return !string.IsNullOrEmpty(Tab) && !string.IsNullOrEmpty(Property) && Values.Count > 0; } }
+
+        /// <summary>
+        /// Never true for a search without conditions, which would find everything. The same as <see cref="Search"/>
+        /// having a group, without building it: the window asks for every test on every count.
+        /// </summary>
+        public bool Usable
+        {
+            get
+            {
+                if (!CodeWanted || !Loaded.Any(HasCode)) { return RuleUsable; }
+                if (Loaded.Any(m => HasCode(m) && In(m, CodeFiles))) { return true; }
+                if (!RuleUsable) { return false; }
+                List<MatrixModel> with = Loaded.Where(HasCode).ToList();
+                return Loaded.Any(m => !HasCode(m) && In(m, Files) && FileOf(m, with).Any());
+            }
+        }
+
+        public bool ByCategory
+        {
+            get { return !Contains && Tab == MatrixSuggestions.ElementTab && Property == MatrixSuggestions.CategoryProperty && Values.Count > 0; }
+        }
+
+        private bool CodeWanted { get { return !string.IsNullOrEmpty(Parameter) && !string.IsNullOrEmpty(Code); } }
+
+        /// <summary>Does this model have the parameter this element's code is read from?</summary>
+        public bool HasCode(MatrixModel model) { return CodeWanted && model.Tabs.ContainsKey(Parameter); }
+
+        private IList<MatrixModel> Loaded { get { return Models ?? new MatrixModel[0]; } }
+
+        private string RuleText
+        {
+            get { return Tab + " / " + Property + (Contains ? " contains " : " = ") + string.Join(" or ", Values.ToArray()) + Only(Files); }
+        }
+
+        private static string Only(List<string> files)
+        {
+            return files.Count == 0 ? "" : ", only in files with " + string.Join(" or ", files.ToArray());
+        }
 
         public string Text
         {
             get
             {
-                if (!Usable) { return ""; }
-                return Tab + " / " + Property + (Contains ? " contains " : " = ") + string.Join(" or ", Values.ToArray())
-                    + (Files.Count == 0 ? "" : ", only in files with " + string.Join(" or ", Files.ToArray()));
+                if (!CodeWanted) { return RuleUsable ? RuleText : ""; }
+                string code = Parameter + " = " + Code + Only(CodeFiles);
+                return RuleUsable ? code + "; in models without " + Parameter + ": " + RuleText : code;
             }
         }
 
         public SearchSpec Search()
         {
             var spec = new SearchSpec();
-            foreach (string value in Values)
+            List<MatrixModel> with = Loaded.Where(HasCode).ToList();
+            if (with.Count > 0)
             {
-                foreach (string file in Files.Count == 0 ? new List<string> { null } : Files)
+                // By tab, not by file: a model added later that has the parameter is found too.
+                foreach (string tab in with.Where(m => In(m, CodeFiles)).Select(m => m.Tabs[Parameter]).Distinct(StringComparer.Ordinal))
                 {
-                    var group = new List<ConditionSpec>
-                    {
-                        new ConditionSpec { Category = Tab, Property = Property, Op = Contains ? ConditionOp.Contains : ConditionOp.EqualTo, Value = value }
-                    };
-                    if (file != null) { group.Add(new ConditionSpec { Category = "Item", Property = "Source File", Op = ConditionOp.Contains, Value = file }); }
-                    spec.Groups.Add(group);
+                    Groups(spec, new ConditionSpec { Category = tab, Property = Parameter, Op = ConditionOp.EqualTo, Value = Code }, ByName(CodeFiles));
                 }
             }
+            if (!RuleUsable) { return spec; }
+            List<ConditionSpec> files = ByName(Files);
+            if (with.Count > 0)
+            {
+                // Only the models without the parameter: by category it would add wrong elements in the others.
+                files = Loaded.Where(m => !HasCode(m) && In(m, Files)).SelectMany(m => FileOf(m, with)).ToList();
+                if (files.Count == 0) { return spec; }
+            }
+            foreach (string value in Values)
+            {
+                Groups(spec, new ConditionSpec { Category = Tab, Property = Property, Op = Contains ? ConditionOp.Contains : ConditionOp.EqualTo, Value = value }, files);
+            }
             return spec;
+        }
+
+        /// <summary>One OR group per file, or one alone without a file limit.</summary>
+        private static void Groups(SearchSpec spec, ConditionSpec what, List<ConditionSpec> files)
+        {
+            if (files.Count == 0) { spec.Groups.Add(new List<ConditionSpec> { what }); }
+            foreach (ConditionSpec file in files) { spec.Groups.Add(new List<ConditionSpec> { what, file }); }
+        }
+
+        private static bool In(MatrixModel model, List<string> files) { return files.Count == 0 || files.Any(model.Named); }
+
+        private static ConditionSpec SourceFile(ConditionOp op, string value)
+        {
+            return new ConditionSpec { Category = "Item", Property = "Source File", Op = op, Value = value };
+        }
+
+        /// <summary>The typed names, and the other name of a loaded file that one of them stands for.</summary>
+        private List<ConditionSpec> ByName(List<string> texts)
+        {
+            var list = new List<ConditionSpec>();
+            foreach (string text in texts)
+            {
+                list.Add(SourceFile(ConditionOp.Contains, text));
+                foreach (MatrixModel m in Loaded)
+                {
+                    if (m.SourceFile == null || m.Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) < 0 || m.SourceFile.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0) { continue; }
+                    if (!list.Any(c => c.Op == ConditionOp.EqualTo && (string)c.Value == m.SourceFile)) { list.Add(SourceFile(ConditionOp.EqualTo, m.SourceFile)); }
+                }
+            }
+            return list;
+        }
+
+        /// <summary>The conditions for exactly this model: never ones that also fit a model that has the parameter.</summary>
+        private static IEnumerable<ConditionSpec> FileOf(MatrixModel model, List<MatrixModel> with)
+        {
+            bool sourceShared = model.SourceFile != null && with.Any(w => string.Equals(w.SourceFile, model.SourceFile, StringComparison.OrdinalIgnoreCase));
+            bool nameShared = with.Any(w => w.Named(model.Name));
+            if (!nameShared)
+            {
+                yield return SourceFile(ConditionOp.Contains, model.Name);
+                if (model.SourceFile != null && !sourceShared && model.SourceFile.IndexOf(model.Name, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    yield return SourceFile(ConditionOp.EqualTo, model.SourceFile);
+                }
+            }
+            else if (model.SourceFile != null)
+            {
+                if (!sourceShared) { yield return SourceFile(ConditionOp.EqualTo, model.SourceFile); }
+            }
+            else
+            {
+                // "Tower" is part of "Tower-2": whole names instead.
+                yield return SourceFile(ConditionOp.EqualTo, DocumentSummary.FileNameOf(model.File));
+                yield return SourceFile(ConditionOp.EqualTo, model.Name + ".rvt");
+            }
+        }
+
+        /// <summary>
+        /// In a few words how the element was found, for the list. <paramref name="found"/> holds the models with
+        /// items; null while not counted.
+        /// </summary>
+        public string How(ICollection<int> found)
+        {
+            if (!Usable)
+            {
+                return CodeWanted && !Loaded.Any(HasCode) ? "no model has " + Parameter + " - double-click to choose" : "not set - double-click to choose";
+            }
+            bool code = Loaded.Any(HasCode);
+            string rule = !RuleUsable ? null : ByCategory ? "category" : "rule";
+            if (found == null) { return code ? (rule == null ? "code" : "code, else " + rule) : ByCategory ? "category" : RuleText; }
+            int byCode = found.Count(i => i >= 0 && i < Loaded.Count && HasCode(Loaded[i]));
+            int byRule = found.Count - byCode;
+            if (found.Count == 0) { return "nothing found by " + (code ? (rule == null ? "code" : "code or " + rule) : rule); }
+            if (byCode > 0 && byRule > 0) { return "code in " + Count(byCode) + ", " + rule + " in " + byRule.ToString(CultureInfo.InvariantCulture); }
+            return (byCode > 0 ? "code" : ByCategory ? "category" : RuleText) + " in " + Count(found.Count);
+        }
+
+        private static string Count(int models) { return models.ToString(CultureInfo.InvariantCulture) + (models == 1 ? " model" : " models"); }
+
+        public MatrixFind Copy()
+        {
+            MatrixFind copy = Read(ToDictionary());
+            copy.Code = Code;
+            copy.Models = Models;
+            return copy;
         }
 
         public Dictionary<string, object> ToDictionary()
         {
             return new Dictionary<string, object>
             {
-                { "tab", Tab }, { "property", Property }, { "contains", Contains }, { "values", Values.Cast<object>().ToList() }, { "files", Files.Cast<object>().ToList() }
+                { "tab", Tab }, { "property", Property }, { "contains", Contains }, { "values", Values.Cast<object>().ToList() }, { "files", Files.Cast<object>().ToList() },
+                { "parameter", Parameter }, { "code_files", CodeFiles.Cast<object>().ToList() }, { "rule_only", RuleOnly }
             };
         }
 
@@ -60,7 +230,80 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (d == null) { return new MatrixFind(); }
             Func<string, object> get = key => { object v; return d.TryGetValue(key, out v) ? v : null; };
             Func<string, List<string>> texts = key => (get(key) as List<object> ?? new List<object>()).OfType<string>().Where(t => t.Trim().Length > 0).ToList();
-            return new MatrixFind { Tab = get("tab") as string, Property = get("property") as string, Contains = get("contains") is bool && (bool)get("contains"), Values = texts("values"), Files = texts("files") };
+            return new MatrixFind
+            {
+                Tab = get("tab") as string, Property = get("property") as string, Contains = true.Equals(get("contains")), Values = texts("values"), Files = texts("files"),
+                Parameter = get("parameter") as string, CodeFiles = texts("code_files"), RuleOnly = true.Equals(get("rule_only"))
+            };
+        }
+    }
+
+    /// <summary>
+    /// Finds out per loaded model whether it has the code parameter and on which tab, one search per <see cref="Step"/>
+    /// and never by walking the tree. The first search of a model also shows the Source File of its elements.
+    /// </summary>
+    public sealed class MatrixProbe<T>
+    {
+        private const int Sample = 100;
+
+        private readonly IList<MatrixModel> _models;
+        private readonly List<string> _names, _tabs;
+        /// <summary>Model number, tab, property: the items of that model that have it.</summary>
+        private readonly Func<int, string, string, IEnumerable<T>> _find;
+        private readonly Func<T, IList<PropertyRow>> _properties;
+        private int _model, _name, _tab = -1;
+
+        public MatrixProbe(IList<MatrixModel> models, IEnumerable<string> names, IEnumerable<string> tabs,
+            Func<int, string, string, IEnumerable<T>> find, Func<T, IList<PropertyRow>> properties)
+        {
+            _models = models;
+            _names = names.Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            _tabs = tabs.Where(t => !string.IsNullOrEmpty(t)).Distinct(StringComparer.Ordinal).ToList();
+            _find = find;
+            _properties = properties;
+        }
+
+        /// <summary>Models that are done.</summary>
+        public int Done { get { return _model; } }
+
+        /// <summary>Makes one search. False when there is nothing left to do.</summary>
+        public bool Step()
+        {
+            if (_model >= _models.Count) { return false; }
+            MatrixModel model = _models[_model];
+            if (_tab < 0)
+            {
+                foreach (T item in _find(_model, MatrixSuggestions.ElementTab, MatrixSuggestions.CategoryProperty).Take(Sample)) { Note(model, _properties(item)); }
+                _name = 0;
+                _tab = 0;
+            }
+            else
+            {
+                if (_find(_model, _tabs[_tab], _names[_name]).Any()) { model.Tabs[_names[_name]] = _tabs[_tab]; }
+                _tab++;
+            }
+            // On to the next search that still says something new.
+            while (_name < _names.Count && (model.Tabs.ContainsKey(_names[_name]) || _tab >= _tabs.Count))
+            {
+                _name++;
+                _tab = 0;
+            }
+            if (_name >= _names.Count)
+            {
+                _model++;
+                _tab = -1;
+            }
+            return _model < _models.Count;
+        }
+
+        private void Note(MatrixModel model, IList<PropertyRow> rows)
+        {
+            foreach (PropertyRow row in rows)
+            {
+                if (model.SourceFile == null && row.Category == "Item" && row.Name == "Source File" && !string.IsNullOrEmpty(row.Value)) { model.SourceFile = row.Value; }
+                string name = _names.FirstOrDefault(n => string.Equals(n, row.Name, StringComparison.OrdinalIgnoreCase));
+                if (name != null && !model.Tabs.ContainsKey(name)) { model.Tabs[name] = row.Category; }
+            }
         }
     }
 
@@ -84,33 +327,42 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             "Vertical Circulation", "Walls", "Windows", "Wires"
         };
 
-        /// <param name="parameterTab">The tab that holds <paramref name="parameter"/> in the open model; null when it is not there.</param>
-        /// <param name="files">The loaded model files with the discipline the user gave them (null when none).</param>
-        public static List<MatrixFind> For(ClashMatrix matrix, string parameterTab, string parameter, IList<KeyValuePair<string, string>> files)
+        /// <summary>The code parameter to suggest: the first of the matrix's names that a model has, or null.</summary>
+        public static string ParameterOf(ClashMatrix matrix, IList<MatrixModel> models)
         {
+            return Names(matrix).FirstOrDefault(n => models.Any(m => m.Tabs.ContainsKey(n)));
+        }
+
+        /// <summary>The parameter names a matrix's codes are expected under.</summary>
+        public static IEnumerable<string> Names(ClashMatrix matrix) { return matrix.Parameters.Concat(new[] { MatrixParameter.DefaultName }); }
+
+        /// <param name="models">The loaded model files, as <see cref="MatrixProbe{T}"/> found them.</param>
+        public static List<MatrixFind> For(ClashMatrix matrix, IList<MatrixModel> models)
+        {
+            string parameter = ParameterOf(matrix, models);
             // The matrix's own rule, when it is complete, is used as it is: nothing is added to it below.
             var own = new HashSet<int>();
             var finds = matrix.Elements.Select((e, i) =>
             {
-                if (e.Rule != null)
-                {
-                    var rule = new MatrixFind { Tab = e.Rule.Category, Property = e.Rule.Property, Contains = e.Rule.Contains, Values = { e.Rule.Value } };
-                    if (rule.Usable) { own.Add(i); return rule; }
-                }
-                return parameterTab == null ? new MatrixFind() : ByParameter(parameterTab, parameter, e);
+                MatrixFind rule = OwnRule(e);
+                if (rule != null) { own.Add(i); }
+                MatrixFind find = rule ?? new MatrixFind { Parameter = parameter };
+                find.Code = e.Value;
+                find.Models = models;
+                return find;
             }).ToList();
             // Each discipline on its own, because "Walls" is a fair name in two of them.
             foreach (string discipline in matrix.Elements.Select(e => e.Discipline).Distinct().ToList())
             {
                 var matcher = new MatrixMatcher(Only(matrix, discipline));
-                List<string> only = Files(discipline, files);
+                List<string> only = Files(discipline, models);
                 foreach (string category in Categories)
                 {
                     int i = matcher.Suggest(category);
                     if (i < 0) { continue; }
                     int at = matrix.Elements.IndexOf(Only(matrix, discipline).Elements[i]);
                     MatrixFind find = finds[at];
-                    if (own.Contains(at) || find.Usable && (find.Tab != ElementTab || find.Property != CategoryProperty)) { continue; }
+                    if (own.Contains(at)) { continue; }
                     find.Tab = ElementTab;
                     find.Property = CategoryProperty;
                     find.Values.Add(category);
@@ -120,9 +372,51 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return finds;
         }
 
-        public static MatrixFind ByParameter(string tab, string parameter, MatrixElement element)
+        private static MatrixFind OwnRule(MatrixElement e)
         {
-            return new MatrixFind { Tab = tab, Property = parameter, Values = { element.Value } };
+            if (e.Rule == null) { return null; }
+            var rule = new MatrixFind { Tab = e.Rule.Category, Property = e.Rule.Property, Contains = e.Rule.Contains, Values = { e.Rule.Value } };
+            return rule.RuleUsable ? rule : null;
+        }
+
+        /// <summary>
+        /// What the window shows for an element the user made a choice for earlier. A choice saved by the first version
+        /// was one way for all models: a category gets the code added, a code gets the category for the other models.
+        /// </summary>
+        public static MatrixFind Remembered(MatrixFind known, MatrixFind suggested, MatrixElement element)
+        {
+            if (known == null || !known.RuleUsable && string.IsNullOrEmpty(known.Parameter)) { return suggested; }
+            MatrixFind find = known.Copy();
+            if (!known.RuleOnly && string.IsNullOrEmpty(known.Parameter) && OwnRule(element) == null)
+            {
+                if (known.ByCategory) { find.Parameter = suggested.Parameter; }
+                else if (IsOldCode(known, element))
+                {
+                    find = suggested.Copy();
+                    find.Parameter = known.Property;
+                    find.CodeFiles = known.Files.ToList();
+                    if (known.Files.Count > 0) { find.Files = known.Files.ToList(); }
+                }
+            }
+            find.Code = element.Value;
+            find.Models = suggested.Models;
+            return find;
+        }
+
+        /// <summary>A saved rule that asks for the element's own code.</summary>
+        public static bool IsOldCode(MatrixFind known, MatrixElement element)
+        {
+            return !known.RuleOnly && string.IsNullOrEmpty(known.Parameter) && known.RuleUsable && !known.Contains && known.Tab != "Item"
+                && known.Property != CategoryProperty && known.Property != "Name"
+                && known.Values.Count == 1 && string.Equals(known.Values[0], element.Value, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Disciplines of the matrix that no loaded model has: their categories are searched in all files.</summary>
+        public static List<string> WithoutModel(ClashMatrix matrix, IList<MatrixModel> models)
+        {
+            if (models.Count < 2) { return new List<string>(); }
+            return matrix.Elements.Select(e => e.Discipline).Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(d => !models.Any(m => m.Discipline != null && Alike(m.Discipline, d))).ToList();
         }
 
         private static ClashMatrix Only(ClashMatrix matrix, string discipline)
@@ -132,10 +426,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return part;
         }
 
-        private static List<string> Files(string discipline, IList<KeyValuePair<string, string>> files)
+        private static List<string> Files(string discipline, IList<MatrixModel> models)
         {
-            if (discipline == null || files.Count < 2) { return new List<string>(); }
-            return files.Where(f => f.Value != null && Alike(f.Value, discipline)).Select(f => DisciplineMap.ModelName(f.Key)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (discipline == null || models.Count < 2) { return new List<string>(); }
+            return models.Where(m => m.Discipline != null && Alike(m.Discipline, discipline)).Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         /// <summary>"ARC" and "Architecture", "Structure" and "Structural".</summary>

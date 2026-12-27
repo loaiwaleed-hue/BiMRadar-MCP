@@ -92,6 +92,19 @@ namespace BIMRadar.Mcp.Navisworks
             return Items((IEnumerable)search.FindAll(_doc, false));
         }
 
+        /// <summary>
+        /// The items under one model that have the property. A failing search throws: "not found" would be taken as
+        /// "this model has no such parameter".
+        /// </summary>
+        internal IEnumerable<ModelItem> FindHavingPropertyIn(ModelItem root, string category, string property)
+        {
+            var search = new Search();
+            search.Selection.CopyFrom(new[] { root });
+            search.Locations = (SearchLocations)Enum.Parse(typeof(SearchLocations), "DescendantsAndSelf");
+            search.SearchConditions.Add(SearchCondition.HasPropertyByDisplayName(category, property));
+            return Items((IEnumerable)search.FindAll(_doc, false));
+        }
+
         public int SelectionCount { get { return _doc.CurrentSelection.SelectedItems.Count; } }
 
         public IEnumerable<ModelItem> Selection { get { return Items((IEnumerable)_doc.CurrentSelection.SelectedItems); } }

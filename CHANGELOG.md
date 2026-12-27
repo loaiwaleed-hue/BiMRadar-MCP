@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (check the model before the export, #98; not yet run live)
+- **Check model** in the Clash matrix window in Revit: lists what has no code, codes the matrix does not have, several codes in one row, unused matrix elements and parameter problems. A click selects the elements. Nothing is changed.
+
 ### Added (clash matrix, #81; not yet run live)
 - **Matrix** in the Clashes panel in Navisworks: choose the project's clash matrix (Excel) and create its search sets and clash tests, with the names, types, tolerances and priorities of the matrix. Grids and lists are read without a template.
 - **Clash matrix** in the Clashes panel in Revit, optional: adds a shared parameter (on types or instances) and fills the matrix codes by category and type. One Ctrl+Z.

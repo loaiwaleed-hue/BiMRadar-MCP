@@ -39,6 +39,35 @@ namespace BIMRadar.Mcp.Shared.Tests
             return bytes.ToArray();
         }
 
+        private static ClashMatrix CheckMatrix()
+        {
+            var m = new ClashMatrix();
+            m.Elements.Add(new MatrixElement { Label = "Walls", Code = "Q-Wall", Discipline = "A" });
+            m.Elements.Add(new MatrixElement { Label = "Doors", Code = "Q-Door", Discipline = "A" });
+            m.Elements.Add(new MatrixElement { Label = "Beams", Code = "S-Beam", Discipline = "S" });
+            m.Elements.Add(new MatrixElement { Label = "Columns" });
+            return m;
+        }
+
+        private static CheckPart Part(string value, params long[] elements)
+        {
+            var p = new CheckPart { Value = value };
+            p.Elements.AddRange(elements);
+            return p;
+        }
+
+        private static CheckRow Checked(string category, string type, int element, params CheckPart[] parts)
+        {
+            var r = new CheckRow { Category = category, Type = type, Element = element };
+            r.Parts.AddRange(parts);
+            return r;
+        }
+
+        private static string Selected(CheckResult r, CheckKind kind)
+        {
+            return string.Join("|", r.Groups.Single(g => g.Kind == kind).Lines.Select(l => string.Join(",", l.Elements)));
+        }
+
         private static void RegisterMatrix()
         {
             Add("matrix excel: shared, inline and formula texts, numbers, merged cells and fills (own colour, theme colour with tint)", () =>
@@ -195,6 +224,65 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("f03ecbaa-73ec-5d1d-9ce3-346ce352b16a", MatrixParameter.GuidOf("BIMRadar_Clash_Code").ToString(), "must never change");
                 True(MatrixParameter.GuidOf("X") != MatrixParameter.GuidOf("Y") && MatrixParameter.GuidOf(" X ") == MatrixParameter.GuidOf("X"), "by name");
                 True(MatrixParameter.Problem("My_Code 1") == null && MatrixParameter.Problem("a:b") != null && MatrixParameter.Problem(" ") != null, "names");
+            });
+
+            Add("matrix check: missing, unknown and mixed codes, unused elements by discipline, rows without an element", () =>
+            {
+                ClashMatrix m = CheckMatrix();
+                var rows = new List<CheckRow>
+                {
+                    Checked("Walls", "W1", 0, Part(null, 1, 2)),
+                    Checked("Walls", "W2", 0, Part("q-wall", 3)),
+                    Checked("Doors", "D1", 1, Part("Q-Door", 4, 5), Part("OLD", 6), Part(null, 7)),
+                    Checked("Pipes", "P1", -1, Part(null, 8, 9))
+                };
+                CheckResult r = ModelCheck.Run(m, rows, "P", CheckParameter.Fine, false, new[] { "A" });
+                True(!r.Ready && r.Headline == "The model is not ready yet.", r.Headline);
+                Equal("NoCode,UnknownCode,SeveralValues,Unused,NoElement", string.Join(",", r.Groups.Select(g => g.Kind)), "groups");
+                Equal("1,2|7", Selected(r, CheckKind.NoCode), "only the elements without a code");
+                Equal("6|3", Selected(r, CheckKind.UnknownCode), "one line per code");
+                True(r.Groups[1].Lines[1].Text.Contains("writes it 'Q-Wall'"), "upper and lower case matter: " + r.Groups[1].Lines[1].Text);
+                Equal("6,4,5", Selected(r, CheckKind.SeveralValues), "the empty one is no second code");
+                Equal("Q-Wall   Walls|Columns", string.Join("|", r.Groups[3].Lines.Select(l => l.Text)), "discipline A and without one");
+                Equal("", Selected(r, CheckKind.Unused).Replace("|", ""), "nothing to select");
+                Equal("8,9", Selected(r, CheckKind.NoElement), "information");
+                True(r.Groups[0].Title.Contains("2 row(s), 3 elements"), r.Groups[0].Title);
+            });
+
+            Add("matrix check: ready, also with rows without an element; unused elements are only pointed out", () =>
+            {
+                ClashMatrix m = CheckMatrix();
+                var rows = new List<CheckRow> { Checked("Walls", "W1", 0, Part("Q-Wall", 1)), Checked("Pipes", "P1", -1, Part(null, 2)) };
+                CheckResult r = ModelCheck.Run(m, rows, "P", CheckParameter.Fine, true);
+                True(r.Ready && r.Headline.StartsWith("The model is ready") && r.Headline.Contains("uses 3 matrix element(s)"), r.Headline);
+                Equal("Unused,NoElement", string.Join(",", r.Groups.Select(g => g.Kind)), "groups");
+                rows.Add(Checked("Doors", "D", 1, Part("Q-Door", 3)));
+                rows.Add(Checked("Beams", "B", 2, Part("S-Beam", 4)));
+                rows.Add(Checked("Columns", "C", 3, Part("Columns", 5)));
+                r = ModelCheck.Run(m, rows, "P", CheckParameter.Fine, true);
+                Equal("The model is ready for the clash matrix.", r.Headline, "a label is the code of an element without one");
+            });
+
+            Add("matrix check: a model without any code of the table is not ready", () =>
+            {
+                CheckResult r = ModelCheck.Run(CheckMatrix(), new List<CheckRow> { Checked("Pipes", "P1", -1, Part(null, 1)) }, "P", CheckParameter.Fine, true);
+                True(!r.Ready && r.Headline.Contains("nothing in it has a code"), r.Headline);
+            });
+
+            Add("matrix check: a parameter that is missing, not text or there twice; elements without a type", () =>
+            {
+                var none = Checked("Walls", "(no type)", 0, Part(null, 1));
+                none.NoType = true;
+                var rows = new List<CheckRow> { none };
+                CheckResult r = ModelCheck.Run(CheckMatrix(), rows, "P", CheckParameter.Missing, true);
+                True(!r.Ready && r.Groups[0].Kind == CheckKind.Parameter && r.Groups[0].Lines[0].Text.Contains("not in this model"), "missing");
+                True(r.Groups[1].Lines[0].Text.Contains("without a type"), r.Groups[1].Lines[0].Text);
+                foreach (CheckParameter state in new[] { CheckParameter.NotText, CheckParameter.SeveralOfOneName })
+                {
+                    r = ModelCheck.Run(CheckMatrix(), rows, "P", state, true);
+                    Equal("Parameter", string.Join(",", r.Groups.Select(g => g.Kind)), "codes cannot be read: " + state);
+                    True(!r.Ready, "not ready");
+                }
             });
 
             Add("matrix choices per Revit model are kept on this PC", () =>

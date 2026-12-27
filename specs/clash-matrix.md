@@ -1,6 +1,6 @@
 # Spec: clash matrix tool
 
-Status: draft, waiting for Loay's confirmation. Decisions: #83 (tickets #84 to #91). Replaces the scope in #81.
+Status: confirmed by Loay, 2026-12-27. Decisions: #83 (tickets #84 to #91). Replaces the scope in #81.
 The version in dev.119 is a prototype; "Now" says what it already does. Nothing in it has run live yet.
 
 ## User stories

@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (Setup: Navisworks plugin missing after an update)
+- When Windows refuses to move the new plugin folder (seen on a real PC with dev.108), Setup now waits and retries, then copies the files. If that fails too, the previous plugin is put back instead of being lost.
+
 ### Fixed (review 1; see docs/reviews/review-1.md)
 - `rename_element` on a room compares and previews the room name without its number (not yet run in Revit).
 - `run_code` with `transaction='none'` asks for `acknowledge_risks` before `SaveAndClose`, and refuses `LoadFamily`.

@@ -487,7 +487,7 @@ begin
     if AnyAddin then
       Note := Note + #13#10#13#10 + 'Revit asks once about an unsigned add-in: choose Always Load.';
     if NavisFailed then
-      Note := Note + #13#10#13#10 + 'The Navisworks plugin could NOT be (fully) installed. Log file: ' + InstallLogPath;
+      Note := Note + #13#10#13#10 + 'The Navisworks plugin could NOT be (fully) installed. Close Navisworks and run this Setup again. Log file: ' + InstallLogPath;
     if SettingsNote <> '' then
       Note := Note + #13#10#13#10 + 'Settings: ' + SettingsNote;
     Note := Note + #13#10#13#10 + 'If BIMRadar does not appear in Claude, run this Setup again.';
@@ -657,6 +657,8 @@ begin
     if WizardIsTaskSelected('claude') then ConnectClaude;
     RemoveOldServerFolders;
     if ClaudeConnected then VerifyClaude;
+    if NavisFailed then
+      InstallLog('RESULT: INCOMPLETE, the Navisworks plugin is not (fully) installed. Run Setup again.');
     if ClaudeFailed then
       InstallLog('RESULT: installed, but the Claude connection FAILED. ' + ClaudeReport)
     else if ClaudeConnected then

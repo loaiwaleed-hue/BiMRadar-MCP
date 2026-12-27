@@ -419,7 +419,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             problem = problem ?? MatrixTestsOp<ModelItem>.Missing(request);
             if (problem != null) { Tell(problem); return; }
             int count = MatrixTestsOp<ModelItem>.Wanted(request).Count;
-            if (MessageBox.Show("Create the search sets and " + count.ToString("N0", CultureInfo.CurrentCulture) + " clash tests in this Navisworks file?\n\nThe tests are not run yet."
+            var op = new MatrixTestsOp<ModelItem>(request, _sets, NavisRules.For(_doc));
+            var arguments = new Dictionary<string, object> { { "matrix", _memory.File }, { "table", _matrix.Sheet }, { "dry_run", false } };
+            string effect = MatrixTestsOp<ModelItem>.Effect(op.BuildPlan(_store, arguments));
+            if (effect == null) { Tell("Nothing to create: these clash tests exist already. Tick 'Change tests that exist already' to update them."); return; }
+            if (MessageBox.Show(effect + "\n\nGo on? The tests are not run yet."
                 + (count > 200 ? " With this many tests it can take a few minutes." : ""), Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
 
             _memory.Folder = request.Folder;
@@ -435,8 +439,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _summary.Refresh();
             try
             {
-                result = NavisWrites.Run<IClashTestStore<ModelItem>>(_doc, _store, new MatrixTestsOp<ModelItem>(request, _sets, NavisRules.For(_doc)),
-                    new Dictionary<string, object> { { "matrix", _memory.File }, { "table", _matrix.Sheet }, { "dry_run", false } });
+                result = NavisWrites.Run<IClashTestStore<ModelItem>>(_doc, _store, op, arguments);
             }
             catch (RpcException ex)
             {

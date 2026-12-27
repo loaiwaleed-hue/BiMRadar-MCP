@@ -45,6 +45,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             internal readonly List<KeyValuePair<MatrixTest, ClashTestSpec<T>>> Tests = new List<KeyValuePair<MatrixTest, ClashTestSpec<T>>>();
             internal int Created;
             internal int Updated;
+            internal int Left;
         }
 
         public MatrixTestsOp(MatrixRequest request, ISetStore<T> sets, ClashRulesStore rules)
@@ -88,6 +89,18 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         private static bool IsClearance(MatrixTest t) { return t.Type == MatrixTestType.Clearance; }
 
+        /// <summary>What applying this plan does, in words for the confirmation; null when there is nothing to do.</summary>
+        public static string Effect(Plan plan)
+        {
+            var state = (State)plan.State;
+            if (state.Tests.Count == 0) { return null; }
+            Func<int, string> text = n => n.ToString("N0", CultureInfo.CurrentCulture);
+            int replaced = state.Sets.Values.Count(s => s.Existing != null);
+            return text(state.Created) + " clash test(s) are created and " + text(state.Updated) + " changed, with " + text(state.Sets.Count) + " search sets."
+                + (replaced == 0 ? "" : "\n" + text(replaced) + " set(s) of these names exist already and are replaced, with any change made to them by hand.")
+                + (state.Left == 0 ? "" : "\n" + text(state.Left) + " test(s) of these names exist already and stay as they are.");
+        }
+
         public Plan BuildPlan(IClashTestStore<T> store, Dictionary<string, object> arguments)
         {
             string missing = Missing(_request);
@@ -128,6 +141,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     After = type + ", " + LengthUnits.Text(value) + " mm" + (t.Priority == null ? "" : ", priority " + t.Priority)
                 });
             }
+            state.Left = left;
             if (left > 0) { plan.Warnings.Add(left + " clash test(s) of these names exist already and stay as they are."); }
 
             List<string> setNames = SetNames(_request.Matrix);

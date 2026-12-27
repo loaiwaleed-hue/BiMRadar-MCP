@@ -184,6 +184,29 @@ namespace BIMRadar.Mcp.Shared.Tests
                 finally { Directory.Delete(root, true); }
             });
 
+            Add("matrix tests: the confirmation says which sets are replaced and which tests stay", () =>
+            {
+                string root;
+                ClashRulesStore rules = RulesStore(out root);
+                try
+                {
+                    var sets = new FakeSets();
+                    var store = new FakeTestStore();
+                    var request = new MatrixRequest
+                    {
+                        Matrix = SmallMatrix(), Folder = "M", HardMm = 10, ClearanceMm = 10, OnlyFilled = false, Counts = new int?[4],
+                        Finds = SmallMatrix().Elements.Select(e => new MatrixFind { Tab = "Item", Property = "Name", Values = { e.Label } }).ToList()
+                    };
+                    Func<string> effect = () => MatrixTestsOp<Node>.Effect(new MatrixTestsOp<Node>(request, sets, rules).BuildPlan(store, A()));
+                    True(effect().Contains("4 clash test(s) are created") && !effect().Contains("replaced"), effect());
+                    RunTestOp(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
+                    True(effect() == null, "nothing left to do");
+                    request.UpdateExisting = true;
+                    True(effect().Contains("4 set(s) of these names exist already and are replaced"), effect());
+                }
+                finally { Directory.Delete(root, true); }
+            });
+
             Add("matrix window: elements with the same label are remembered apart", () =>
             {
                 var m = new ClashMatrix();

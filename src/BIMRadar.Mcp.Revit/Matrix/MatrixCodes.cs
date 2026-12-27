@@ -238,6 +238,11 @@ namespace BIMRadar.Mcp.Revit.Matrix
             {
                 throw new RpcException(ErrorCodes.ToolFailed, "'" + _parameter + "' is a parameter of Revit itself. Choose another name.");
             }
+            SharedParameterElement held = there.Exists ? null : MatrixCodes.Known(doc, _parameter);
+            if (held != null && !MatrixCodes.IsText(held.GetDefinition()))
+            {
+                throw new RpcException(ErrorCodes.ToolFailed, "The model has a shared parameter '" + _parameter + "' already, but it is not a text parameter. Choose another name.");
+            }
             var plan = new Plan();
             foreach (var kv in _values)
             {

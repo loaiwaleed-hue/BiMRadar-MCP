@@ -21,6 +21,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// <summary>Overlap depth in mm, 0 when the items do not overlap; null when unknown.</summary>
         public double? DepthMm;
         public string AssignedTo;
+        /// <summary>x, y, z of the clash in mm; null when unknown.</summary>
+        public double[] PointMm;
         public PanelSide<T> First;
         public PanelSide<T> Second;
         /// <summary>The clashing items themselves (pieces of the elements above), for search set rules.</summary>
@@ -84,6 +86,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     Status = entry.Status,
                     DepthMm = d.Distance.HasValue ? Math.Max(0, -d.Distance.Value * _mm) : (double?)null,
                     AssignedTo = d.AssignedTo,
+                    PointMm = d.Center == null ? null : new[] { d.Center[0] * _mm, d.Center[1] * _mm, d.Center[2] * _mm },
                     First = Side(d.Item1),
                     Second = Side(d.Item2),
                     FirstItem = d.Item1,

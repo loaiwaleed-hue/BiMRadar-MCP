@@ -26,6 +26,8 @@ namespace BIMRadar.Mcp.Revit
                 Logger.Error(Host.RouteAddin, "Ribbon setup threw: " + ex);
             }
 
+            ClashUi.ClashesPanel.Register(application);
+
             return Result.Succeeded;
         }
 

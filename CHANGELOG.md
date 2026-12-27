@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (Clashes panel in Revit, #79; not yet run live)
+- **BIMRadar > Clashes** in Revit: the clash cards of the open model, saved by the Clashes panel in Navisworks. No export or import, and Navisworks can be closed.
+- A click on a card opens one reused 3D view, `BIMRadar Clash`: dark background, item 1 red, item 2 green, everything else faded, cut around the clash. One Ctrl+Z per click.
+- **Show in Revit** in Navisworks opens the same view. New tool `show_clash_view`.
+- New Clashes icon: two boxes running into each other.
+
 ### Fixed (Setup: Navisworks plugin missing after an update)
 - When Windows refuses to move the new plugin folder (seen on a real PC with dev.108), Setup now waits and retries, then copies the files. If that fails too, the previous plugin is put back instead of being lost.
 

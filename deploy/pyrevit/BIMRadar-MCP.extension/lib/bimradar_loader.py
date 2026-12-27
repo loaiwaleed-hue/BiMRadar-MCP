@@ -61,3 +61,10 @@ def open_settings(uiapp):
     load_host(uiapp.Application)  # makes sure the DLL is loaded
     from BIMRadar.Mcp.Revit.SettingsUi import SettingsWindow
     SettingsWindow.Open(uiapp)
+
+
+def toggle_clashes(uiapp):
+    """Ask the core DLL to show or hide the Clashes panel."""
+    load_host(uiapp.Application)  # makes sure the DLL is loaded
+    from BIMRadar.Mcp.Revit.ClashUi import ClashesPanel
+    ClashesPanel.Toggle(uiapp)

@@ -52,6 +52,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Timer _load = new Timer { Interval = 15 };
         private readonly Timer _watch = new Timer { Interval = 1000 };
 
+        private readonly FeedSaver _saver;
+        private int _ticks;
         private PanelReader<ModelItem> _reader;
         private IList<ClashTestEntry> _entries = new List<ClashTestEntry>();
         private string _documentKey;
@@ -70,6 +72,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         internal ClashPanel(DockPanePlugin plugin)
         {
             _plugin = plugin;
+            _saver = new FeedSaver(() => _busy || (_reader != null && !_reader.Finished));
             AutoScaleMode = AutoScaleMode.None; // Arrange() sizes everything from the screen's DPI itself
             BackColor = PanelTheme.Back;
             ForeColor = PanelTheme.Text;
@@ -113,7 +116,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _pickClear.Click += (s, e) => Safe(ClearPick);
             _overview.TestChosen += id => Safe(() => OpenTest(id));
             _overview.DisciplinesClicked += () => Safe(EditDisciplines);
-            _refresh.Click += (s, e) => Safe(Reload);
+            _refresh.Click += (s, e) => Safe(() => { Reload(); SaveForRevit(true); });
             _run.Click += (s, e) => Safe(RunAgain);
             _showAll.Click += (s, e) => Safe(ShowAll);
             _cancel.Click += (s, e) => Safe(CancelReading);
@@ -231,8 +234,32 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 return;
             }
             if (!_busy && Key(Current()) != _documentKey) { Reload(); return; }
+            // A test run in Clash Detective is saved for Revit too, without a click here.
+            if (!_busy && ++_ticks % 5 == 0 && RunSinceRead()) { Reload(); return; }
             if (_rulesSeen != ClashRulesStore.Changes) { RegroupIfRead(); } // saved by a tool
             if (!_busy && _onOverview && _overview.RulesChanged) { ShowPage(); }
+        }
+
+        /// <summary>Was a test run, added or removed since the list was read?</summary>
+        private bool RunSinceRead()
+        {
+            Document doc = Current();
+            IClashStore<ModelItem> store = doc == null || !NavisworksProduct.IsManage ? null : ClashLoader.Store(doc);
+            if (store == null) { return false; }
+            IList<ClashTestEntry> now = store.Tests();
+            if (now.Count != _entries.Count) { return true; }
+            for (int i = 0; i < now.Count; i++)
+            {
+                if (now[i].Id != _entries[i].Id || now[i].LastRun != _entries[i].LastRun) { return true; }
+            }
+            return false;
+        }
+
+        private void SaveForRevit(bool all)
+        {
+            Document doc = Current();
+            string key = _documentKey;
+            if (doc != null && _entries.Count > 0) { _saver.Start(doc, _entries, all, () => Key(Current()) == key); }
         }
 
         /// <summary>The pane's own state where it can be read: an auto-hidden pane is still open.</summary>
@@ -248,6 +275,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             _watch.Stop();
             _load.Stop();
+            _saver.Stop();
             _reader = null;
             _overview.Discard();
             _focus.Clear();
@@ -260,6 +288,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Shutdown();
                 _watch.Dispose();
                 _load.Dispose();
+                _saver.Dispose();
                 _rulesTip.Dispose();
             }
             base.Dispose(disposing);
@@ -275,6 +304,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             bool sameDocument = key == _documentKey;
             _documentKey = key;
             Stop();
+            _saver.Stop();
             _focus.Clear();
             _overview.Discard();
             if (!sameDocument)
@@ -315,6 +345,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
             _cardsStale = true;
             ShowPage();
+            SaveForRevit(false);
         }
 
         // ------------------------------------------------------------------ Overview | Test cards
@@ -522,6 +553,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 groups = PanelGrouping.Build(clashes);
             }
             _list.Set(groups, ruled, rules.MarksAttention);
+            int at = _tests.SelectedIndex;
+            if (at >= 0 && at < _entries.Count)
+            {
+                // Revit gets the whole test, not the part a click in the Overview left over.
+                _saver.Save(doc, _entries[at], _pick == null || problem != null ? groups : rules.Build(_reader.Clashes));
+            }
             int open = 0;
             foreach (PanelClash<ModelItem> c in clashes) { if (c.Open) { open++; } }
             _summary.Text = _list.Summary;

@@ -9,6 +9,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     /// <summary>One element to show in Revit, as plain text read from Navisworks before going to the background.</summary>
     internal sealed class RevitTarget
     {
+        /// <summary>True for item 1 (red), false for item 2 (green).</summary>
+        internal bool First;
         internal long? ElementId;
         internal string UniqueId;
         /// <summary>The source file and file of the loaded model the element is in.</summary>
@@ -22,6 +24,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         internal readonly List<RevitTarget> Targets = new List<RevitTarget>();
         /// <summary>Elements that carry no Revit id.</summary>
         internal int NoId;
+        /// <summary>The box around the clash points in mm; null when no point is known.</summary>
+        internal double[] MinMm;
+        internal double[] MaxMm;
         /// <summary>How many elements with an id there were before the limit.</summary>
         internal int Total;
     }
@@ -51,7 +56,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     internal sealed class ShowInRevit
     {
         /// <summary>Per request. Revit answers at once when it is free; a dialog keeps it silent.</summary>
-        internal const int ResponseTimeoutMs = 10000;
+        internal const int ResponseTimeoutMs = 20000;
+        private const string ClashViewTool = "show_clash_view";
         private const string NoneExistMarker = "None of the ";
 
         internal const string NotOpenMessage = "Revit is not open. Open the model in Revit and try again.";
@@ -149,12 +155,22 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
             int found = 0, missing = 0;
             var shown = new List<Session>();
-            bool zoomed = true;
+            bool zoomed = true, viewed = false;
             foreach (Session session in usable.Where(s => s.Targets.Count > 0))
             {
                 try
                 {
-                    int here = Select(session, ref zoomed);
+                    // The clear 3D view when this Revit can make it; else, or when it is not allowed, select and zoom.
+                    string noView = null;
+                    bool clear = session.Client.HasTool(ClashViewTool);
+                    var there = new List<RevitTarget>();
+                    int here = Select(session, !clear, ref zoomed, there);
+                    if (clear && here > 0 && !ClashView(session, request, there, out noView))
+                    {
+                        Select(session, true, ref zoomed, new List<RevitTarget>());
+                        lines.Add(noView);
+                    }
+                    if (clear && here > 0 && noView == null) { viewed = true; }
                     found += here;
                     int lost = session.Targets.Count - here;
                     missing += lost;
@@ -188,7 +204,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             string head;
             if (found > 0)
             {
-                head = "Selected " + found + " of " + request.Targets.Count + (request.Targets.Count == 1 ? " element" : " elements") + " in Revit ("
+                head = (viewed ? "Showing " : "Selected ") + found + " of " + request.Targets.Count + (request.Targets.Count == 1 ? " element" : " elements") + " in Revit ("
                     + string.Join(", ", shown.Select(s => "'" + s.Title + "'").ToArray()) + ").";
                 if (!zoomed) { lines.Add("Revit did not zoom to them."); }
                 if (shown.Count == 1) { outcome.ActivatePid = shown[0].Info.Pid; }
@@ -263,28 +279,60 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         /// <summary>Selects by UniqueId, then the rest by Element ID. Returns how many elements were found.</summary>
-        private static int Select(Session session, ref bool zoomed)
+        private static int Select(Session session, bool zoom, ref bool zoomed, List<RevitTarget> there)
         {
             var first = session.Targets.Select(t => t.UniqueId != null ? (object)t.UniqueId : t.ElementId.Value).ToList();
-            HashSet<string> missing = Select(session, first, "replace", ref zoomed);
+            HashSet<string> missing = Select(session, first, "replace", zoom, ref zoomed);
             List<RevitTarget> retry = session.Targets
                 .Where(t => t.UniqueId != null && t.ElementId.HasValue && missing.Contains(t.UniqueId)).ToList();
             int lost = session.Targets.Count(t => missing.Contains(Key(t)));
+            there.AddRange(session.Targets.Where(t => !missing.Contains(Key(t))));
             if (retry.Count > 0)
             {
                 var ids = retry.Select(t => (object)t.ElementId.Value).ToList();
-                HashSet<string> still = Select(session, ids, lost == session.Targets.Count ? "replace" : "add", ref zoomed);
+                HashSet<string> still = Select(session, ids, lost == session.Targets.Count ? "replace" : "add", zoom, ref zoomed);
+                // Found by Element ID only: the UniqueId must not be used again.
+                there.AddRange(retry.Where(t => !still.Contains(t.ElementId.Value.ToString(CultureInfo.InvariantCulture)))
+                    .Select(t => new RevitTarget { First = t.First, ElementId = t.ElementId }));
                 lost -= retry.Count(t => !still.Contains(t.ElementId.Value.ToString(CultureInfo.InvariantCulture)));
             }
             return session.Targets.Count - lost;
         }
 
+        /// <summary>Opens the "BIMRadar Clash" view on the elements found. False with the reason when Revit did not do it.</summary>
+        private static bool ClashView(Session session, ShowRequest request, List<RevitTarget> there, out string problem)
+        {
+            problem = null;
+            var args = new Dictionary<string, object> { { "dry_run", false } };
+            foreach (bool side in new[] { true, false })
+            {
+                List<object> ids = there.Where(t => t.First == side).Select(t => t.UniqueId != null ? (object)t.UniqueId : t.ElementId.Value).ToList();
+                if (ids.Count > 0) { args[side ? "item1" : "item2"] = ids; }
+            }
+            if (request.MinMm != null)
+            {
+                args["min_mm"] = request.MinMm.Select(v => (object)v).ToList();
+                args["max_mm"] = request.MaxMm.Select(v => (object)v).ToList();
+            }
+            try
+            {
+                Call(session, ClashViewTool, args);
+                return true;
+            }
+            catch (ServerToolException ex)
+            {
+                if (ex.Kind == CallFailure.Busy) { throw; } // it may still be running: do nothing on top of it
+                problem = "The clear view was not opened: " + ex.Message;
+                return false;
+            }
+        }
+
         /// <summary>One select_elements call; returns the ids Revit does not have, as text.</summary>
-        private static HashSet<string> Select(Session session, List<object> ids, string mode, ref bool zoomed)
+        private static HashSet<string> Select(Session session, List<object> ids, string mode, bool zoom, ref bool zoomed)
         {
             var args = new Dictionary<string, object> { { "elements", ids }, { "mode", mode } };
             bool canZoom = TakesZoom(session.Client);
-            if (canZoom) { args["zoom"] = true; }
+            if (canZoom && zoom) { args["zoom"] = true; }
             Dictionary<string, object> reply;
             try
             {
@@ -296,7 +344,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 return new HashSet<string>(ids.Select(Invariant), StringComparer.Ordinal);
             }
             object value;
-            if (!canZoom || (reply.TryGetValue("zoomed", out value) && value is bool && !(bool)value)) { zoomed = false; }
+            if (zoom && (!canZoom || (reply.TryGetValue("zoomed", out value) && value is bool && !(bool)value))) { zoomed = false; }
             var missing = new HashSet<string>(StringComparer.Ordinal);
             var list = reply.TryGetValue("missing", out value) ? value as List<object> : null;
             if (list != null) { foreach (object id in list) { missing.Add(Invariant(id)); } }

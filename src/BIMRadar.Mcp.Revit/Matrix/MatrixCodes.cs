@@ -241,7 +241,8 @@ namespace BIMRadar.Mcp.Revit.Matrix
             {
                 bool added = false;
                 foreach (Category c in wanted) { if (!binding.Categories.Contains(c)) { binding.Categories.Insert(c); added = true; } }
-                if (added && !Put(doc, existing, binding, true)) { throw new InvalidOperationException("Revit did not accept the parameter for more categories."); }
+                // ReInsert needs a group: the one the parameter is in, or it would be moved.
+                if (added && !doc.ParameterBindings.ReInsert(existing, binding, existing.GetGroupTypeId())) { throw new InvalidOperationException("Revit did not accept the parameter for more categories."); }
                 return null;
             }
 
@@ -253,7 +254,7 @@ namespace BIMRadar.Mcp.Revit.Matrix
             ExternalDefinition own = FromCurrentFile(app);
             if (own != null)
             {
-                if (!Put(doc, own, fresh, false)) { throw new InvalidOperationException("Revit did not accept the parameter '" + _parameter + "'."); }
+                if (!Put(doc, own, fresh)) { throw new InvalidOperationException("Revit did not accept the parameter '" + _parameter + "'."); }
                 AllowInGroups(doc);
                 return own.GUID;
             }
@@ -274,7 +275,7 @@ namespace BIMRadar.Mcp.Revit.Matrix
                     GUID = guid, Description = "Code of the clash matrix, used by the search sets in Navisworks."
                 };
                 Definition made = file.Groups.Create("BIMRadar").Definitions.Create(options);
-                if (!Put(doc, made, fresh, false)) { throw new InvalidOperationException("Revit did not accept the parameter '" + _parameter + "'."); }
+                if (!Put(doc, made, fresh)) { throw new InvalidOperationException("Revit did not accept the parameter '" + _parameter + "'."); }
             }
             finally
             {
@@ -316,14 +317,9 @@ namespace BIMRadar.Mcp.Revit.Matrix
             return null;
         }
 
-        private static bool Put(Document doc, Definition definition, ElementBinding binding, bool again)
+        private static bool Put(Document doc, Definition definition, ElementBinding binding)
         {
-#if R24_OR_GREATER
-            ForgeTypeId group = GroupTypeId.IdentityData;
-#else
-            BuiltInParameterGroup group = BuiltInParameterGroup.PG_IDENTITY_DATA;
-#endif
-            return again ? doc.ParameterBindings.ReInsert(definition, binding, group) : doc.ParameterBindings.Insert(definition, binding, group);
+            return doc.ParameterBindings.Insert(definition, binding, GroupTypeId.IdentityData);
         }
     }
 }

@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using BIMRadar.Mcp.Shared;
+using BIMRadar.Mcp.Shared.Matrix;
+
+namespace BIMRadar.Mcp.Navisworks.Pure
+{
+    /// <summary>What the matrix window asks for.</summary>
+    public sealed class MatrixRequest
+    {
+        public ClashMatrix Matrix;
+        /// <summary>One per matrix element.</summary>
+        public IList<MatrixFind> Finds;
+        /// <summary>Items found per element; null when it was not counted.</summary>
+        public IList<int?> Counts;
+        /// <summary>The set folder; empty for the top level.</summary>
+        public string Folder;
+        /// <summary>For tests the matrix gives no value; null when the user gave none.</summary>
+        public double? HardMm;
+        public double? ClearanceMm;
+        /// <summary>Only tests where both sides find items now.</summary>
+        public bool OnlyFilled = true;
+        /// <summary>Change tests that are there already; else they are left as they are.</summary>
+        public bool UpdateExisting;
+        /// <summary>"A_Walls_VS_Doors" instead of the matrix's own test name.</summary>
+        public bool PriorityInName;
+        public string File;
+    }
+
+    /// <summary>
+    /// The clash matrix as search sets and clash tests: one set per element, one test per cell, the priority of each
+    /// test in the project's clash rules. One undo step for the sets and tests.
+    /// </summary>
+    public sealed class MatrixTestsOp<T> : IWriteOp<IClashTestStore<T>> where T : class
+    {
+        private readonly MatrixRequest _request;
+        private readonly ISetStore<T> _sets;
+        private readonly ClashRulesStore _rules;
+
+        private sealed class State
+        {
+            internal readonly Dictionary<int, SetTarget> Sets = new Dictionary<int, SetTarget>();
+            internal readonly List<KeyValuePair<MatrixTest, ClashTestSpec<T>>> Tests = new List<KeyValuePair<MatrixTest, ClashTestSpec<T>>>();
+            internal int Created;
+            internal int Updated;
+        }
+
+        public MatrixTestsOp(MatrixRequest request, ISetStore<T> sets, ClashRulesStore rules)
+        {
+            _request = request;
+            _sets = sets;
+            _rules = rules;
+        }
+
+        public string Name { get { return "matrix_clash_tests"; } }
+        public string ActionTitle { get { return "Clash tests from matrix"; } }
+        public PermissionLevel Level { get { return PermissionLevel.Write; } }
+        public bool Irreversible { get { return false; } }
+
+        /// <summary>The tests this request would make, before looking at what is there.</summary>
+        public static List<MatrixTest> Wanted(MatrixRequest r)
+        {
+            Func<int, bool> ready = i => r.Finds[i].Usable && (!r.OnlyFilled || r.Counts[i].GetValueOrDefault() > 0);
+            return r.Matrix.Tests.Where(t => ready(t.A) && ready(t.B)).ToList();
+        }
+
+        /// <summary>What is still missing, in words for the user; null when it can go ahead.</summary>
+        public static string Missing(MatrixRequest r)
+        {
+            List<MatrixTest> tests = Wanted(r);
+            if (tests.Count == 0)
+            {
+                return r.OnlyFilled ? "No test has items on both sides. Correct the elements that find nothing, or untick 'Only tests where both sides find something'."
+                    : "No test has a rule on both sides yet.";
+            }
+            if (!r.HardMm.HasValue && tests.Any(t => !t.Mm.HasValue && !IsClearance(t) && t.Type != MatrixTestType.Duplicates))
+            {
+                return "The matrix gives no tolerance for some hard tests. Type the tolerance your BEP asks for.";
+            }
+            if (!r.ClearanceMm.HasValue && tests.Any(t => !t.Mm.HasValue && IsClearance(t)))
+            {
+                return "The matrix gives no distance for some clearance tests. Type the clearance your BEP asks for.";
+            }
+            return null;
+        }
+
+        private static bool IsClearance(MatrixTest t) { return t.Type == MatrixTestType.Clearance; }
+
+        public Plan BuildPlan(IClashTestStore<T> store, Dictionary<string, object> arguments)
+        {
+            string missing = Missing(_request);
+            if (missing != null) { throw new RpcException(ErrorCodes.InvalidParams, missing); }
+            var plan = new Plan();
+            var state = new State();
+            List<MatrixTest> tests = Wanted(_request);
+            List<string> folder = SetPaths.Folder(_request.Folder);
+            IList<SetNode> tree = _sets.Tree();
+            double mm = LengthUnits.RequireMillimetres(store.Units);
+
+            var existing = new Dictionary<string, List<ClashTestEntry>>(StringComparer.OrdinalIgnoreCase);
+            foreach (ClashTestEntry t in store.Tests())
+            {
+                List<ClashTestEntry> same;
+                if (!existing.TryGetValue(t.Name ?? "", out same)) { existing[t.Name ?? ""] = same = new List<ClashTestEntry>(); }
+                same.Add(t);
+            }
+            int left = 0;
+            foreach (MatrixTest t in tests)
+            {
+                string name = TestName(t);
+                List<ClashTestEntry> same;
+                existing.TryGetValue(name, out same);
+                if (same != null && (!_request.UpdateExisting || same.Count > 1)) { left++; continue; }
+                double value = t.Mm ?? (IsClearance(t) ? _request.ClearanceMm : t.Type == MatrixTestType.Duplicates ? 0 : _request.HardMm) ?? 0;
+                string type = t.Type == MatrixTestType.Clearance ? "clearance" : t.Type == MatrixTestType.HardConservative ? "hard_conservative"
+                    : t.Type == MatrixTestType.Duplicates ? "duplicates" : "hard";
+                state.Tests.Add(new KeyValuePair<MatrixTest, ClashTestSpec<T>>(t, new ClashTestSpec<T>
+                {
+                    ExistingId = same == null ? null : same[0].Id, Name = name, Type = ClashTestTypes.ToHost(type), Tolerance = value / mm
+                }));
+                if (same == null) { state.Created++; } else { state.Updated++; }
+                plan.Items.Add(new PlanItem
+                {
+                    UniqueId = same == null ? name : same[0].Id, Label = "clash test " + name, Before = same == null ? "does not exist" : "existing test",
+                    After = type + ", " + LengthUnits.Text(value) + " mm" + (t.Priority == null ? "" : ", priority " + t.Priority)
+                });
+            }
+            if (left > 0) { plan.Warnings.Add(left + " clash test(s) of these names exist already and stay as they are."); }
+
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (int i in state.Tests.SelectMany(t => new[] { t.Key.A, t.Key.B }).Distinct().OrderBy(i => i))
+            {
+                string name = SetName(_request.Matrix.Elements[i].Label);
+                for (int n = 2; !names.Add(name); n++) { name = SetName(_request.Matrix.Elements[i].Label) + " (" + n.ToString(CultureInfo.InvariantCulture) + ")"; }
+                SetTarget target = SetTarget.Locate(tree, folder, name);
+                target.Preview(plan, "search set: " + _request.Finds[i].Text, true);
+                state.Sets[i] = target;
+            }
+            plan.Warnings.Add(ClashWriteOp<T>.UndoNotVerified);
+            plan.State = state;
+            return plan;
+        }
+
+        private string TestName(MatrixTest t)
+        {
+            string name = _request.PriorityInName && t.Priority != null
+                ? t.Priority + "_" + _request.Matrix.Elements[t.A].Label + "_VS_" + _request.Matrix.Elements[t.B].Label : t.Name;
+            return name.Length <= SetPaths.MaxName ? name : name.Substring(0, SetPaths.MaxName).Trim();
+        }
+
+        /// <summary>'/' would make a folder.</summary>
+        private static string SetName(string label)
+        {
+            string s = new string(label.Select(c => c == '/' || char.IsControl(c) ? '-' : c).ToArray()).Trim();
+            return s.Length <= 180 ? s : s.Substring(0, 180).Trim();
+        }
+
+        public Dictionary<string, object> Apply(IClashTestStore<T> store, Plan plan)
+        {
+            var state = (State)plan.State;
+            foreach (var kv in state.Sets) { _sets.SaveSearchSet(kv.Value.Folder, kv.Value.Name, _request.Finds[kv.Key].Search()); }
+            // Positions can shift while sets are inserted, so all are looked up after the last one.
+            IList<SetNode> tree = _sets.Tree();
+            var nodes = new Dictionary<int, SetNode>();
+            foreach (var kv in state.Sets)
+            {
+                SetNode node = SetPaths.Child(tree, kv.Value.Folder, kv.Value.Name);
+                if (node == null) { throw new InvalidOperationException("The set '" + kv.Value.Path + "' was not found after saving it."); }
+                nodes[kv.Key] = node;
+            }
+            foreach (var test in state.Tests)
+            {
+                test.Value.A.Set = nodes[test.Key.A];
+                test.Value.B.Set = nodes[test.Key.B];
+                store.SaveTest(test.Value);
+            }
+            var result = new Dictionary<string, object> { { "sets", state.Sets.Count }, { "testsCreated", state.Created }, { "testsChanged", state.Updated } };
+            // Last, because Undo does not reach this file.
+            string problem = SavePriorities(state);
+            if (problem != null) { result["prioritiesProblem"] = problem; }
+            return result;
+        }
+
+        private string SavePriorities(State state)
+        {
+            if (_rules == null || state.Tests.All(t => t.Key.Priority == null)) { return null; }
+            ClashRulesFile file = _rules.Load();
+            if (file.Problem != null) { return file.Problem; }
+            try
+            {
+                ClashRuleSet rules = file.Rules.Copy();
+                foreach (var test in state.Tests.Where(t => t.Key.Priority != null)) { Set(rules, test.Value.Name, test.Key.Priority); }
+                _rules.Save(file, rules);
+                return null;
+            }
+            catch (ClashRulesException ex) { return ex.Message; }
+        }
+
+        private void Set(ClashRuleSet rules, string test, string priority)
+        {
+            if (rules.Priority(priority) == null)
+            {
+                // All of the matrix, in its order: the first one is the most important.
+                foreach (var p in _request.Matrix.Priorities)
+                {
+                    if (rules.Priority(p.Key) == null) { rules.Priorities.Add(new ClashPriority { Name = p.Key, Color = p.Value }); }
+                }
+                if (rules.Priority(priority) == null) { rules.Priorities.Add(new ClashPriority { Name = priority }); }
+            }
+            ClashTestOverride entry = rules.Override(test);
+            if (entry == null) { rules.Tests.Add(entry = new ClashTestOverride { Test = test }); }
+            entry.Priority = rules.Priority(priority).Name;
+        }
+    }
+
+    /// <summary>What the window remembers for a Navisworks file: the matrix, and how each element is found.</summary>
+    public sealed class MatrixMemory
+    {
+        public const string FileName = "bimradar-clash-matrix.json";
+        private const long MaxBytes = 4 * 1024 * 1024;
+
+        public string File;
+        public string Sheet;
+        public bool IsGrid;
+        public string Folder = "Clash matrix";
+        public double? HardMm;
+        public double? ClearanceMm;
+        public bool PriorityInName;
+        /// <summary>By element label.</summary>
+        public readonly Dictionary<string, MatrixFind> Finds = new Dictionary<string, MatrixFind>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Never throws: without a readable file it starts empty.</summary>
+        public static MatrixMemory Load(ClashRulesPlaces places)
+        {
+            var m = new MatrixMemory();
+            try
+            {
+                ProjectFile at = ProjectFile.Find(places, FileName);
+                var d = at.Exists ? Json.Parse(ProjectFile.Read(at.Path, MaxBytes) ?? "null") as Dictionary<string, object> : null;
+                if (d == null) { return m; }
+                Func<string, object> get = key => { object v; return d.TryGetValue(key, out v) ? v : null; };
+                Func<string, double?> number = key => { object v = get(key); return v is long || v is double ? (double?)Convert.ToDouble(v, CultureInfo.InvariantCulture) : null; };
+                m.File = get("file") as string;
+                m.Sheet = get("sheet") as string;
+                m.IsGrid = true.Equals(get("grid"));
+                m.Folder = get("folder") as string ?? m.Folder;
+                m.HardMm = number("hard_mm");
+                m.ClearanceMm = number("clearance_mm");
+                m.PriorityInName = true.Equals(get("priority_in_name"));
+                var finds = get("elements") as Dictionary<string, object>;
+                if (finds != null) { foreach (var kv in finds) { m.Finds[kv.Key] = MatrixFind.Read(kv.Value); } }
+            }
+            catch (Exception) { return new MatrixMemory(); }
+            return m;
+        }
+
+        /// <summary>Null when saved, else why not.</summary>
+        public string Save(ClashRulesPlaces places)
+        {
+            try
+            {
+                ProjectFile at = ProjectFile.Find(places, FileName);
+                if (at.Path == null) { return "there is no place for it yet: save the Navisworks file first"; }
+                var finds = new Dictionary<string, object>();
+                foreach (var kv in Finds) { finds[kv.Key] = kv.Value.ToDictionary(); }
+                string text = Json.Serialize(new Dictionary<string, object>
+                {
+                    { "version", 1 }, { "file", File }, { "sheet", Sheet }, { "grid", IsGrid }, { "folder", Folder }, { "hard_mm", HardMm }, { "clearance_mm", ClearanceMm },
+                    { "priority_in_name", PriorityInName }, { "elements", finds }
+                });
+                string before = at.Exists ? System.IO.File.ReadAllText(at.Path, System.Text.Encoding.UTF8) : null;
+                return ProjectFile.Write(at.Path, text, at.Exists, before) ? null : "someone else changed it meanwhile";
+            }
+            catch (Exception ex) { return ex.Message; }
+        }
+    }
+}

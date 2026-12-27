@@ -43,7 +43,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private bool _loading, _filling;
 
         /// <param name="show">Asks Revit to show a card.</param>
-        internal ClashesPane(Action<ModelCard> show)
+        /// <param name="matrix">Asks Revit to open the clash matrix window.</param>
+        internal ClashesPane(Action<ModelCard> show, Action matrix)
         {
             _show = show;
             Background = Back;
@@ -62,7 +63,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             steps.Children.Add(_next);
 
             var top = new StackPanel();
-            top.Children.Add(Text("Clashes", 16, Ink, true));
+            Button codes = MakeButton("Clash matrix\u2026", matrix);
+            codes.Padding = new Thickness(10, 3, 10, 3);
+            codes.ToolTip = "Write the codes of the project's clash matrix into this model, so that Navisworks can find its elements";
+            DockPanel.SetDock(codes, Dock.Right);
+            var heading = new DockPanel();
+            heading.Children.Add(codes);
+            heading.Children.Add(Text("Clashes", 16, Ink, true));
+            top.Children.Add(heading);
             top.Children.Add(_tests);
             _summary.Margin = new Thickness(0, 8, 0, 0);
             top.Children.Add(_summary);

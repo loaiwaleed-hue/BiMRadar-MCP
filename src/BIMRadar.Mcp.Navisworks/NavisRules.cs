@@ -15,7 +15,7 @@ namespace BIMRadar.Mcp.Navisworks
         /// <summary>The disciplines of the models live in the same places as the rules, in a file of their own.</summary>
         internal static DisciplineStore DisciplinesFor(Document doc) { return new DisciplineStore(Places(doc)); }
 
-        private static ClashRulesPlaces Places(Document doc)
+        internal static ClashRulesPlaces Places(Document doc)
         {
             McpSettings settings = new SettingsStore(SettingsStore.DefaultPath()).Load();
             return new ClashRulesPlaces

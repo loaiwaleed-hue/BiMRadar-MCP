@@ -67,6 +67,8 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterNavisworksRules();
             RegisterNavisworksShowInRevit();
             RegisterClashFeed();
+            RegisterMatrix();
+            RegisterNavisworksMatrix();
             RegisterNavisworksViewpoints();
             RegisterNavisworksOverview();
 

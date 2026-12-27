@@ -15,13 +15,17 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public IList<MatrixFind> Finds;
         /// <summary>Items found per element; null when it was not counted.</summary>
         public IList<int?> Counts;
+        /// <summary>Per element the numbers of the models its items are in; null when not known.</summary>
+        public IList<List<int>> In;
+        /// <summary>Per element why its search failed, or null.</summary>
+        public IList<string> Errors;
         /// <summary>The set folder; empty for the top level.</summary>
         public string Folder;
         /// <summary>For tests the matrix gives no value; null when the user gave none.</summary>
         public double? HardMm;
         public double? ClearanceMm;
         /// <summary>Only tests where both sides find items now.</summary>
-        public bool OnlyFilled = true;
+        public bool OnlyFilled;
         /// <summary>Change tests that are there already; else they are left as they are.</summary>
         public bool UpdateExisting;
         /// <summary>"A_Walls_VS_Doors" instead of the matrix's own test name.</summary>
@@ -46,6 +50,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             internal int Created;
             internal int Updated;
             internal int Left;
+            internal int Empty;
         }
 
         public MatrixTestsOp(MatrixRequest request, ISetStore<T> sets, ClashRulesStore rules)
@@ -63,7 +68,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// <summary>The tests this request would make, before looking at what is there.</summary>
         public static List<MatrixTest> Wanted(MatrixRequest r)
         {
-            Func<int, bool> ready = i => r.Finds[i].Usable && (!r.OnlyFilled || r.Counts[i].GetValueOrDefault() > 0);
+            Func<int, bool> ready = i => r.OnlyFilled ? r.Finds[i].Usable && r.Counts[i].GetValueOrDefault() > 0 : r.Finds[i].HasSearch;
             return r.Matrix.Tests.Where(t => ready(t.A) && ready(t.B)).ToList();
         }
 
@@ -87,6 +92,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return null;
         }
 
+        /// <summary>Nothing is found for this element now. An element not counted yet is not called empty.</summary>
+        internal static bool IsEmpty(MatrixRequest r, int element) { return !r.Finds[element].Usable || r.Counts[element] == 0; }
+
         private static bool IsClearance(MatrixTest t) { return t.Type == MatrixTestType.Clearance; }
 
         /// <summary>What applying this plan does, in words for the confirmation; null when there is nothing to do.</summary>
@@ -97,6 +105,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             Func<int, string> text = n => n.ToString("N0", CultureInfo.CurrentCulture);
             int replaced = state.Sets.Values.Count(s => s.Existing != null);
             return text(state.Created) + " clash test(s) are created and " + text(state.Updated) + " changed, with " + text(state.Sets.Count) + " search sets."
+                + (state.Empty == 0 ? "" : "\n" + text(state.Empty) + " of these tests have an empty side: nothing is found there now.")
                 + (replaced == 0 ? "" : "\n" + text(replaced) + " set(s) of these names exist already and are replaced, with any change made to them by hand.")
                 + (state.Left == 0 ? "" : "\n" + text(state.Left) + " test(s) of these names exist already and stay as they are.");
         }
@@ -120,7 +129,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 same.Add(t);
             }
             int left = 0;
-            Dictionary<MatrixTest, string> testNames = TestNames();
+            Dictionary<MatrixTest, string> testNames = TestNames(_request);
             foreach (MatrixTest t in tests)
             {
                 string name = testNames[t];
@@ -135,6 +144,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     ExistingId = same == null ? null : same[0].Id, Name = name, Type = ClashTestTypes.ToHost(type), Tolerance = value / mm
                 }));
                 if (same == null) { state.Created++; } else { state.Updated++; }
+                if (IsEmpty(_request, t.A) || IsEmpty(_request, t.B)) { state.Empty++; }
                 plan.Items.Add(new PlanItem
                 {
                     UniqueId = same == null ? name : same[0].Id, Label = "clash test " + name, Before = same == null ? "does not exist" : "existing test",
@@ -179,16 +189,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         /// <summary>Two elements can have the same label: their tests are numbered, over the whole matrix.</summary>
-        private Dictionary<MatrixTest, string> TestNames()
+        internal static Dictionary<MatrixTest, string> TestNames(MatrixRequest r)
         {
             var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            return _request.Matrix.Tests.ToDictionary(t => t, t => Unique(taken, TestName(t), SetPaths.MaxName));
+            return r.Matrix.Tests.ToDictionary(t => t, t => Unique(taken, TestName(r, t), SetPaths.MaxName));
         }
 
-        private string TestName(MatrixTest t)
+        private static string TestName(MatrixRequest r, MatrixTest t)
         {
-            string name = _request.PriorityInName && t.Priority != null
-                ? t.Priority + "_" + _request.Matrix.Elements[t.A].Label + "_VS_" + _request.Matrix.Elements[t.B].Label : t.Name;
+            string name = r.PriorityInName && t.Priority != null
+                ? t.Priority + "_" + r.Matrix.Elements[t.A].Label + "_VS_" + r.Matrix.Elements[t.B].Label : t.Name;
             return name.Length <= SetPaths.MaxName ? name : name.Substring(0, SetPaths.MaxName).Trim();
         }
 
@@ -272,6 +282,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public double? HardMm;
         public double? ClearanceMm;
         public bool PriorityInName;
+        public bool OnlyFilled;
+        /// <summary>The code parameter the user chose for the whole matrix, or null.</summary>
+        public string Parameter;
         /// <summary>By element label; see <see cref="Key"/>.</summary>
         public readonly Dictionary<string, MatrixFind> Finds = new Dictionary<string, MatrixFind>(StringComparer.OrdinalIgnoreCase);
 
@@ -306,6 +319,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 m.HardMm = number("hard_mm");
                 m.ClearanceMm = number("clearance_mm");
                 m.PriorityInName = true.Equals(get("priority_in_name"));
+                m.OnlyFilled = true.Equals(get("only_filled"));
+                m.Parameter = get("parameter") as string;
                 var finds = get("elements") as Dictionary<string, object>;
                 if (finds != null) { foreach (var kv in finds) { m.Finds[kv.Key] = MatrixFind.Read(kv.Value); } }
             }
@@ -325,7 +340,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 string text = Json.Serialize(new Dictionary<string, object>
                 {
                     { "version", 1 }, { "file", File }, { "sheet", Sheet }, { "grid", IsGrid }, { "folder", Folder }, { "hard_mm", HardMm }, { "clearance_mm", ClearanceMm },
-                    { "priority_in_name", PriorityInName }, { "elements", finds }
+                    { "priority_in_name", PriorityInName }, { "only_filled", OnlyFilled }, { "parameter", Parameter }, { "elements", finds }
                 });
                 string before = at.Exists ? System.IO.File.ReadAllText(at.Path, System.Text.Encoding.UTF8) : null;
                 return ProjectFile.Write(at.Path, text, at.Exists, before) ? null : "someone else changed it meanwhile";

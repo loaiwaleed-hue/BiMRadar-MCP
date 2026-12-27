@@ -20,8 +20,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
     internal sealed class MatrixWindow : Form
     {
         private const string Caption = "BIMRadar clash matrix";
-        private static readonly string[] ParameterTabs = { "Element", "Element Properties", "Revit Type", "Element Type", "Type", "Identity Data", "Data", "Other", "Custom" };
-
         private readonly Document _doc;
         private readonly ClashRulesPlaces _places;
         private readonly MatrixMemory _memory;
@@ -35,11 +33,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly TextBox _notes = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
         private readonly ListView _list = new ListView { View = View.Details, FullRowSelect = true, HideSelection = false };
         private readonly TextBox _folder = new TextBox(), _hard = new TextBox(), _clearance = new TextBox();
-        private readonly CheckBox _filled = new CheckBox { Text = "Only tests where both sides find something", Checked = true };
+        private readonly CheckBox _filled = new CheckBox { Text = "Only tests where both sides find something" };
         private readonly CheckBox _update = new CheckBox { Text = "Change tests that exist already" };
         private readonly CheckBox _prefix = new CheckBox { Text = "Names like A_Walls_VS_Doors" };
         private readonly Label _summary = new Label { AutoEllipsis = true };
         private readonly Button _create = new Button { Text = "Create" };
+        private readonly Button _notFound = new Button { Text = "Not found\u2026" };
         private readonly Timer _count = new Timer { Interval = 15 };
 
         private List<ClashMatrix> _found = new List<ClashMatrix>();
@@ -48,6 +47,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private int?[] _counts = new int?[0];
         /// <summary>Per element the models its items are in; null while not counted.</summary>
         private List<int>[] _in = new List<int>[0];
+        /// <summary>Per element why its search failed, or null.</summary>
+        private string[] _errors = new string[0];
+        /// <summary>Looking at the models failed: nothing is created from a half result.</summary>
+        private bool _broken;
         private ModelLookup<ModelItem> _lookup;
         private List<MatrixModel> _models = new List<MatrixModel>();
         /// <summary>Set while the models are searched for the code parameter; nothing is counted until it is done.</summary>
@@ -116,7 +119,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Put(_prefix, 580, 554, 280, 24);
             foreach (CheckBox box in new[] { _filled, _update, _prefix }) { box.CheckedChanged += (s, e) => Guard(Summarize); }
 
-            Put(_summary, 10, 594, 640, 54);
+            Put(_summary, 10, 594, 540, 54);
+            Put(_notFound, 560, 622, 100, 30).Click += (s, e) => Guard(ShowNotFound);
             Put(_create, 670, 622, 95, 30).Click += (s, e) => Guard(Create);
             var close = new Button { Text = "Close", DialogResult = DialogResult.Cancel };
             Put(close, 775, 622, 95, 30);
@@ -131,6 +135,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                     // Nothing half looked at may be created from.
                     _count.Stop();
                     _probe = null;
+                    _broken = true;
                     for (int i = 0; i < _counts.Length; i++) { _counts[i] = _counts[i] ?? 0; }
                     Summarize();
                     throw;
@@ -140,6 +145,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _hard.Text = _memory.HardMm.HasValue ? LengthUnits.Text(_memory.HardMm.Value) : "";
             _clearance.Text = _memory.ClearanceMm.HasValue ? LengthUnits.Text(_memory.ClearanceMm.Value) : "";
             _prefix.Checked = _memory.PriorityInName;
+            _filled.Checked = _memory.OnlyFilled;
             _path.Text = "Choose the clash matrix of the project (.xlsx).";
             Shown += (s, e) => Guard(() =>
             {
@@ -273,7 +279,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             // Another tab name than the usual ones shows on the selected item.
             IEnumerable<string> selected = SelectedProperties().Where(r => wanted.Contains(r.Name, StringComparer.OrdinalIgnoreCase)).Select(r => r.Category);
             IList<ModelItem> roots = lookup.FileRoots;
-            IEnumerable<string> tabs = ParameterTabs.Concat(moreTabs).Concat(selected).Concat(_models.SelectMany(m => m.Tabs.Values));
+            IEnumerable<string> tabs = MatrixSuggestions.ParameterTabs.Concat(moreTabs).Concat(selected).Concat(_models.SelectMany(m => m.Tabs.Values));
             _probe = new MatrixProbe<ModelItem>(models, wanted, tabs.Where(t => t != "Item").ToList(),
                 (model, tab, property) => roots[model] == null ? Enumerable.Empty<ModelItem>() : _model.FindHavingPropertyIn(roots[model], tab, property),
                 _model.Properties);
@@ -285,7 +291,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 _models = models;
                 then();
             };
-            for (int i = 0; i < _counts.Length; i++) { _counts[i] = null; _in[i] = null; ShowRow(i); }
+            _broken = false;
+            for (int i = 0; i < _counts.Length; i++) { _counts[i] = null; _in[i] = null; _errors[i] = null; ShowRow(i); }
             _count.Start();
             Summarize();
         }
@@ -311,6 +318,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             _counts = new int?[_finds.Count];
             _in = new List<int>[_finds.Count];
+            _errors = new string[_finds.Count];
             _list.BeginUpdate();
             _list.Items.Clear();
             for (int i = 0; i < _finds.Count; i++)
@@ -327,8 +335,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             ListViewItem row = _list.Items[i];
             MatrixFind find = _finds[i];
             bool looking = _probe != null;
-            row.SubItems[1].Text = looking ? "\u2026" : find.How(_in[i]);
-            row.SubItems[2].Text = !looking && !find.Usable ? "" : _counts[i].HasValue ? _counts[i].Value.ToString("N0", CultureInfo.CurrentCulture) : "\u2026";
+            bool failed = !looking && _errors[i] != null;
+            row.SubItems[1].Text = looking ? "\u2026" : failed ? "search failed: " + _errors[i] : find.How(_in[i]);
+            row.SubItems[2].Text = failed || !looking && !find.HasSearch ? "" : _counts[i].HasValue ? _counts[i].Value.ToString("N0", CultureInfo.CurrentCulture) : "\u2026";
             // The whole rule and the model names, for who wants them.
             row.ToolTipText = looking ? "" : find.Text + (_in[i] == null || _in[i].Count == 0 ? "" : "\nFound in: " + string.Join(", ", _in[i].Select(m => _models[m].Name).ToArray()));
             row.ForeColor = !looking && (!find.Usable || _counts[i] == 0) ? Color.FromArgb(0xC0, 0x40, 0x00) : SystemColors.WindowText;
@@ -336,10 +345,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private void StartCounting()
         {
+            MatrixSuggestions.Wait(_matrix, _finds, _models, _memory.Parameter);
             for (int i = 0; i < _counts.Length; i++)
             {
                 _counts[i] = _finds[i].Usable ? (int?)null : 0;
                 _in[i] = null;
+                _errors[i] = null;
                 ShowRow(i);
             }
             _count.Start();
@@ -367,6 +378,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             catch (Exception ex)
             {
                 _counts[i] = 0; // one bad search must not stop the others
+                _errors[i] = ex.Message;
                 Logger.Error("nw", "Matrix: counting '" + _matrix.Elements[i].Label + "': " + ex.Message);
             }
             ShowRow(i);
@@ -375,11 +387,13 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private void Changed(IEnumerable<int> rows)
         {
+            MatrixSuggestions.Wait(_matrix, _finds, _models, _memory.Parameter);
             foreach (int i in rows)
             {
                 _memory.Finds[MatrixMemory.Key(_matrix, i)] = _finds[i];
                 _counts[i] = _finds[i].Usable ? (int?)null : 0;
                 _in[i] = null;
+                _errors[i] = null;
                 ShowRow(i);
             }
             _count.Start();
@@ -440,7 +454,20 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             {
                 bool found = _models.Any(m => m.Tabs.ContainsKey(name));
                 foreach (MatrixFind f in _finds) { f.Models = _models; }
-                if (found)
+                if (rows.Count == _finds.Count) { _memory.Parameter = name; }
+                if (!found)
+                {
+                    // The lines that find nothing wait under this name from now on.
+                    MatrixSuggestions.Wait(_matrix, _finds, _models, _memory.Parameter);
+                    foreach (int i in rows.Where(i => _finds[i].Waits))
+                    {
+                        MatrixFind next = _finds[i].Copy();
+                        next.Parameter = name;
+                        _finds[i] = next;
+                        _memory.Finds[MatrixMemory.Key(_matrix, i)] = next;
+                    }
+                }
+                else
                 {
                     List<MatrixFind> suggested = MatrixSuggestions.For(_matrix, _models);
                     foreach (int i in rows)
@@ -458,7 +485,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 StartCounting();
                 if (!found)
                 {
-                    Tell("No model here has a property '" + name + "'.\n\nFill it in Revit (BIMRadar > Clashes > Clash matrix), export the NWC again and press Refresh in Navisworks."
+                    Tell("No model here has a property '" + name + "'."
+                        + (rows.Any(i => _finds[i].Waits) ? " Lines that find nothing now wait for the code in it." : "") + "\n\nFill it in Revit (BIMRadar > Clashes > Clash matrix), export the NWC again and press Refresh in Navisworks."
                         + "\nIf it is on a tab of its own, select an item that has it and try again.");
                 }
             });
@@ -493,24 +521,34 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (!RulesDraft.TryMm(_clearance.Text, out clearance)) { problem = "Clearance must be a number of millimetres."; }
             return new MatrixRequest
             {
-                Matrix = _matrix, Finds = _finds, Counts = _counts, Folder = _folder.Text, HardMm = hard, ClearanceMm = clearance, OnlyFilled = _filled.Checked,
+                Matrix = _matrix, Finds = _finds, Counts = _counts, In = _in, Errors = _errors, Folder = _folder.Text, HardMm = hard, ClearanceMm = clearance, OnlyFilled = _filled.Checked,
                 UpdateExisting = _update.Checked, PriorityInName = _prefix.Checked && _prefix.Enabled, File = _memory.File
             };
         }
 
         private void Summarize()
         {
-            _create.Enabled = _matrix != null && _store != null && !_count.Enabled;
+            _create.Enabled = _matrix != null && _store != null && !_count.Enabled && !_broken;
+            _notFound.Enabled = _matrix != null && !_count.Enabled && !_broken && _counts.All(c => c.HasValue);
             if (_matrix == null) { _summary.Text = _store == null ? "Clash tests need Navisworks Manage." : ""; return; }
             if (_probe != null) { _summary.Text = "Looking at the models\u2026 " + _probe.Done + " of " + _probing; return; }
             if (_count.Enabled) { _summary.Text = "Counting items\u2026 " + _counts.Count(c => c.HasValue) + " of " + _counts.Length; return; }
+            if (_broken) { _summary.Text = "Looking at the models failed. Press 'Count again'."; return; }
             string ignored;
             List<MatrixTest> tests = MatrixTestsOp<ModelItem>.Wanted(Request(out ignored));
             int sets = tests.SelectMany(t => new[] { t.A, t.B }).Distinct().Count(), none = Enumerable.Range(0, _finds.Count).Count(i => _counts[i] == 0);
+            int waiting = _finds.Count(f => f.Waits);
             _summary.Text = tests.Count.ToString("N0", CultureInfo.CurrentCulture) + " of " + _matrix.Tests.Count.ToString("N0", CultureInfo.CurrentCulture) + " tests, " + sets + " search sets."
-                + (none == 0 ? "" : "  " + none + " element(s) find nothing.");
+                + (none == 0 ? "" : "  " + none + " element(s) find nothing.") + (waiting == 0 ? "" : "  " + waiting + " wait for the code.");
             List<string> unset = MatrixSuggestions.WithoutModel(_matrix, _models);
             if (unset.Count > 0) { _summary.Text += "\nNo model yet for " + string.Join(", ", unset.ToArray()) + ": set it in Disciplines."; }
+        }
+
+        private void ShowNotFound()
+        {
+            if (!Ready()) { return; }
+            string ignored;
+            using (var window = new MatrixNotFoundWindow(_scale, MatrixNotFound.Of(Request(out ignored)), _memory.File)) { window.ShowDialog(this); }
         }
 
         private void Create()
@@ -531,6 +569,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _memory.HardMm = request.HardMm;
             _memory.ClearanceMm = request.ClearanceMm;
             _memory.PriorityInName = _prefix.Checked;
+            _memory.OnlyFilled = _filled.Checked;
 
             Dictionary<string, object> result;
             Cursor = Cursors.WaitCursor;
@@ -558,9 +597,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             var made = result.TryGetValue("result", out value) ? value as Dictionary<string, object> : null;
             if (made == null) { Tell("Nothing to create: these clash tests exist already. Tick 'Change tests that exist already' to update them."); return; }
             Made = true;
-            Tell(made["testsCreated"] + " clash tests created, " + made["testsChanged"] + " changed, with " + made["sets"] + " search sets in '" + request.Folder + "'."
+            string done = made["testsCreated"] + " clash tests created, " + made["testsChanged"] + " changed, with " + made["sets"] + " search sets in '" + request.Folder + "'."
                 + (made.ContainsKey("prioritiesProblem") ? "\n\nThe priorities were not saved: " + made["prioritiesProblem"] : "")
-                + "\n\nNext: press Update All in Clash Detective to run them. Save the file as NWF to keep them.");
+                + "\n\nNext: press Update All in Clash Detective to run them. Save the file as NWF to keep them.";
+            int missed = MatrixNotFound.Of(request).Lines.Count;
+            if (missed == 0) { Tell(done); return; }
+            if (MessageBox.Show(done + "\n\n" + missed + " element(s) find nothing. Show the list?", Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            {
+                ShowNotFound();
+            }
         }
 
         // ------------------------------------------------------------------ one element

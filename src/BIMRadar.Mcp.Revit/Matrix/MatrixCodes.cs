@@ -87,6 +87,43 @@ namespace BIMRadar.Mcp.Revit.Matrix
             return rows.Values.OrderBy(r => r.Category).ThenBy(r => r.Family).ThenBy(r => r.Type).ThenBy(r => r.System).ToList();
         }
 
+        /// <summary>Whether the model's parameter of this name can hold the codes.</summary>
+        internal static CheckParameter State(Document doc, string name)
+        {
+            if (Count(doc, name) > 1) { return CheckParameter.SeveralOfOneName; }
+            CodeParameter there = Find(doc, name);
+            return !there.Exists ? CheckParameter.Missing : there.IsText ? CheckParameter.Fine : CheckParameter.NotText;
+        }
+
+        /// <summary>The rows for <see cref="ModelCheck"/>, with what every element of them holds now.</summary>
+        /// <param name="rows">Each row and its chosen matrix element, -1 for none.</param>
+        internal static List<CheckRow> CheckRows(Document doc, IEnumerable<KeyValuePair<CodeRow, int>> rows, string parameter, bool onTypes)
+        {
+            Func<Element, Parameter> find = Reader(doc, parameter);
+            var list = new List<CheckRow>();
+            foreach (var kv in rows)
+            {
+                CodeRow row = kv.Key;
+                var check = new CheckRow { Category = row.Category, Type = row.Family.Length == 0 || row.Family == row.Type ? row.Type : row.Family + " : " + row.Type, System = row.System, NoType = row.NoType, Element = kv.Value };
+                var parts = new Dictionary<string, CheckPart>(StringComparer.Ordinal);
+                // On types every element of the row shows the value of the type.
+                string shared = onTypes && !row.NoType && find != null ? Text(doc.GetElement(row.TypeId), find) : null;
+                foreach (ElementId id in row.Instances)
+                {
+                    string value = onTypes ? shared : find == null ? null : Text(doc.GetElement(id), find);
+                    CheckPart part;
+                    if (!parts.TryGetValue(value ?? "", out part))
+                    {
+                        parts[value ?? ""] = part = new CheckPart { Value = value };
+                        check.Parts.Add(part);
+                    }
+                    part.Elements.Add(Ids.Of(id));
+                }
+                list.Add(check);
+            }
+            return list;
+        }
+
         /// <summary>
         /// How the parameter is found on an element. Never by its name: a family or Revit itself can have another one of
         /// the same name. Null when there is no name.

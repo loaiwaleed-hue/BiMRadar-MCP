@@ -203,6 +203,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _memory.IsGrid = _matrix.IsGrid;
             _notes.Text = _matrix.Notes.Count == 0 ? "Nothing unusual was found in this table." : string.Join(Environment.NewLine, _matrix.Notes.ToArray());
             _prefix.Enabled = _matrix.IsGrid && _matrix.Priorities.Count > 0;
+            // Empty rows of this table first: if the suggesting fails, the lines of the last table must not stay.
+            _count.Stop();
+            _finds = _matrix.Elements.Select(e => new MatrixFind()).ToList();
+            FillList();
+            _counts = _finds.Select(f => (int?)0).ToArray();
+            Summarize();
             Suggest(true);
         }
 

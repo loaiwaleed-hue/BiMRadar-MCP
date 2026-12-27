@@ -107,9 +107,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 same.Add(t);
             }
             int left = 0;
+            Dictionary<MatrixTest, string> testNames = TestNames();
             foreach (MatrixTest t in tests)
             {
-                string name = TestName(t);
+                string name = testNames[t];
                 List<ClashTestEntry> same;
                 existing.TryGetValue(name, out same);
                 if (same != null && (!_request.UpdateExisting || same.Count > 1)) { left++; continue; }
@@ -161,6 +162,13 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 unique = (name.Length + number.Length <= max ? name : name.Substring(0, max - number.Length).Trim()) + number;
             }
             return unique;
+        }
+
+        /// <summary>Two elements can have the same label: their tests are numbered, over the whole matrix.</summary>
+        private Dictionary<MatrixTest, string> TestNames()
+        {
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return _request.Matrix.Tests.ToDictionary(t => t, t => Unique(taken, TestName(t), SetPaths.MaxName));
         }
 
         private string TestName(MatrixTest t)

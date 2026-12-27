@@ -40,6 +40,8 @@ namespace BIMRadar.Mcp.Shared.Tests
             return m;
         }
 
+        private static string Both(Dictionary<string, object> made) { return made["testsCreated"] + " " + made["testsChanged"]; }
+
         private static void RegisterNavisworksMatrix()
         {
             Add("matrix sets: suggestions by the matrix's own rule, then a parameter, then the category per discipline and file", () =>
@@ -123,6 +125,31 @@ namespace BIMRadar.Mcp.Shared.Tests
                     };
                     RunTestOp(new FakeTestStore(), new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
                     Equal("Walls (2),Doors", string.Join(",", sets.Tree()[0].Children.Select(n => n.Name)), "the first Walls keeps the plain name");
+                }
+                finally { Directory.Delete(root, true); }
+            });
+
+            Add("matrix tests: two tests of one name get their own names and priorities, and can be changed later", () =>
+            {
+                string root;
+                ClashRulesStore rules = RulesStore(out root);
+                try
+                {
+                    ClashMatrix m = SameLabels();
+                    m.Tests[0].Priority = "A";
+                    m.Tests[1].Priority = "B";
+                    var store = new FakeTestStore();
+                    var request = new MatrixRequest
+                    {
+                        Matrix = m, Folder = "M", HardMm = 10, Counts = new int?[] { 5, 5, 5 },
+                        Finds = m.Elements.Select(e => new MatrixFind { Tab = "Item", Property = "Name", Values = { e.Discipline } }).ToList()
+                    };
+                    var sets = new FakeSets();
+                    RunTestOp(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
+                    Equal("Walls VS Doors,Walls VS Doors (2)", string.Join(",", store.Saved.Select(t => t.Name)), "names");
+                    Equal("A,B", string.Join(",", rules.Load().Rules.Tests.Select(t => t.Priority)), "priorities");
+                    request.UpdateExisting = true;
+                    Equal("0 2", Both(RunTestOp(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false))), "created, changed");
                 }
                 finally { Directory.Delete(root, true); }
             });

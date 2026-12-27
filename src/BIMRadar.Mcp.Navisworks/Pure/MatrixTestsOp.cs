@@ -228,8 +228,21 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public double? HardMm;
         public double? ClearanceMm;
         public bool PriorityInName;
-        /// <summary>By element label.</summary>
+        /// <summary>By element label; see <see cref="Key"/>.</summary>
         public readonly Dictionary<string, MatrixFind> Finds = new Dictionary<string, MatrixFind>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// What an element's choice is kept under: its label, and with its discipline (then a number) when the matrix has
+        /// the label more than once, so that "Walls" of two disciplines stay apart.
+        /// </summary>
+        public static string Key(ClashMatrix matrix, int element)
+        {
+            MatrixElement e = matrix.Elements[element];
+            Func<MatrixElement, bool> sameLabel = x => string.Equals(x.Label, e.Label, StringComparison.OrdinalIgnoreCase);
+            if (matrix.Elements.Count(sameLabel) < 2) { return e.Label; }
+            int before = matrix.Elements.Take(element).Count(x => sameLabel(x) && string.Equals(x.Discipline, e.Discipline, StringComparison.OrdinalIgnoreCase));
+            return e.Discipline + "|" + e.Label + (before == 0 ? "" : "#" + (before + 1).ToString(CultureInfo.InvariantCulture));
+        }
 
         /// <summary>Never throws: without a readable file it starts empty.</summary>
         public static MatrixMemory Load(ClashRulesPlaces places)

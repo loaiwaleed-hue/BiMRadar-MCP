@@ -96,6 +96,16 @@ namespace BIMRadar.Mcp.Shared.Tests
                 finally { Directory.Delete(root, true); }
             });
 
+            Add("matrix window: elements with the same label are remembered apart", () =>
+            {
+                var m = new ClashMatrix();
+                foreach (string s in new[] { "ARC|Walls", "STR|Walls", "STR|Walls", "ARC|Doors" })
+                {
+                    m.Elements.Add(new MatrixElement { Discipline = s.Split('|')[0], Label = s.Split('|')[1], Name = s.Split('|')[1] });
+                }
+                Equal("ARC|Walls,STR|Walls,STR|Walls#2,Doors", string.Join(",", Enumerable.Range(0, 4).Select(i => MatrixMemory.Key(m, i))), "keys");
+            });
+
             Add("matrix window: what was chosen is remembered per project", () =>
             {
                 string root = TempDir();

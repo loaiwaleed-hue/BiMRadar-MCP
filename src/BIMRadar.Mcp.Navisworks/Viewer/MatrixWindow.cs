@@ -227,7 +227,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 for (int i = 0; i < _finds.Count; i++)
                 {
                     MatrixFind known;
-                    if (_memory.Finds.TryGetValue(_matrix.Elements[i].Label, out known) && known.Usable) { _finds[i] = known; }
+                    if (_memory.Finds.TryGetValue(MatrixMemory.Key(_matrix, i), out known) && known.Usable) { _finds[i] = known; }
                 }
             }
             FillList();
@@ -304,7 +304,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             foreach (int i in rows)
             {
-                _memory.Finds[_matrix.Elements[i].Label] = _finds[i];
+                _memory.Finds[MatrixMemory.Key(_matrix, i)] = _finds[i];
                 _counts[i] = _finds[i].Usable ? (int?)null : 0;
                 ShowRow(i);
             }
@@ -426,7 +426,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _memory.HardMm = request.HardMm;
             _memory.ClearanceMm = request.ClearanceMm;
             _memory.PriorityInName = _prefix.Checked;
-            for (int i = 0; i < _finds.Count; i++) { if (_finds[i].Usable) { _memory.Finds[_matrix.Elements[i].Label] = _finds[i]; } }
+            for (int i = 0; i < _finds.Count; i++) { if (_finds[i].Usable) { _memory.Finds[MatrixMemory.Key(_matrix, i)] = _finds[i]; } }
 
             Dictionary<string, object> result;
             Cursor = Cursors.WaitCursor;

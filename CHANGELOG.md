@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (clash matrix, #81; not yet run live)
+- **Matrix** in the Clashes panel in Navisworks: choose the project's clash matrix (Excel) and create its search sets and clash tests, with the names, types, tolerances and priorities of the matrix. Grids and lists are read without a template.
+- **Clash matrix** in the Clashes panel in Revit, optional: adds a shared parameter (on types or instances) and fills the matrix codes by category and type. One Ctrl+Z.
+
 ### Added (Clashes panel in Revit, #79; not yet run live)
 - **BIMRadar > Clashes** in Revit: the clash cards of the open model, saved by the Clashes panel in Navisworks. No export or import, and Navisworks can be closed.
 - A click on a card opens one reused 3D view, `BIMRadar Clash`: dark background, item 1 red, item 2 green, everything else faded, cut around the clash. One Ctrl+Z per click.

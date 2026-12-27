@@ -23,7 +23,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
     internal sealed class ClashPanel : UserControl
     {
         private const int SliceMs = 50;
-        private const string NoTests = "There are no clash tests yet.\n\nOpen Clash Detective, add a test and run it. Then press Refresh.";
+        private const string NoTests = "There are no clash tests yet.\n\nOpen Clash Detective, add a test and run it. Then press Refresh.\n\nOr press Matrix to create the tests from the clash matrix of your project.";
 
         private readonly DockPanePlugin _plugin;
         private readonly PanelList<ModelItem> _list = new PanelList<ModelItem>();
@@ -34,6 +34,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Label _summary = new Label();
         private readonly Label _detail = new Label();
         private readonly Button _refresh;
+        private readonly Button _matrix;
         private readonly Button _run;
         private readonly Button _showAll;
         private readonly Button _cancel;
@@ -92,6 +93,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _tests.BackColor = PanelTheme.Card;
             _tests.ForeColor = PanelTheme.Text;
             _refresh = Flat("Refresh");
+            _matrix = Flat("Matrix");
             _run = Flat("Run again");
             _showAll = Flat("Show all");
             _cancel = Flat("Cancel");
@@ -107,7 +109,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _pickLine.ForeColor = PanelTheme.Warning;
             _pickLine.AutoEllipsis = true;
 
-            Controls.AddRange(new Control[] { _heading, _refresh, _overviewTab, _cardsTab, _tests, _pickLine, _pickClear, _summary, _detail,
+            Controls.AddRange(new Control[] { _heading, _matrix, _refresh, _overviewTab, _cardsTab, _tests, _pickLine, _pickClear, _summary, _detail,
                 _rulesLine, _rules, _cancel, _run, _showAll, _cards, _previous, _next, _overview });
 
             _tests.SelectedIndexChanged += (s, e) => { if (!_filling) { Safe(StartReading); } };
@@ -117,6 +119,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _overview.TestChosen += id => Safe(() => OpenTest(id));
             _overview.DisciplinesClicked += () => Safe(EditDisciplines);
             _refresh.Click += (s, e) => Safe(() => { Reload(); SaveForRevit(true); });
+            _matrix.Click += (s, e) => Safe(OpenMatrix);
             _run.Click += (s, e) => Safe(RunAgain);
             _showAll.Click += (s, e) => Safe(ShowAll);
             _cancel.Click += (s, e) => Safe(CancelReading);
@@ -170,7 +173,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Func<int, int> px = v => (int)Math.Round(v * scale);
             int pad = px(8), width = Math.Max(px(200), Width - 2 * pad), button = px(30), half = (width - pad) / 2;
             int y = pad;
-            _heading.SetBounds(pad, y, width - px(96), button);
+            _heading.SetBounds(pad, y, width - px(176), button);
+            _matrix.SetBounds(pad + width - px(168), y, px(72), button);
             _refresh.SetBounds(pad + width - px(88), y, px(88), button);
             y += button + pad;
             if (_hasSwitch)
@@ -367,6 +371,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void ShowPage()
         {
             _hasSwitch = true;
+            _matrix.Visible = true;
             _overviewTab.Visible = true;
             _cardsTab.Visible = true;
             _overviewTab.BackColor = _onOverview ? PanelTheme.Accent : PanelTheme.Card;
@@ -416,6 +421,25 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Reload(); // the test is gone
         }
 
+        /// <summary>Search sets and clash tests from the project's clash matrix.</summary>
+        private void OpenMatrix()
+        {
+            Document doc = Current();
+            if (doc == null || _busy) { return; }
+            _busy = true;
+            bool created;
+            try
+            {
+                using (var window = new MatrixWindow(doc))
+                {
+                    window.ShowDialog();
+                    created = window.Made;
+                }
+            }
+            finally { _busy = false; }
+            if (created) { Reload(); }
+        }
+
         private void ClearPick()
         {
             _pick = null;
@@ -461,6 +485,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
             foreach (Control c in new Control[] { _summary, _detail, _rulesLine, _cards }) { c.Visible = true; }
             _refresh.Visible = canRefresh;
+            _matrix.Visible = Current() != null && NavisworksProduct.IsManage;
             _cards.Message = message;
             Arrange();
         }

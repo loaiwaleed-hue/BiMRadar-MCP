@@ -125,7 +125,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public const int Version = 1;
         public const int MaxPriorities = 20;
         public const int MaxRules = 500;
-        public const int MaxTests = 1000;
+        public const int MaxTests = 5000;
         public const int MaxText = 200;
         public const double MaxMm = 100000;
 

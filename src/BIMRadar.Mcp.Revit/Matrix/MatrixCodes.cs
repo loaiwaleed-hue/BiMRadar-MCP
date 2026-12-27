@@ -253,10 +253,17 @@ namespace BIMRadar.Mcp.Revit.Matrix
             return plan;
         }
 
-        /// <summary>A second parameter with the name of a built-in one could not be told apart in Navisworks.</summary>
+        /// <summary>
+        /// A second parameter with the name of a built-in one could not be told apart in Navisworks. Types and elements
+        /// are both looked at, because Navisworks shows them on the same item.
+        /// </summary>
         private bool IsRevits(Document doc, CodeRow row)
         {
-            Element e = doc.GetElement(_onTypes ? row.TypeId : row.Instances[0]);
+            return IsRevits(row.NoType ? null : doc.GetElement(row.TypeId)) || IsRevits(doc.GetElement(row.Instances[0]));
+        }
+
+        private bool IsRevits(Element e)
+        {
             if (e == null) { return false; }
             foreach (Parameter p in e.GetParameters(_parameter))
             {

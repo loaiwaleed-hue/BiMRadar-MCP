@@ -220,6 +220,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 ClashRuleSet rules = file.Rules.Copy();
                 foreach (var test in state.Tests.Where(t => t.Key.Priority != null)) { Set(rules, test.Value.Name, test.Key.Priority); }
+                // Read it as the next load will: a file over its limits would switch off all rules of the project.
+                ClashRuleSet.Read(Json.Parse(Json.Serialize(rules.ToDictionary())));
                 _rules.Save(file, rules);
                 return null;
             }

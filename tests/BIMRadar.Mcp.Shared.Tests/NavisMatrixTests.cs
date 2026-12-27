@@ -164,6 +164,26 @@ namespace BIMRadar.Mcp.Shared.Tests
                 finally { Directory.Delete(root, true); }
             });
 
+            Add("matrix tests: priorities the rules file cannot hold are not saved", () =>
+            {
+                string root;
+                ClashRulesStore rules = RulesStore(out root);
+                try
+                {
+                    ClashMatrix m = SmallMatrix();
+                    for (int i = 0; i <= ClashRuleSet.MaxPriorities; i++) { m.Priorities.Add(new KeyValuePair<string, string>("P" + i, null)); }
+                    var request = new MatrixRequest
+                    {
+                        Matrix = m, Folder = "M", HardMm = 10, ClearanceMm = 10, OnlyFilled = false, Counts = new int?[4],
+                        Finds = m.Elements.Select(e => new MatrixFind { Tab = "Item", Property = "Name", Values = { e.Label } }).ToList()
+                    };
+                    Dictionary<string, object> result = RunTestOp(new FakeTestStore(), new MatrixTestsOp<Node>(request, new FakeSets(), rules), A("dry_run", false));
+                    True(((string)result["prioritiesProblem"]).Contains("priorities"), "told");
+                    True(!rules.Load().Exists, "nothing written");
+                }
+                finally { Directory.Delete(root, true); }
+            });
+
             Add("matrix window: elements with the same label are remembered apart", () =>
             {
                 var m = new ClashMatrix();

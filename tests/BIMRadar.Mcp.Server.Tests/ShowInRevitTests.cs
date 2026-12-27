@@ -14,6 +14,8 @@ namespace BIMRadar.Mcp.Server.Tests
             public string Title;
             public bool Zoom = true;                 // the add-in's select_elements knows "zoom"
             public RpcException SelectError;
+            public RpcException ViewError;
+            public readonly List<Dictionary<string, object>> Views = new List<Dictionary<string, object>>();
             public RpcException ProjectError;
             public FakeRevit Session;
             public readonly Dictionary<long, string> Elements = new Dictionary<long, string>();
@@ -52,6 +54,10 @@ namespace BIMRadar.Mcp.Server.Tests
                         var result = D("missing", missing);
                         if (args.ContainsKey("zoom")) { result["zoomed"] = true; }
                         return result;
+                    case "show_clash_view":
+                        Views.Add(args);
+                        if (ViewError != null) { throw ViewError; }
+                        return D("applied", true);
                     default: throw new RpcException(ErrorCodes.MethodNotFound, "no " + tool);
                 }
             }
@@ -62,10 +68,12 @@ namespace BIMRadar.Mcp.Server.Tests
             public readonly Harness H = new Harness();
             public bool RevitRunning;
 
-            public PanelRevit Add(int pid, string title, bool zoom = true)
+            public PanelRevit Add(int pid, string title, bool zoom = true, bool view = false)
             {
                 var revit = new PanelRevit { Title = title, Zoom = zoom };
-                revit.Session = H.AddRevit(pid, title, "get_project_info", "query_elements", "get_element", "select_elements");
+                var tools = new List<string> { "get_project_info", "query_elements", "get_element", "select_elements" };
+                if (view) { tools.Add("show_clash_view"); }
+                revit.Session = H.AddRevit(pid, title, tools.ToArray());
                 revit.Session.Handler = revit.Handle;
                 if (zoom) { revit.Session.Properties["select_elements"] = D("elements", D(), "zoom", D()); }
                 return revit;
@@ -112,6 +120,35 @@ namespace BIMRadar.Mcp.Server.Tests
                 True(p.H.Factory.Links.All(l => l.Disposed), "every connection closed");
                 True(!p.H.Log.Lines.Any(l => l.Contains(arc.Session.Token)), "token never logged");
                 True(p.H.Factory.Links.Count == 2, "one connection per session");
+            });
+
+            Add("show in revit: opens the clear view with the sides and the clash box; falls back to select and zoom", () =>
+            {
+                var p = new PanelHarness();
+                PanelRevit arc = p.Add(10, "ARC", true, true);
+                arc.Elements[101] = WallUid;
+                arc.Elements[102] = "other";
+                RevitTarget wall = Target("ARC.rvt", 101, WallUid), stair = Target("ARC.rvt", 102, "gone");
+                wall.First = true;
+                ShowRequest request = Ask(wall, stair, Target("ARC.rvt", 555));
+                request.MinMm = new[] { 1.0, 2, 3 };
+                request.MaxMm = new[] { 4.0, 5, 6 };
+                ShowOutcome o = p.Run(request);
+                Has(o, "Showing 2 of 3 elements in Revit ('ARC').");
+                Dictionary<string, object> view = arc.Views.Single();
+                Equal(WallUid, ((List<object>)view["item1"]).Single(), "red");
+                Equal(102L, ((List<object>)view["item2"]).Single(), "green, by the id that was found");
+                Equal(false, view["dry_run"], "done, not previewed");
+                Equal(3, ((List<object>)view["min_mm"]).Count, "box");
+                True(arc.Selects.All(x => !x.ContainsKey("zoom")), "no zoom before the view opens");
+                True(!o.Message.Contains("did not zoom"), o.Message);
+
+                arc.ViewError = new RpcException(ErrorCodes.Disabled, "switched off");
+                arc.Selects.Clear();
+                o = p.Run(request);
+                Has(o, "Selected 2 of 3 elements in Revit ('ARC').");
+                Has(o, "The clear view was not opened: ");
+                True(arc.Selects.Any(x => x.ContainsKey("zoom")), "selects and zooms instead");
             });
 
             Add("show in revit: UniqueId first, then Element ID; found N of M", () =>

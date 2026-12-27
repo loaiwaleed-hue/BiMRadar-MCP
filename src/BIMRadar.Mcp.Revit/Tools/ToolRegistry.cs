@@ -46,6 +46,7 @@ namespace BIMRadar.Mcp.Revit.Tools
             new HideElements(),
             new UnhideElements(),
             new OverrideColor(),
+            new ShowClashView(),
             new CreateWall(),
             new CreateFloor(),
             new CreateCeiling(),

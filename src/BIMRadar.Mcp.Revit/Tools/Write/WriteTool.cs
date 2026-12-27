@@ -48,7 +48,7 @@ namespace BIMRadar.Mcp.Revit.Tools.Write
         public abstract Plan BuildPlan(UIApplication app, Dictionary<string, object> arguments);
         public abstract Dictionary<string, object> Apply(UIApplication app, Plan plan);
 
-        public object Run(UIApplication app, Dictionary<string, object> arguments)
+        public virtual object Run(UIApplication app, Dictionary<string, object> arguments)
         {
             Document doc = RequireDocument(app);
             var steps = new List<WriteStep<UIApplication>>

@@ -150,6 +150,18 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("List Arch", list.Sheet + " " + list.Elements[0].Discipline, "discipline from the grid");
             });
 
+            Add("matrix priorities: H, M and L are ordered high, medium, low", () =>
+            {
+                ClashMatrix m = FirstMatrix(XlsxSheet.Of("Tests", new[] { "Test name", "Priority" },
+                    new[] { "Walls VS Doors", "L" }, new[] { "Walls VS Pipes", "M" }, new[] { "Doors VS Pipes", "H" }));
+                Equal("H,M,L", string.Join(",", m.Priorities.Select(p => p.Key)), "order");
+                ClashMatrix grid = FirstMatrix(XlsxSheet.Of("Grid",
+                    new[] { "", "Priority", "", "M", "L", "H" },
+                    new[] { "", "", "Elements", "Walls", "Doors", "Pipes" },
+                    new[] { "", "M", "Walls" }, new[] { "", "L", "Doors", "x" }, new[] { "", "H", "Pipes", "x", "x" }));
+                Equal("L,M,L", string.Join(",", grid.Tests.Select(t => t.Priority)), "the less important of the two elements");
+            });
+
             Add("matrix: other tables are not taken for a matrix", () =>
             {
                 Equal(0, MatrixReader.Find(new[] { XlsxSheet.Of("x"), XlsxSheet.Of("Revisions", new[] { "Revision", "Date", "Prepared by" }, new[] { "01", "Aug", "Me" }) }).Count, "none");
@@ -194,6 +206,9 @@ namespace BIMRadar.Mcp.Shared.Tests
                 MatrixRecent r = MatrixRecent.Load(path, "a.rvt");
                 Equal("m.xlsx S True P False ST", r.File + " " + r.Sheet + " " + r.IsGrid + " " + r.Parameter + " " + r.OnTypes + " " + string.Join(",", r.Disciplines), "a");
                 True(MatrixRecent.Load(path, "b.rvt").Disciplines == null, "b: all disciplines");
+                for (int i = 2; i < 200; i++) { new MatrixRecent().Save(path, i + ".rvt"); }
+                new MatrixRecent { File = "o.xlsx" }.Save(path, "b.rvt");
+                Equal("m.xlsx", MatrixRecent.Load(path, "a.rvt").File, "a full file stays when a known model is saved again");
                 File.WriteAllText(path, "{ broken");
                 True(MatrixRecent.Load(path, "a.rvt").File == null, "damaged: start again");
                 Directory.Delete(Path.GetDirectoryName(path), true);

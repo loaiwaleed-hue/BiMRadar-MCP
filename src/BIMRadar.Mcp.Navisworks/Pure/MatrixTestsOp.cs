@@ -45,6 +45,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             internal readonly List<KeyValuePair<MatrixTest, ClashTestSpec<T>>> Tests = new List<KeyValuePair<MatrixTest, ClashTestSpec<T>>>();
             internal int Created;
             internal int Updated;
+            internal int Left;
         }
 
         public MatrixTestsOp(MatrixRequest request, ISetStore<T> sets, ClashRulesStore rules)
@@ -88,6 +89,18 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         private static bool IsClearance(MatrixTest t) { return t.Type == MatrixTestType.Clearance; }
 
+        /// <summary>What applying this plan does, in words for the confirmation; null when there is nothing to do.</summary>
+        public static string Effect(Plan plan)
+        {
+            var state = (State)plan.State;
+            if (state.Tests.Count == 0) { return null; }
+            Func<int, string> text = n => n.ToString("N0", CultureInfo.CurrentCulture);
+            int replaced = state.Sets.Values.Count(s => s.Existing != null);
+            return text(state.Created) + " clash test(s) are created and " + text(state.Updated) + " changed, with " + text(state.Sets.Count) + " search sets."
+                + (replaced == 0 ? "" : "\n" + text(replaced) + " set(s) of these names exist already and are replaced, with any change made to them by hand.")
+                + (state.Left == 0 ? "" : "\n" + text(state.Left) + " test(s) of these names exist already and stay as they are.");
+        }
+
         public Plan BuildPlan(IClashTestStore<T> store, Dictionary<string, object> arguments)
         {
             string missing = Missing(_request);
@@ -107,9 +120,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 same.Add(t);
             }
             int left = 0;
+            Dictionary<MatrixTest, string> testNames = TestNames();
             foreach (MatrixTest t in tests)
             {
-                string name = TestName(t);
+                string name = testNames[t];
                 List<ClashTestEntry> same;
                 existing.TryGetValue(name, out same);
                 if (same != null && (!_request.UpdateExisting || same.Count > 1)) { left++; continue; }
@@ -127,20 +141,48 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     After = type + ", " + LengthUnits.Text(value) + " mm" + (t.Priority == null ? "" : ", priority " + t.Priority)
                 });
             }
+            state.Left = left;
             if (left > 0) { plan.Warnings.Add(left + " clash test(s) of these names exist already and stay as they are."); }
 
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string> setNames = SetNames(_request.Matrix);
             foreach (int i in state.Tests.SelectMany(t => new[] { t.Key.A, t.Key.B }).Distinct().OrderBy(i => i))
             {
-                string name = SetName(_request.Matrix.Elements[i].Label);
-                for (int n = 2; !names.Add(name); n++) { name = SetName(_request.Matrix.Elements[i].Label) + " (" + n.ToString(CultureInfo.InvariantCulture) + ")"; }
-                SetTarget target = SetTarget.Locate(tree, folder, name);
+                SetTarget target = SetTarget.Locate(tree, folder, setNames[i]);
                 target.Preview(plan, "search set: " + _request.Finds[i].Text, true);
                 state.Sets[i] = target;
             }
             plan.Warnings.Add(ClashWriteOp<T>.UndoNotVerified);
             plan.State = state;
             return plan;
+        }
+
+        /// <summary>
+        /// The set name of every element. Numbered over the whole matrix, not only the elements used now, so that an
+        /// element keeps its set from one run to the next.
+        /// </summary>
+        private static List<string> SetNames(ClashMatrix matrix)
+        {
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return matrix.Elements.Select(e => Unique(taken, SetName(e.Label), 180)).ToList();
+        }
+
+        /// <summary>The name, or "name (2)", "name (3)" when it is taken.</summary>
+        private static string Unique(HashSet<string> taken, string name, int max)
+        {
+            string unique = name;
+            for (int n = 2; !taken.Add(unique); n++)
+            {
+                string number = " (" + n.ToString(CultureInfo.InvariantCulture) + ")";
+                unique = (name.Length + number.Length <= max ? name : name.Substring(0, max - number.Length).Trim()) + number;
+            }
+            return unique;
+        }
+
+        /// <summary>Two elements can have the same label: their tests are numbered, over the whole matrix.</summary>
+        private Dictionary<MatrixTest, string> TestNames()
+        {
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return _request.Matrix.Tests.ToDictionary(t => t, t => Unique(taken, TestName(t), SetPaths.MaxName));
         }
 
         private string TestName(MatrixTest t)
@@ -192,6 +234,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 ClashRuleSet rules = file.Rules.Copy();
                 foreach (var test in state.Tests.Where(t => t.Key.Priority != null)) { Set(rules, test.Value.Name, test.Key.Priority); }
+                // Read it as the next load will: a file over its limits would switch off all rules of the project.
+                ClashRuleSet.Read(Json.Parse(Json.Serialize(rules.ToDictionary())));
                 _rules.Save(file, rules);
                 return null;
             }
@@ -228,8 +272,21 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public double? HardMm;
         public double? ClearanceMm;
         public bool PriorityInName;
-        /// <summary>By element label.</summary>
+        /// <summary>By element label; see <see cref="Key"/>.</summary>
         public readonly Dictionary<string, MatrixFind> Finds = new Dictionary<string, MatrixFind>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// What an element's choice is kept under: its label, and with its discipline (then a number) when the matrix has
+        /// the label more than once, so that "Walls" of two disciplines stay apart.
+        /// </summary>
+        public static string Key(ClashMatrix matrix, int element)
+        {
+            MatrixElement e = matrix.Elements[element];
+            Func<MatrixElement, bool> sameLabel = x => string.Equals(x.Label, e.Label, StringComparison.OrdinalIgnoreCase);
+            if (matrix.Elements.Count(sameLabel) < 2) { return e.Label; }
+            int before = matrix.Elements.Take(element).Count(x => sameLabel(x) && string.Equals(x.Discipline, e.Discipline, StringComparison.OrdinalIgnoreCase));
+            return e.Discipline + "|" + e.Label + (before == 0 ? "" : "#" + (before + 1).ToString(CultureInfo.InvariantCulture));
+        }
 
         /// <summary>Never throws: without a readable file it starts empty.</summary>
         public static MatrixMemory Load(ClashRulesPlaces places)

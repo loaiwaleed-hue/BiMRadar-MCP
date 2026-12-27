@@ -277,8 +277,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 }
             }
             finally { _filling = false; }
-            _readFor = null;
-            foreach (Row r in _rows) { r.Fixed = false; }
+            Forget();
             ParameterChanged();
         }
 
@@ -305,19 +304,22 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             // One parameter is either on types or on instances for the whole model.
             _types.IsEnabled = _instances.IsEnabled = !there.Exists;
             _state.Text = MatrixParameter.Problem(name) ?? (there.Exists ? there.IsText ? "is in this model already" : "is in this model already, but not as text" : "will be added as a shared parameter");
-            _readFor = name;
-            ReadModel();
+            ReadModel(name);
         }
 
-        private void ReadModel()
+        private void ReadModel() { ReadModel(_readFor ?? ParameterName()); }
+
+        private void ReadModel(string parameter)
         {
             if (_matrix == null) { return; }
+            var byHand = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (Row r in _rows.Where(r => r.Fixed)) { byHand[KeyOf(r.Data)] = r.Element; }
+            // Nothing old stays behind when the reading fails: it could be filled with the wrong codes.
+            Forget();
             Mouse.OverrideCursor = Cursors.Wait;
             try
             {
-                var byHand = new Dictionary<string, int>(StringComparer.Ordinal);
-                foreach (Row r in _rows.Where(r => r.Fixed)) { byHand[KeyOf(r.Data)] = r.Element; }
-                _rows = MatrixCodes.Rows(_doc, _readFor, OnTypes).Select(d => new Row { Data = d }).ToList();
+                _rows = MatrixCodes.Rows(_doc, parameter, OnTypes).Select(d => new Row { Data = d }).ToList();
                 foreach (Row r in _rows)
                 {
                     int known;
@@ -325,7 +327,16 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 }
             }
             finally { Mouse.OverrideCursor = null; }
+            _readFor = parameter;
             Suggest();
+        }
+
+        /// <summary>Drops the rows; the next <see cref="ParameterChanged"/> reads again.</summary>
+        private void Forget()
+        {
+            _rows = new List<Row>();
+            _readFor = null;
+            ShowRows();
         }
 
         private static string KeyOf(CodeRow r) { return r.Category + "\n" + r.Family + "\n" + r.Type + "\n" + r.System; }
@@ -405,7 +416,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             if (rows.Count == 0) { TaskDialog.Show(Caption, "No row has a matrix element yet. Select rows, choose the element and press 'Set for selected rows'."); return; }
             bool replace = _replace.IsChecked == true;
             var values = rows.Select(r => new KeyValuePair<CodeRow, string>(r.Data, _matrix.Elements[r.Element].Value)).ToList();
-            int other = values.Count(v => v.Key.Mixed || v.Key.Current != null && v.Key.Current != v.Value);
+            int other = values.Count(v => v.Key.HoldsOther(v.Value));
             List<string> shared = values.Select(v => v.Value).Distinct(StringComparer.OrdinalIgnoreCase).Where(v => _matrix.SharedValues.Contains(v, StringComparer.OrdinalIgnoreCase)).ToList();
 
             var ask = new TaskDialog(Caption)
@@ -440,7 +451,11 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             object value;
             var result = reply.TryGetValue("result", out value) ? value as Dictionary<string, object> : null;
             string text;
-            if (result == null) { text = "Nothing to change: the codes are in the model already."; }
+            if (result == null)
+            {
+                text = other == 0 || replace ? "Nothing to change: the codes are in the model already."
+                    : "Nothing was changed: " + other + " row(s) hold other values, which are kept. Tick 'Replace other values that are there already' to overwrite them.";
+            }
             else
             {
                 Func<string, string, string> line = (key, after) => (int)result[key] == 0 ? "" : "\n" + result[key] + after;

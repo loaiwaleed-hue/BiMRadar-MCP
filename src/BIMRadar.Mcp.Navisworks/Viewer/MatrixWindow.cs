@@ -113,7 +113,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Put(close, 775, 622, 95, 30);
             CancelButton = close;
 
-            _count.Tick += (s, e) => Guard(CountOne);
+            // Stopped when a tick fails, or every tick would show the same message again.
+            _count.Tick += (s, e) => Guard(() =>
+            {
+                try { CountOne(); }
+                catch (Exception) { _count.Stop(); throw; }
+            });
             _folder.Text = _memory.Folder;
             _hard.Text = _memory.HardMm.HasValue ? LengthUnits.Text(_memory.HardMm.Value) : "";
             _clearance.Text = _memory.ClearanceMm.HasValue ? LengthUnits.Text(_memory.ClearanceMm.Value) : "";
@@ -141,7 +146,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             try { action(); }
             catch (Exception ex)
             {
-                _count.Stop();
                 Cursor = Cursors.Default;
                 Logger.Error("nw", "Matrix window: " + ex);
                 Tell(ex.Message);
@@ -169,7 +173,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private void OpenFile(string file)
         {
-            _count.Stop();
             Cursor = Cursors.WaitCursor;
             try { _found = MatrixReader.Find(XlsxReader.Read(file)); }
             finally { Cursor = Cursors.Default; }
@@ -200,6 +203,12 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _memory.IsGrid = _matrix.IsGrid;
             _notes.Text = _matrix.Notes.Count == 0 ? "Nothing unusual was found in this table." : string.Join(Environment.NewLine, _matrix.Notes.ToArray());
             _prefix.Enabled = _matrix.IsGrid && _matrix.Priorities.Count > 0;
+            // Empty rows of this table first: if the suggesting fails, the lines of the last table must not stay.
+            _count.Stop();
+            _finds = _matrix.Elements.Select(e => new MatrixFind()).ToList();
+            FillList();
+            _counts = _finds.Select(f => (int?)0).ToArray();
+            Summarize();
             Suggest(true);
         }
 
@@ -227,7 +236,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 for (int i = 0; i < _finds.Count; i++)
                 {
                     MatrixFind known;
-                    if (_memory.Finds.TryGetValue(_matrix.Elements[i].Label, out known) && known.Usable) { _finds[i] = known; }
+                    if (_memory.Finds.TryGetValue(MatrixMemory.Key(_matrix, i), out known) && known.Usable) { _finds[i] = known; }
                 }
             }
             FillList();
@@ -304,7 +313,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             foreach (int i in rows)
             {
-                _memory.Finds[_matrix.Elements[i].Label] = _finds[i];
+                _memory.Finds[MatrixMemory.Key(_matrix, i)] = _finds[i];
                 _counts[i] = _finds[i].Usable ? (int?)null : 0;
                 ShowRow(i);
             }
@@ -349,7 +358,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void UseParameter()
         {
             if (_matrix == null) { return; }
-            string name = TextPrompt.Pick("Use a parameter", "Parameter that holds the code of the matrix (for example SX-11):",
+            List<int> rows = Selected();
+            if (rows.Count < 2) { rows = Enumerable.Range(0, _finds.Count).ToList(); }
+            // Said here, because one selected line means all of them.
+            string name = TextPrompt.Pick("Use a parameter", "Parameter with the matrix code, for " + (rows.Count == _finds.Count ? "all " : "the selected ")
+                + rows.Count.ToString(CultureInfo.InvariantCulture) + " elements:",
                 _matrix.Parameters.FirstOrDefault() ?? MatrixParameter.DefaultName, _matrix.Parameters, 100);
             if (string.IsNullOrWhiteSpace(name)) { return; }
             name = name.Trim();
@@ -362,8 +375,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Tell("No item in this model has a property '" + name + "'.\n\nFill it in Revit (BIMRadar > Clashes > Clash matrix), export the NWC again and press Refresh in Navisworks.");
                 return;
             }
-            List<int> rows = Selected();
-            if (rows.Count < 2) { rows = Enumerable.Range(0, _finds.Count).ToList(); }
             foreach (int i in rows) { _finds[i] = MatrixSuggestions.ByParameter(tab, name, _matrix.Elements[i]); }
             Changed(rows);
         }
@@ -419,14 +430,18 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             problem = problem ?? MatrixTestsOp<ModelItem>.Missing(request);
             if (problem != null) { Tell(problem); return; }
             int count = MatrixTestsOp<ModelItem>.Wanted(request).Count;
-            if (MessageBox.Show("Create the search sets and " + count.ToString("N0", CultureInfo.CurrentCulture) + " clash tests in this Navisworks file?\n\nThe tests are not run yet."
+            var op = new MatrixTestsOp<ModelItem>(request, _sets, NavisRules.For(_doc));
+            var arguments = new Dictionary<string, object> { { "matrix", _memory.File }, { "table", _matrix.Sheet }, { "dry_run", false } };
+            string effect = MatrixTestsOp<ModelItem>.Effect(op.BuildPlan(_store, arguments));
+            if (effect == null) { Tell("Nothing to create: these clash tests exist already. Tick 'Change tests that exist already' to update them."); return; }
+            if (MessageBox.Show(effect + "\n\nGo on? The tests are not run yet."
                 + (count > 200 ? " With this many tests it can take a few minutes." : ""), Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
 
             _memory.Folder = request.Folder;
             _memory.HardMm = request.HardMm;
             _memory.ClearanceMm = request.ClearanceMm;
             _memory.PriorityInName = _prefix.Checked;
-            for (int i = 0; i < _finds.Count; i++) { if (_finds[i].Usable) { _memory.Finds[_matrix.Elements[i].Label] = _finds[i]; } }
+            for (int i = 0; i < _finds.Count; i++) { if (_finds[i].Usable) { _memory.Finds[MatrixMemory.Key(_matrix, i)] = _finds[i]; } }
 
             Dictionary<string, object> result;
             Cursor = Cursors.WaitCursor;
@@ -435,8 +450,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _summary.Refresh();
             try
             {
-                result = NavisWrites.Run<IClashTestStore<ModelItem>>(_doc, _store, new MatrixTestsOp<ModelItem>(request, _sets, NavisRules.For(_doc)),
-                    new Dictionary<string, object> { { "matrix", _memory.File }, { "table", _matrix.Sheet }, { "dry_run", false } });
+                result = NavisWrites.Run<IClashTestStore<ModelItem>>(_doc, _store, op, arguments);
             }
             catch (RpcException ex)
             {

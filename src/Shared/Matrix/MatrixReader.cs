@@ -452,19 +452,20 @@ namespace BIMRadar.Mcp.Shared.Matrix
         private static int Rank(string p)
         {
             string s = p.Trim().ToUpperInvariant();
-            if (s.Length == 1) { return s[0]; }
+            // High, medium and low as one letter; other letters in their order.
+            if (s.Length == 1) { return s == "H" ? 2 : s == "M" ? 3 : s == "L" ? 4 : s[0]; }
             Match n = Regex.Match(s, @"\d+");
             if (n.Success && n.Length < 6) { return int.Parse(n.Value, CultureInfo.InvariantCulture); }
             string[][] words = { new[] { "CRITICAL", "FIRST" }, new[] { "HIGH", "HP", "MAJOR", "SECOND" }, new[] { "MEDIUM", "MP", "THIRD" }, new[] { "LOW", "LP", "MINOR", "FOURTH" } };
             for (int i = 0; i < words.Length; i++) { if (words[i].Any(w => s.StartsWith(w, StringComparison.Ordinal))) { return i + 1; } }
-            return s == "H" ? 2 : -1;
+            return -1;
         }
 
         private static void Order(ClashMatrix m)
         {
             if (m.Priorities.All(p => Rank(p.Key) >= 0))
             {
-                List<KeyValuePair<string, string>> sorted = m.Priorities.OrderBy(p => p.Key.Trim().ToUpperInvariant() == "H" ? 2 : Rank(p.Key)).ToList();
+                List<KeyValuePair<string, string>> sorted = m.Priorities.OrderBy(p => Rank(p.Key)).ToList();
                 m.Priorities.Clear();
                 m.Priorities.AddRange(sorted);
             }

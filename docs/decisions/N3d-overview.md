@@ -6,8 +6,8 @@ The whole project at a glance, in the panel that already exists. No new window o
 - A switch at the top: **Overview | Test cards**. A newly opened document starts on the Overview when it has more than one test, else on the cards; the choice then stays. No tests, no document or Simulate: the empty state as before, without the switch.
 
 ## Counting
-- **Open = New + Active; Closed = Reviewed + Approved + Resolved.** One place: `ClashSplit` in `Pure/Overview.cs`. To move Reviewed to open, remove it there. A status nobody knows counts as open.
-- The cards are unchanged: they still show everything not Approved or Resolved, so **Reviewed clashes are on cards but count as closed**. The line above the cards now says "not approved or resolved" instead of "open".
+- **Open = New + Active + Reviewed; Closed = Approved + Resolved** (decided by Loay, 2026-12-27: Reviewed stays open until he closes it). One place: `ClashSplit` in `Pure/Overview.cs`. A status nobody knows counts as open.
+- The cards follow the same rule: they show everything that is open.
 - "Outstanding" is the same as Open. The tick changes the matrix, hides tests with nothing outstanding (not tests that were not run or are out of date) and applies to the priority chips. The totals strip always shows all three.
 - Only counts are kept: per test, per (model, model, priority). No clash objects.
 

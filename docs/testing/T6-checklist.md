@@ -40,7 +40,7 @@ General rule for EVERY apply below: first ask for the preview (nothing changes, 
 ## G. delete_elements (needs `allowDelete`)
 21. Preview delete of one wall that hosts two doors and has a dimension and a tag: the preview lists the wall plus "ALSO DELETED" rows for the doors, dimension and tag, and the warning says how many EXTRA elements, by category, and "hard to reverse". Numbers match what Revit really deletes (compare after applying: `deletedTotal`, `extraDeleted`).
 22. Apply: all gone; **one** Ctrl+Z brings back the wall, doors, dimension and tag.
-23. Delete a level that has views and elements: the preview lists the dependents (views, elements); note whether the list is complete (the apply cancels with a message if Revit deletes more than previewed, in a non-workshared model).
+23. Delete a level that has views and elements: the preview lists the dependents (views, elements); note whether the list is complete (the apply cancels with a message if Revit deletes more than previewed).
 24. Delete a family type that has placed instances: instances are listed as dependents.
 25. Delete the **active view**: refused in the preview. Delete a pinned element: preview warns that pinned elements are deleted without warning.
 26. In a **workshared** model repeat 21: the preview says dependents come from the dependency query and may be incomplete; after applying, the result reports the real extra count. Note differences.

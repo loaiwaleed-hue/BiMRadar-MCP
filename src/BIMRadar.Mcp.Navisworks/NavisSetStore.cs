@@ -77,6 +77,12 @@ namespace BIMRadar.Mcp.Navisworks
 
         public int CountMatches(SearchSpec spec) { return Build(spec).FindAll(_doc, false).Count; }
 
+        /// <summary>The items the search finds now.</summary>
+        internal IEnumerable<ModelItem> Find(SearchSpec spec)
+        {
+            foreach (ModelItem item in Build(spec).FindAll(_doc, false)) { yield return item; }
+        }
+
         public int CountSet(SetNode set)
         {
             var item = (SelectionSet)Item(set);

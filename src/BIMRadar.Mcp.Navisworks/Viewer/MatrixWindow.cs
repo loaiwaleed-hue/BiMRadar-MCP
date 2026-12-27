@@ -46,6 +46,14 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private ClashMatrix _matrix;
         private List<MatrixFind> _finds = new List<MatrixFind>();
         private int?[] _counts = new int?[0];
+        /// <summary>Per element the models its items are in; null while not counted.</summary>
+        private List<int>[] _in = new List<int>[0];
+        private ModelLookup<ModelItem> _lookup;
+        private List<MatrixModel> _models = new List<MatrixModel>();
+        /// <summary>Set while the models are searched for the code parameter; nothing is counted until it is done.</summary>
+        private MatrixProbe<ModelItem> _probe;
+        private Action _probed;
+        private int _probing;
         private bool _filling;
 
         /// <summary>True after sets and tests were created.</summary>
@@ -79,7 +87,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
             Put(_list, 10, 146, 860, 330);
             _list.Columns.Add("Matrix element", Px(260));
-            _list.Columns.Add("How it is found in this model", Px(430));
+            _list.Columns.Add("How it is found", Px(430));
+            _list.ShowItemToolTips = true;
             _list.Columns.Add("Items", Px(70), HorizontalAlignment.Right);
             _list.Columns.Add("Tests", Px(70), HorizontalAlignment.Right);
             _list.DoubleClick += (s, e) => Guard(Edit);
@@ -93,8 +102,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             button("Edit\u2026", 80, Edit);
             button("Use a parameter\u2026", 140, UseParameter);
             button("Only in files\u2026", 120, OnlyInFiles);
-            button("Suggest again", 120, () => { if (_matrix != null) { Suggest(false); } });
-            button("Count again", 110, () => { if (_matrix != null) { StartCounting(); } });
+            button("Suggest again", 120, () => { if (Ready()) { Suggest(false); } });
+            button("Count again", 110, () => { if (Ready()) { CountAgain(); } });
 
             Put(new Label { Text = "Folder for the sets" }, 10, 526, 120, 20);
             Put(_folder, 130, 522, 180, 24);
@@ -116,8 +125,16 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             // Stopped when a tick fails, or every tick would show the same message again.
             _count.Tick += (s, e) => Guard(() =>
             {
-                try { CountOne(); }
-                catch (Exception) { _count.Stop(); throw; }
+                try { if (_probe != null) { ProbeOne(); } else { CountOne(); } }
+                catch (Exception)
+                {
+                    // Nothing half looked at may be created from.
+                    _count.Stop();
+                    _probe = null;
+                    for (int i = 0; i < _counts.Length; i++) { _counts[i] = _counts[i] ?? 0; }
+                    Summarize();
+                    throw;
+                }
             });
             _folder.Text = _memory.Folder;
             _hard.Text = _memory.HardMm.HasValue ? LengthUnits.Text(_memory.HardMm.Value) : "";
@@ -205,10 +222,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _prefix.Enabled = _matrix.IsGrid && _matrix.Priorities.Count > 0;
             // Empty rows of this table first: if the suggesting fails, the lines of the last table must not stay.
             _count.Stop();
-            _finds = _matrix.Elements.Select(e => new MatrixFind()).ToList();
-            FillList();
-            _counts = _finds.Select(f => (int?)0).ToArray();
-            Summarize();
+            _probe = null;
             Suggest(true);
         }
 
@@ -217,57 +231,86 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         /// <param name="keep">Keep what the user chose earlier for an element of this name.</param>
         private void Suggest(bool keep)
         {
-            Cursor = Cursors.WaitCursor;
-            try
-            {
-                string parameter = null, tab = null;
-                foreach (string name in _matrix.Parameters.Concat(new[] { MatrixParameter.DefaultName }))
-                {
-                    tab = TabOf(name);
-                    if (tab != null) { parameter = name; break; }
-                }
-                DisciplineMap disciplines = NavisRules.DisciplinesFor(_doc).Load().Map;
-                List<KeyValuePair<string, string>> files = Files().Select(f => new KeyValuePair<string, string>(f, disciplines.Of(f))).ToList();
-                _finds = MatrixSuggestions.For(_matrix, tab, parameter, files);
-            }
-            finally { Cursor = Cursors.Default; }
-            if (keep)
-            {
-                for (int i = 0; i < _finds.Count; i++)
-                {
-                    MatrixFind known;
-                    if (_memory.Finds.TryGetValue(MatrixMemory.Key(_matrix, i), out known) && known.Usable) { _finds[i] = known; }
-                }
-            }
+            // Empty rows first: if the suggesting fails, the lines of the last table must not stay.
+            _finds = _matrix.Elements.Select(e => new MatrixFind()).ToList();
             FillList();
-            StartCounting();
+            if (!keep) { for (int i = 0; i < _finds.Count; i++) { _memory.Finds.Remove(MatrixMemory.Key(_matrix, i)); } }
+            var known = new List<MatrixFind>();
+            for (int i = 0; i < _finds.Count; i++)
+            {
+                MatrixFind find;
+                known.Add(_memory.Finds.TryGetValue(MatrixMemory.Key(_matrix, i), out find) ? find : null);
+            }
+            List<string> names = known.Select((f, i) => f == null ? null : f.Parameter ?? (MatrixSuggestions.IsOldCode(f, _matrix.Elements[i]) ? f.Property : null))
+                .Concat(MatrixSuggestions.Names(_matrix)).ToList();
+            Probe(names, known.Where(f => f != null).Select(f => f.Tab), () =>
+            {
+                List<MatrixFind> suggested = MatrixSuggestions.For(_matrix, _models);
+                _finds = suggested.Select((f, i) => MatrixSuggestions.Remembered(known[i], f, _matrix.Elements[i])).ToList();
+                FillList();
+                StartCounting();
+            });
         }
 
-        private IList<string> Files() { return new ModelLookup<ModelItem>(_model).Files; }
-
-        /// <summary>The tab that shows a property of this name in the open model, or null.</summary>
-        private string TabOf(string property)
+        /// <summary>The models may have changed since they were looked at: the same choices, looked at again.</summary>
+        private void CountAgain()
         {
-            foreach (string tab in ParameterTabs)
+            Probe(_finds.Select(f => f.Parameter).Concat(MatrixSuggestions.Names(_matrix)), _finds.Select(f => f.Tab), () =>
             {
-                IEnumerable<ModelItem> hits = _model.FindHavingProperty(tab, property);
-                if (hits != null && hits.Any()) { return tab; }
-            }
-            // Another tab name: look at the selection and at some elements.
-            IEnumerable<ModelItem> some = _model.Selection.Take(20);
-            IEnumerable<ModelItem> elements = _model.FindHavingProperty(MatrixSuggestions.ElementTab, MatrixSuggestions.CategoryProperty);
-            if (elements != null) { some = some.Concat(elements.Take(300)); }
-            foreach (ModelItem item in some)
+                foreach (MatrixFind f in _finds) { f.Models = _models; }
+                StartCounting();
+            });
+        }
+
+        /// <summary>Looks which models have these parameters, a search per timer tick, then goes on.</summary>
+        private void Probe(IEnumerable<string> names, IEnumerable<string> moreTabs, Action then)
+        {
+            _count.Stop();
+            var lookup = new ModelLookup<ModelItem>(_model);
+            DisciplineMap disciplines = NavisRules.DisciplinesFor(_doc).Load().Map;
+            List<MatrixModel> models = lookup.Files.Select(f => new MatrixModel { File = f, Discipline = disciplines.Of(f) }).ToList();
+            List<string> wanted = names.Where(n => !string.IsNullOrEmpty(n)).ToList();
+            // Another tab name than the usual ones shows on the selected item.
+            IEnumerable<string> selected = SelectedProperties().Where(r => wanted.Contains(r.Name, StringComparer.OrdinalIgnoreCase)).Select(r => r.Category);
+            IList<ModelItem> roots = lookup.FileRoots;
+            IEnumerable<string> tabs = ParameterTabs.Concat(moreTabs).Concat(selected).Concat(_models.SelectMany(m => m.Tabs.Values));
+            _probe = new MatrixProbe<ModelItem>(models, wanted, tabs.Where(t => t != "Item").ToList(),
+                (model, tab, property) => roots[model] == null ? Enumerable.Empty<ModelItem>() : _model.FindHavingPropertyIn(roots[model], tab, property),
+                _model.Properties);
+            _probing = models.Count;
+            // Taken over only when all of them were looked at.
+            _probed = () =>
             {
-                PropertyRow row = _model.Properties(item).FirstOrDefault(r => string.Equals(r.Name, property, StringComparison.OrdinalIgnoreCase));
-                if (row != null) { return row.Category; }
-            }
-            return null;
+                _lookup = lookup;
+                _models = models;
+                then();
+            };
+            for (int i = 0; i < _counts.Length; i++) { _counts[i] = null; _in[i] = null; ShowRow(i); }
+            _count.Start();
+            Summarize();
+        }
+
+        private void ProbeOne()
+        {
+            if (_probe.Step()) { Summarize(); return; }
+            _count.Stop();
+            _probe = null;
+            _probed();
+        }
+
+        /// <summary>A table is open and its models have been looked at.</summary>
+        private bool Ready()
+        {
+            if (_matrix == null) { return false; }
+            if (_probe == null) { return true; }
+            Tell("Still looking at the models; try again in a moment.");
+            return false;
         }
 
         private void FillList()
         {
             _counts = new int?[_finds.Count];
+            _in = new List<int>[_finds.Count];
             _list.BeginUpdate();
             _list.Items.Clear();
             for (int i = 0; i < _finds.Count; i++)
@@ -282,14 +325,23 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void ShowRow(int i)
         {
             ListViewItem row = _list.Items[i];
-            row.SubItems[1].Text = _finds[i].Usable ? _finds[i].Text : "not set - double-click to choose";
-            row.SubItems[2].Text = !_finds[i].Usable ? "" : _counts[i].HasValue ? _counts[i].Value.ToString("N0", CultureInfo.CurrentCulture) : "\u2026";
-            row.ForeColor = !_finds[i].Usable || _counts[i] == 0 ? Color.FromArgb(0xC0, 0x40, 0x00) : SystemColors.WindowText;
+            MatrixFind find = _finds[i];
+            bool looking = _probe != null;
+            row.SubItems[1].Text = looking ? "\u2026" : find.How(_in[i]);
+            row.SubItems[2].Text = !looking && !find.Usable ? "" : _counts[i].HasValue ? _counts[i].Value.ToString("N0", CultureInfo.CurrentCulture) : "\u2026";
+            // The whole rule and the model names, for who wants them.
+            row.ToolTipText = looking ? "" : find.Text + (_in[i] == null || _in[i].Count == 0 ? "" : "\nFound in: " + string.Join(", ", _in[i].Select(m => _models[m].Name).ToArray()));
+            row.ForeColor = !looking && (!find.Usable || _counts[i] == 0) ? Color.FromArgb(0xC0, 0x40, 0x00) : SystemColors.WindowText;
         }
 
         private void StartCounting()
         {
-            for (int i = 0; i < _counts.Length; i++) { _counts[i] = _finds[i].Usable ? (int?)null : 0; ShowRow(i); }
+            for (int i = 0; i < _counts.Length; i++)
+            {
+                _counts[i] = _finds[i].Usable ? (int?)null : 0;
+                _in[i] = null;
+                ShowRow(i);
+            }
             _count.Start();
             Summarize();
         }
@@ -299,7 +351,19 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             int i = Array.FindIndex(_counts, c => !c.HasValue);
             if (i < 0) { _count.Stop(); Summarize(); return; }
-            try { _counts[i] = _sets.CountMatches(_finds[i].Search()); }
+            try
+            {
+                int count = 0;
+                var models = new SortedSet<int>();
+                foreach (ModelItem item in _sets.Find(_finds[i].Search()))
+                {
+                    count++;
+                    int model = _lookup.ModelOf(item);
+                    if (model >= 0) { models.Add(model); }
+                }
+                _counts[i] = count;
+                _in[i] = models.ToList();
+            }
             catch (Exception ex)
             {
                 _counts[i] = 0; // one bad search must not stop the others
@@ -315,9 +379,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             {
                 _memory.Finds[MatrixMemory.Key(_matrix, i)] = _finds[i];
                 _counts[i] = _finds[i].Usable ? (int?)null : 0;
+                _in[i] = null;
                 ShowRow(i);
             }
             _count.Start();
+            Summarize();
         }
 
         private List<int> Selected()
@@ -329,14 +395,18 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private void Edit()
         {
+            if (!Ready()) { return; }
             List<int> rows = Selected();
-            if (_matrix == null || rows.Count != 1) { Tell("Select one element of the table first."); return; }
+            if (rows.Count != 1) { Tell("Select one element of the table first."); return; }
             int i = rows[0];
-            using (var dialog = new FindDialog(_scale, _matrix.Elements[i], _finds[i], SelectedProperties()))
+            string parameter = _finds[i].Parameter ?? MatrixSuggestions.ParameterOf(_matrix, _models);
+            using (var dialog = new FindDialog(_scale, _matrix.Elements[i], _finds[i], parameter, SelectedProperties()))
             {
                 if (dialog.ShowDialog() != DialogResult.OK) { return; }
                 _finds[i] = dialog.Result;
             }
+            _finds[i].Code = _matrix.Elements[i].Value;
+            _finds[i].Models = _models;
             Changed(rows);
         }
 
@@ -357,7 +427,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private void UseParameter()
         {
-            if (_matrix == null) { return; }
+            if (!Ready()) { return; }
             List<int> rows = Selected();
             if (rows.Count < 2) { rows = Enumerable.Range(0, _finds.Count).ToList(); }
             // Said here, because one selected line means all of them.
@@ -366,31 +436,48 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 _matrix.Parameters.FirstOrDefault() ?? MatrixParameter.DefaultName, _matrix.Parameters, 100);
             if (string.IsNullOrWhiteSpace(name)) { return; }
             name = name.Trim();
-            Cursor = Cursors.WaitCursor;
-            string tab;
-            try { tab = TabOf(name); }
-            finally { Cursor = Cursors.Default; }
-            if (tab == null)
+            Probe(MatrixSuggestions.Names(_matrix).Concat(_finds.Select(f => f.Parameter)).Concat(new[] { name }), _finds.Select(f => f.Tab), () =>
             {
-                Tell("No item in this model has a property '" + name + "'.\n\nFill it in Revit (BIMRadar > Clashes > Clash matrix), export the NWC again and press Refresh in Navisworks.");
-                return;
-            }
-            foreach (int i in rows) { _finds[i] = MatrixSuggestions.ByParameter(tab, name, _matrix.Elements[i]); }
-            Changed(rows);
+                bool found = _models.Any(m => m.Tabs.ContainsKey(name));
+                foreach (MatrixFind f in _finds) { f.Models = _models; }
+                if (found)
+                {
+                    List<MatrixFind> suggested = MatrixSuggestions.For(_matrix, _models);
+                    foreach (int i in rows)
+                    {
+                        // The category, or the rule of the user, stays for the models without the parameter.
+                        MatrixFind next = (_finds[i].RuleUsable && !MatrixSuggestions.IsOldCode(_finds[i], _matrix.Elements[i]) ? _finds[i] : suggested[i]).Copy();
+                        next.Parameter = name;
+                        next.RuleOnly = false;
+                        next.Code = _matrix.Elements[i].Value;
+                        next.Models = _models;
+                        _finds[i] = next;
+                        _memory.Finds[MatrixMemory.Key(_matrix, i)] = next;
+                    }
+                }
+                StartCounting();
+                if (!found)
+                {
+                    Tell("No model here has a property '" + name + "'.\n\nFill it in Revit (BIMRadar > Clashes > Clash matrix), export the NWC again and press Refresh in Navisworks."
+                        + "\nIf it is on a tab of its own, select an item that has it and try again.");
+                }
+            });
         }
 
         private void OnlyInFiles()
         {
+            if (!Ready()) { return; }
             List<int> rows = Selected();
-            if (_matrix == null || rows.Count == 0) { Tell("Select the elements first; hold Ctrl or Shift to select several."); return; }
-            List<string> files = Files().Select(DisciplineMap.ModelName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (rows.Count == 0) { Tell("Select the elements first; hold Ctrl or Shift to select several."); return; }
+            List<string> files = _models.Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             string text = TextPrompt.Pick("Only in files", "Only in model files whose name contains (several with ; between, empty for all files):",
                 string.Join("; ", _finds[rows[0]].Files.ToArray()), files, 1000);
             if (text == null) { return; }
             foreach (int i in rows)
             {
-                MatrixFind copy = MatrixFind.Read(_finds[i].ToDictionary());
+                MatrixFind copy = _finds[i].Copy();
                 copy.Files = FindDialog.Parts(text);
+                copy.CodeFiles = FindDialog.Parts(text);
                 _finds[i] = copy;
             }
             Changed(rows);
@@ -415,12 +502,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             _create.Enabled = _matrix != null && _store != null && !_count.Enabled;
             if (_matrix == null) { _summary.Text = _store == null ? "Clash tests need Navisworks Manage." : ""; return; }
+            if (_probe != null) { _summary.Text = "Looking at the models\u2026 " + _probe.Done + " of " + _probing; return; }
             if (_count.Enabled) { _summary.Text = "Counting items\u2026 " + _counts.Count(c => c.HasValue) + " of " + _counts.Length; return; }
             string ignored;
             List<MatrixTest> tests = MatrixTestsOp<ModelItem>.Wanted(Request(out ignored));
             int sets = tests.SelectMany(t => new[] { t.A, t.B }).Distinct().Count(), none = Enumerable.Range(0, _finds.Count).Count(i => _counts[i] == 0);
             _summary.Text = tests.Count.ToString("N0", CultureInfo.CurrentCulture) + " of " + _matrix.Tests.Count.ToString("N0", CultureInfo.CurrentCulture) + " tests, " + sets + " search sets."
-                + (none == 0 ? "" : "  " + none + " element(s) find nothing in this model.");
+                + (none == 0 ? "" : "  " + none + " element(s) find nothing.");
+            List<string> unset = MatrixSuggestions.WithoutModel(_matrix, _models);
+            if (unset.Count > 0) { _summary.Text += "\nNo model yet for " + string.Join(", ", unset.ToArray()) + ": set it in Disciplines."; }
         }
 
         private void Create()
@@ -441,7 +531,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _memory.HardMm = request.HardMm;
             _memory.ClearanceMm = request.ClearanceMm;
             _memory.PriorityInName = _prefix.Checked;
-            for (int i = 0; i < _finds.Count; i++) { if (_finds[i].Usable) { _memory.Finds[MatrixMemory.Key(_matrix, i)] = _finds[i]; } }
 
             Dictionary<string, object> result;
             Cursor = Cursors.WaitCursor;
@@ -476,16 +565,20 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         // ------------------------------------------------------------------ one element
 
-        /// <summary>Tab, property, condition, values and files of one element. The lists hold what the selected item has.</summary>
+        /// <summary>
+        /// Tab, property, condition, values and files of one element's rule, and whether the code goes first. The lists
+        /// hold what the selected item has.
+        /// </summary>
         private sealed class FindDialog : Form
         {
             private readonly ComboBox _tab = new ComboBox(), _property = new ComboBox(), _condition = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             private readonly TextBox _values = new TextBox { MaxLength = 2000 }, _files = new TextBox { MaxLength = 1000 };
             private readonly List<PropertyRow> _rows;
+            private readonly CheckBox _code = new CheckBox();
 
             internal MatrixFind Result { get; private set; }
 
-            internal FindDialog(float scale, MatrixElement element, MatrixFind find, List<PropertyRow> rows)
+            internal FindDialog(float scale, MatrixElement element, MatrixFind find, string parameter, List<PropertyRow> rows)
             {
                 _rows = rows;
                 Func<int, int> px = v => (int)Math.Round(v * scale);
@@ -495,7 +588,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 StartPosition = FormStartPosition.CenterScreen;
                 MinimizeBox = false;
                 MaximizeBox = false;
-                ClientSize = new Size(px(460), px(272));
+                ClientSize = new Size(px(460), px(306));
                 var hint = new Label
                 {
                     Text = rows.Count > 0 ? "The lists show the properties of the item selected in Navisworks."
@@ -517,6 +610,13 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                     Controls.Add(line.Value);
                     y += 34;
                 }
+                if (parameter != null)
+                {
+                    _code.Text = "Use the code where a model has " + parameter + "; the rule above is for the others";
+                    _code.Checked = !find.RuleOnly && find.Parameter != null;
+                    _code.SetBounds(px(12), px(y), px(436), px(24));
+                    Controls.Add(_code);
+                }
                 _condition.Items.AddRange(new object[] { "equals", "contains" });
                 _condition.SelectedIndex = find.Contains ? 1 : 0;
                 foreach (string tab in rows.Select(r => r.Category).Distinct()) { _tab.Items.Add(tab); }
@@ -534,16 +634,20 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 _files.Text = string.Join("; ", find.Files.ToArray());
 
                 var ok = new Button { Text = "OK" };
-                ok.SetBounds(px(278), px(232), px(80), px(28));
+                ok.SetBounds(px(278), px(266), px(80), px(28));
                 ok.Click += (s, e) =>
                 {
                     var next = new MatrixFind { Tab = _tab.Text.Trim(), Property = _property.Text.Trim(), Contains = _condition.SelectedIndex == 1, Values = Parts(_values.Text), Files = Parts(_files.Text) };
-                    if (!next.Usable) { Tell("Fill in the tab, the property and at least one value."); return; }
+                    next.Parameter = _code.Checked ? parameter : null;
+                    next.RuleOnly = parameter != null && !_code.Checked;
+                    next.CodeFiles = find.CodeFiles.ToList();
+                    bool codeAlone = _code.Checked && next.Values.Count == 0;
+                    if (!codeAlone && !next.RuleUsable) { Tell("Fill in the tab, the property and at least one value."); return; }
                     Result = next;
                     DialogResult = DialogResult.OK;
                 };
                 var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
-                cancel.SetBounds(px(368), px(232), px(80), px(28));
+                cancel.SetBounds(px(368), px(266), px(80), px(28));
                 Controls.Add(ok);
                 Controls.Add(cancel);
                 AcceptButton = ok;

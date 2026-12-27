@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (clash matrix, #94; not yet run live)
+- One element can be found differently per model: by the code where a model has the parameter, by category in the others. The window says in how many models each was used.
+
 ### Added (clash matrix, #81; not yet run live)
 - **Matrix** in the Clashes panel in Navisworks: choose the project's clash matrix (Excel) and create its search sets and clash tests, with the names, types, tolerances and priorities of the matrix. Grids and lists are read without a template.
 - **Clash matrix** in the Clashes panel in Revit, optional: adds a shared parameter (on types or instances) and fills the matrix codes by category and type. One Ctrl+Z.

@@ -41,6 +41,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         /// <summary>The model files, in the document's order.</summary>
         public readonly List<string> Files = new List<string>();
+        /// <summary>The top item of each of <see cref="Files"/>; null when a model has none.</summary>
+        public readonly List<T> FileRoots = new List<T>();
 
         public ModelLookup(INavisModel<T> model)
         {
@@ -60,6 +62,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 if (item != null) { _known[item] = Files.Count; }
                 Files.Add(file);
+                FileRoots.Add(item);
                 return;
             }
             _known[item] = -1;      // only a container; something placed directly in it shows as "Unknown"

@@ -8,10 +8,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Autodesk.Revit.DB;
 using BIMRadar.Mcp.Revit.Matrix;
 using BIMRadar.Mcp.Revit.RoutineUi;
 using BIMRadar.Mcp.Revit.Safety;
+using BIMRadar.Mcp.Revit.Tools.Write;
 using BIMRadar.Mcp.Shared;
 using BIMRadar.Mcp.Shared.Matrix;
 using Binding = System.Windows.Data.Binding;
@@ -78,6 +80,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private readonly CheckBox _replace = new CheckBox { Content = "Replace other values that are there already", VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _summary = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         private readonly Button _fill;
+        private readonly Button _check;
 
         private List<ClashMatrix> _found = new List<ClashMatrix>();
         private ClashMatrix _matrix;
@@ -159,13 +162,18 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
             _fill = UiTheme.MakeButton("Fill the model\u2026", true, 130);
             _fill.Click += (s, e) => Safe(Fill);
+            _check = UiTheme.MakeButton("Check model", false, 110);
+            _check.ToolTip = "Is the model ready for the export to Navisworks? Changes nothing.";
+            _check.Click += (s, e) => Safe(Check);
             Button close = UiTheme.MakeButton("Close", false, 90);
             close.IsCancel = true;
             var bottom = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
             DockPanel.SetDock(close, Dock.Right);
             DockPanel.SetDock(_fill, Dock.Right);
+            DockPanel.SetDock(_check, Dock.Right);
             bottom.Children.Add(close);
             bottom.Children.Add(_fill);
+            bottom.Children.Add(_check);
             bottom.Children.Add(_summary);
             _replace.Margin = new Thickness(0, 12, 0, 0);
             var foot = new StackPanel();
@@ -393,13 +401,80 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Summarize();
         }
 
+        // ------------------------------------------------------------------ check
+
+        private void Check()
+        {
+            string name = ParameterName(), problem = MatrixParameter.Problem(name);
+            if (problem != null) { TaskDialog.Show(Caption, problem); return; }
+            // Always read again: what counts is what is in the model now. Choices made by hand stay.
+            if (name == _readFor) { ReadModel(name); } else { ParameterChanged(); }
+            CheckResult result;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try
+            {
+                List<CheckRow> rows = MatrixCodes.CheckRows(_doc, _rows.Select(r => new KeyValuePair<CodeRow, int>(r.Data, r.Element)), name, OnTypes);
+                result = ModelCheck.Run(_matrix, rows, name, MatrixCodes.State(_doc, name), OnTypes, Checked());
+            }
+            finally { Mouse.OverrideCursor = null; }
+            ShowCheck(result);
+        }
+
+        private void ShowCheck(CheckResult result)
+        {
+            var window = new Window { Width = 620, Height = 560, MinWidth = 420, MinHeight = 320 };
+            UiTheme.StyleWindow(window, new WindowInteropHelper(this).Handle, "Check model - " + _doc.Title);
+
+            var top = new StackPanel();
+            top.Children.Add(new TextBlock { Text = result.Headline, FontWeight = FontWeights.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap, Foreground = result.Ready ? UiTheme.Ink : UiTheme.Orange });
+            top.Children.Add(new TextBlock
+            {
+                Text = "Codes are as the model has them now. 'No code yet' and 'no matrix element chosen' follow the choices in the matrix window, also those not filled into the model.",
+                TextWrapping = TextWrapping.Wrap, Foreground = UiTheme.Muted, Margin = new Thickness(0, 6, 0, 0)
+            });
+            var picked = new TextBlock { Text = "Click a line to select its elements in Revit.", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+
+            var tree = new TreeView { BorderBrush = UiTheme.Line, Margin = new Thickness(0, 8, 0, 8) };
+            foreach (CheckGroup group in result.Groups)
+            {
+                var head = new TreeViewItem { Header = new TextBlock { Text = group.Title, FontWeight = FontWeights.SemiBold }, IsExpanded = group.Kind != CheckKind.NoElement };
+                foreach (CheckLine line in group.Lines) { head.Items.Add(new TreeViewItem { Header = line.Text, Tag = line }); }
+                tree.Items.Add(head);
+            }
+            tree.SelectedItemChanged += (s, e) => Safe(() =>
+            {
+                var item = tree.SelectedItem as TreeViewItem;
+                var line = item == null ? null : item.Tag as CheckLine;
+                if (line == null) { return; }
+                if (line.Elements.Count == 0) { picked.Text = "There is nothing to select for this line."; return; }
+                _app.ActiveUIDocument.Selection.SetElementIds(line.Elements.Select(id => ElementResolver.MakeId(id)).ToList());
+                picked.Text = line.Elements.Count.ToString("N0", CultureInfo.CurrentCulture) + " element(s) selected in Revit. They stay selected when you close these windows.";
+            });
+
+            Button close = UiTheme.MakeButton("Close", false, 90);
+            close.IsCancel = true;
+            var bottom = new DockPanel();
+            DockPanel.SetDock(close, Dock.Right);
+            bottom.Children.Add(close);
+            bottom.Children.Add(picked);
+
+            var all = new DockPanel { Margin = new Thickness(14) };
+            DockPanel.SetDock(top, Dock.Top);
+            DockPanel.SetDock(bottom, Dock.Bottom);
+            all.Children.Add(top);
+            all.Children.Add(bottom);
+            all.Children.Add(tree);
+            window.Content = all;
+            window.ShowDialog();
+        }
+
         // ------------------------------------------------------------------ fill
 
         private List<Row> ToFill() { return _rows.Where(r => r.Element >= 0 && !(OnTypes && r.Data.NoType)).ToList(); }
 
         private void Summarize()
         {
-            _fill.IsEnabled = _matrix != null;
+            _fill.IsEnabled = _check.IsEnabled = _matrix != null;
             if (_matrix == null) { _summary.Text = "Optional: without it, Navisworks finds the elements by category and model file."; return; }
             List<Row> fill = ToFill();
             int without = _rows.Count(r => r.Element < 0), mixed = OnTypes ? fill.Count(r => r.Data.Systems > 1) : 0;

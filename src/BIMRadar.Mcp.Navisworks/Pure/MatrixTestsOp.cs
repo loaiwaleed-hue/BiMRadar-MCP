@@ -70,7 +70,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         /// <summary>What is still missing, in words for the user; null when it can go ahead.</summary>
-        public static string Missing(MatrixRequest r)
+        /// <param name="c">What is there; null: every wanted test counts as new.</param>
+        public static string Missing(MatrixRequest r, MatrixChanges c = null)
         {
             List<MatrixTest> tests = Wanted(r);
             if (tests.Count == 0)
@@ -78,15 +79,53 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 return r.OnlyFilled ? "No test has items on both sides. Correct the elements that find nothing, or untick 'Only tests where both sides find something'."
                     : "No test has a rule on both sides yet.";
             }
-            if (!r.HardMm.HasValue && tests.Any(t => !t.Mm.HasValue && !IsClearance(t) && t.Type != MatrixTestType.Duplicates))
+            // Only a value that would be written is asked for: tests that exist already keep theirs.
+            if (c != null)
+            {
+                tests = c.Tests.Where(x => x.New || c.Update && x.TypeDiffers && x.Host.Settings != null && x.Mm == null && !SameKind(x)).Select(x => x.Matrix).ToList();
+            }
+            List<MatrixTest> open = tests.Where(t => !t.Mm.HasValue && t.Type != MatrixTestType.Duplicates).ToList();
+            if (!r.HardMm.HasValue && open.Any(t => !IsClearance(t)))
             {
                 return "The matrix gives no tolerance for some hard tests. Type the tolerance your BEP asks for.";
             }
-            if (!r.ClearanceMm.HasValue && tests.Any(t => !t.Mm.HasValue && IsClearance(t)))
+            if (!r.ClearanceMm.HasValue && open.Any(IsClearance))
             {
-                return "The matrix gives no distance for some clearance tests. Type the clearance your BEP asks for.";
+                return "Some clearance tests have no distance in the matrix. Type one normal clearance; you can change single tests later in Clash Detective and they are kept.";
             }
             return null;
+        }
+
+        /// <summary>Hard and hard (conservative) share one tolerance.</summary>
+        private static bool SameKind(MatrixTestChange x)
+        {
+            return x.Type.StartsWith("Hard", StringComparison.OrdinalIgnoreCase) && x.Host.Settings.Type.StartsWith("Hard", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary><see cref="Missing(MatrixRequest, MatrixChanges)"/> against the tests that are there.</summary>
+        public string MissingIn(IClashTestStore<T> store)
+        {
+            return Missing(_request) == null ? null : Missing(_request, Compare(store));
+        }
+
+        /// <summary>"n tests have no distance in the matrix: new ones get x mm; existing ones keep theirs".</summary>
+        private string NoDistanceNote(MatrixChanges c)
+        {
+            List<MatrixTestChange> tests = c.Tests.Where(x => (x.New || c.Update) && !x.Matrix.Mm.HasValue && x.Matrix.Type != MatrixTestType.Duplicates).ToList();
+            if (tests.Count == 0) { return null; }
+            var parts = new List<string>();
+            List<MatrixTestChange> made = tests.Where(x => x.New).ToList();
+            if (made.Count > 0)
+            {
+                bool hard = made.Any(x => !IsClearance(x.Matrix)), clearance = made.Any(x => IsClearance(x.Matrix));
+                double? h = _request.HardMm, cl = _request.ClearanceMm;
+                string value = hard && clearance && h != cl ? LengthUnits.Text(h.GetValueOrDefault()) + " mm (clearance " + LengthUnits.Text(cl.GetValueOrDefault()) + " mm)"
+                    : LengthUnits.Text((clearance ? cl : h).GetValueOrDefault()) + " mm";
+                parts.Add("new ones get " + value);
+            }
+            if (tests.Any(x => !x.New && x.Mm == null)) { parts.Add("existing ones keep theirs"); }
+            if (parts.Count == 0) { return null; }
+            return Number(tests.Count) + (tests.Count == 1 ? " test has" : " tests have") + " no distance in the matrix: " + string.Join("; ", parts.ToArray()) + ".";
         }
 
         /// <summary>Nothing is found for this element now. An element not counted yet is not called empty.</summary>
@@ -209,17 +248,22 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return c.Summary + "\n\n" + Number(c.NewCount) + " clash test(s) are created and " + Number(changed) + " changed; " + Number(sets) + " search set(s) are written."
                 + (empty == 0 ? "" : "\n" + Number(empty) + " of these tests have an empty side: nothing is found there now.")
                 + (replaced == 0 ? "" : "\n" + Number(replaced) + " set(s) of these names exist already and are replaced, with any change made to them by hand.")
+                + (c.NoDistance == null ? "" : "\n" + c.NoDistance)
                 + (review.Length == 0 ? "" : "\n" + review)
                 + (notes.Length == 0 ? "" : "\n" + notes);
         }
 
         public Plan BuildPlan(IClashTestStore<T> store, Dictionary<string, object> arguments)
         {
-            string missing = Missing(_request);
+            // Without a single wanted test there is nothing to compare.
+            string missing = Wanted(_request).Count == 0 ? Missing(_request) : null;
             if (missing != null) { throw new RpcException(ErrorCodes.InvalidParams, missing); }
             var plan = new Plan();
             ClashRulesFile file = _rules == null ? null : _rules.Load();
             MatrixChanges c = Compare(store, file);
+            missing = Missing(_request, c);
+            if (missing != null) { throw new RpcException(ErrorCodes.InvalidParams, missing); }
+            c.NoDistance = NoDistanceNote(c);
             double mm = LengthUnits.RequireMillimetres(store.Units);
             foreach (MatrixTestChange x in c.Tests.Where(x => x.New || c.Update))
             {

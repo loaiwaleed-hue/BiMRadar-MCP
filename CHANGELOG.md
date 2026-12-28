@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (run all tests, search, shorter test list; #114; not yet run live)
+- **Run all** in the Clashes panel in Navisworks: all tests or only new and changed ones, one after another, with progress and Stop; failed tests are named at the end.
+- The test list shows tests with open clashes first; tests without clashes can be hidden. A search box finds tests by name or clash name, the cards of the selected test by element name, and a Revit element id in all tests.
+
+### Changed (tolerances set by hand are kept, #114; not yet run live)
+- Where the matrix gives no distance, an existing test keeps its tolerance. A change between hard and clearance takes the normal value of the window.
+
 ### Added (Update Navisworks from Revit, #100; not yet run live)
 - **Update Navisworks** in the Clash matrix window and the Clashes pane in Revit: exports the NWC again over the same file and has the open Navisworks load it. No matrix, parameter or AI client needed. The old file stays when the export fails; you are asked once per model before a file is replaced.
 

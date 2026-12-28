@@ -106,6 +106,17 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(null, detected(new[] { "AA.01" }), "only one code");
             });
 
+            Add("matrix sets: a remembered parameter that no model has gives way to the one they have", () =>
+            {
+                List<MatrixModel> models = Loaded("a.nwc");
+                models[0].Tabs["Own Code"] = "Revit Type";
+                var element = new BIMRadar.Mcp.Shared.Matrix.MatrixElement { Label = "AA.01", Code = "AA.01" };
+                var suggested = new MatrixFind { Parameter = "Own Code", Models = models };
+                Equal("Own Code", MatrixSuggestions.Remembered(new MatrixFind { Parameter = "Gone" }, suggested, element).Parameter, "missing one replaced");
+                models[0].Tabs["Mine"] = "Element";
+                Equal("Mine", MatrixSuggestions.Remembered(new MatrixFind { Parameter = "Mine" }, suggested, element).Parameter, "existing choice kept");
+            });
+
             Add("matrix names written together: split at capitals", () =>
             {
                 var m = new BIMRadar.Mcp.Shared.Matrix.ClashMatrix();

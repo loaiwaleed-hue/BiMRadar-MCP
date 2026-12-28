@@ -257,9 +257,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 .Concat(MatrixSuggestions.Names(_matrix)).ToList();
             Probe(names, known.Where(f => f != null).Select(f => f.Tab), () =>
             {
-                // The codes can be in a property the matrix does not name: then it is used like a named one.
-                if (_detected != null && MatrixSuggestions.ParameterOf(_matrix, _models) == null && !_matrix.Parameters.Contains(_detected, StringComparer.OrdinalIgnoreCase))
+                // The property that really holds the codes comes before the names the matrix gives.
+                if (_detected != null && !string.Equals(_detected, _matrix.Parameters.FirstOrDefault(), StringComparison.OrdinalIgnoreCase))
                 {
+                    _matrix.Parameters.RemoveAll(p => string.Equals(p, _detected, StringComparison.OrdinalIgnoreCase));
                     _matrix.Parameters.Insert(0, _detected);
                     _notes.Text = "The models hold codes of this matrix in '" + _detected + "': it is used to find the elements." + Environment.NewLine + _notes.Text;
                     Suggest(keep);

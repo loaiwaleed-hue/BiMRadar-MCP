@@ -18,7 +18,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
     internal sealed class ShowClashView : WriteTool
     {
         internal const string ViewName = "BIMRadar Clash";
-        private const int MaxElements = 200;
+        internal const int MaxElements = 2000;
         private const double SidewaysMm = 2000, UpMm = 1500, NearMm = 3000;
         private const int GhostTransparency = 75;
         // 0 means "as the category", which is faded here. 1 is not used by anything else, so it also marks our own colours.
@@ -46,7 +46,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 return "Shows a clash clearly: opens ONE reused 3D view ('" + ViewName + "'; in a workshared model with the user's name behind it) with a dark background, item1 in red, item2 in green, "
                      + "everything else faded grey, and a section box around the clash. The first call creates the view, later calls change it; the user's own views stay as they are. "
                      + "item1 / item2: up to " + MaxElements + " ids each, at least one of them. min_mm / max_mm (optional): the box around the clash points as [x, y, z] in mm in shared coordinates, "
-                     + "as Navisworks reports them; without it the box is where the elements meet. Elements of linked models cannot be coloured; they stay grey. "
+                     + "as Navisworks reports them; without it the box is where the elements meet. whole_box: true cuts around all listed elements instead, for many clashes at once. Elements of linked models cannot be coloured; they stay grey. "
                      + "Inside 'batch' the view is prepared but not opened. Example: {\"item1\":[12345],\"item2\":[12346],\"dry_run\":false}.";
             }
         }
@@ -60,7 +60,8 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 { "item2", Schema.IdList("Elements shown in green.", MaxElements) },
                 { "min_mm", PointSchema("Lowest corner of the box around the clash points, shared coordinates.") },
                 { "max_mm", PointSchema("Highest corner of the box around the clash points, shared coordinates.") },
-                { "show_rebar", Schema.Bool("true: also show reinforcement that is not part of the clash. Reinforcement that clashes is always shown.", false) }
+                { "show_rebar", Schema.Bool("true: also show reinforcement that is not part of the clash. Reinforcement that clashes is always shown.", false) },
+                { "whole_box", Schema.Bool("true: the section box goes around all listed elements (several clashes), not only where item1 and item2 meet.", false) }
             };
         }
 
@@ -75,7 +76,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
         public override Plan BuildPlan(UIApplication app, Dictionary<string, object> args)
         {
             Document doc = RequireDocument(app);
-            Arg.Only(args, new[] { "item1", "item2", "min_mm", "max_mm", "show_rebar" });
+            Arg.Only(args, new[] { "item1", "item2", "min_mm", "max_mm", "show_rebar", "whole_box" });
             if (doc.IsFamilyDocument) { throw new RpcException(ErrorCodes.ToolFailed, "This works in projects, not in the family editor."); }
 
             var state = new State { Rebar = Arg.Flag(args, "show_rebar", false) };
@@ -100,7 +101,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 }));
                 points.Add(given);
             }
-            double[] box = ClashBox.Choose(points, first, second, Feet(NearMm));
+            double[] box = ClashBox.Choose(points, first, second, Feet(NearMm), Arg.Flag(args, "whole_box", false));
             if (box == null) { throw new RpcException(ErrorCodes.ToolFailed, "These elements have no 3D geometry, so there is nothing to show."); }
             state.Box = ClashBox.Grow(box, Feet(SidewaysMm), Feet(UpMm));
 

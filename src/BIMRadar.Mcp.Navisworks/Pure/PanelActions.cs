@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BIMRadar.Mcp.Shared;
+using BIMRadar.Mcp.Shared.Clashes;
 
 namespace BIMRadar.Mcp.Navisworks.Pure
 {
@@ -11,7 +12,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     public static class PanelActions
     {
         /// <summary>Above this many results the user is asked first.</summary>
-        public const int ConfirmAbove = 50;
+        public const int ConfirmAbove = ClashAnswer.ConfirmAbove;
 
         public static Dictionary<string, object> Run<T>(WriteRunner<IClashStore<T>> runner, IClashStore<T> store, IUndoScope scope,
             string modelTitle, Func<IWriteOp<IClashStore<T>>> op, string testId, IList<string> ids, string argument, string value)

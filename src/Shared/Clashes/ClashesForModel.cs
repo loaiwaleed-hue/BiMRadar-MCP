@@ -27,9 +27,20 @@ namespace BIMRadar.Mcp.Shared.Clashes
         public string Key;
         public string Name;
         public DateTime? LastRun;
+        /// <summary>The Navisworks document and test, as an answer names them.</summary>
+        public string Document;
+        public string TestId;
+        /// <summary>Who a clash can be assigned to.</summary>
+        public List<string> Names = new List<string>();
         public List<ModelCard> Cards = new List<ModelCard>();
 
         public int Clashes { get { return Cards.Sum(c => c.Card.Clashes); } }
+
+        /// <summary>Less than <see cref="Clashes"/> when some were approved or resolved since the list was saved.</summary>
+        public int OpenClashes
+        {
+            get { return Cards.Sum(c => c.Card.Items.Count == 0 ? c.Card.Clashes : c.Card.Items.Count(i => CardText.IsOpen(i.Status))); }
+        }
     }
 
     /// <summary>What the Revit panel shows for the open model.</summary>
@@ -54,7 +65,7 @@ namespace BIMRadar.Mcp.Shared.Clashes
             foreach (ClashFeed feed in feeds)
             {
                 bool about = false;
-                var test = new ModelTest { Key = feed.Document + "|" + feed.TestId, Name = feed.Test, LastRun = feed.LastRun };
+                var test = new ModelTest { Key = feed.Document + "|" + feed.TestId, Name = feed.Test, LastRun = feed.LastRun, Document = feed.Document, TestId = feed.TestId, Names = feed.Names };
                 foreach (FeedCard card in feed.Cards)
                 {
                     var found = new ModelCard { Card = card };
@@ -95,10 +106,12 @@ namespace BIMRadar.Mcp.Shared.Clashes
         /// </summary>
         /// <param name="points">The clash points read in different ways (shared, internal coordinates), best first.</param>
         /// <param name="near">How far outside the elements a point may be.</param>
-        public static double[] Choose(IList<double[]> points, IList<double[]> first, IList<double[]> second, double near)
+        /// <param name="everything">All elements whatever the points say: for many clashes in one view.</param>
+        public static double[] Choose(IList<double[]> points, IList<double[]> first, IList<double[]> second, double near, bool everything = false)
         {
             double[] a = Union(first), b = Union(second);
             double[] all = a == null ? b : b == null ? a : Union(new[] { a, b });
+            if (everything) { return all; }
             if (all == null) { return points.FirstOrDefault(p => p != null); }
             foreach (double[] p in points)
             {

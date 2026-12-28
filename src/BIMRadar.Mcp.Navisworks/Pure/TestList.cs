@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using BIMRadar.Mcp.Shared.Clashes;
 
 namespace BIMRadar.Mcp.Navisworks.Pure
 {
@@ -101,21 +102,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     }
 
     /// <summary>The search box of the Test cards view. A number is a Revit element id, anything else is text.</summary>
-    public sealed class PanelSearch
+    public sealed class PanelSearch : SearchText
     {
-        public readonly string Text;
-        public readonly long? Id;
-
-        public PanelSearch(string text)
-        {
-            Text = (text ?? "").Trim();
-            long id;
-            if (long.TryParse(Text, NumberStyles.None, CultureInfo.InvariantCulture, out id)) { Id = id; }
-        }
-
-        public bool Empty { get { return Text.Length == 0; } }
-
-        private bool Has(string s) { return s != null && s.IndexOf(Text, StringComparison.OrdinalIgnoreCase) >= 0; }
+        public PanelSearch(string text) : base(text) { }
 
         /// <param name="info">Null while the results are not read: only the name can be searched then.</param>
         public bool Matches(ClashTestEntry test, TestInfo info)

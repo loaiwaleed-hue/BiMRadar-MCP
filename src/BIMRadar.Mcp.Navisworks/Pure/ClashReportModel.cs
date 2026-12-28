@@ -70,6 +70,8 @@ function with3d() { return shown.filter(in3d); }
 function show3d(r, opener) {
   seen = r;
   if (opener) { opened3d = opener; }
+  // One clash is easier to read without the heat: its red looks like the red of an element.
+  if (r && heatOn) { heat3d(false); }
   if ($('m3').hidden) {
     $('m3').hidden = false;
     document.body.classList.add('with3d');

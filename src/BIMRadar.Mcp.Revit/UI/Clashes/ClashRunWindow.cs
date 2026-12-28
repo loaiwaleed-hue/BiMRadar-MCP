@@ -33,11 +33,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 }
                 IntPtr owner = RoutineRunFlow.OwnerHandle(app);
                 bool export;
-                ClashRunChoice choice = Ask(owner, test, out export);
+                Autodesk.Revit.DB.Document doc = app.ActiveUIDocument == null ? null : app.ActiveUIDocument.Document;
+                CheckBox links = doc == null || doc.IsFamilyDocument ? null : NavisworksUpdateWindow.LinksBox(doc);
+                ClashRunChoice choice = Ask(owner, test, links, out export);
                 if (choice == null) { return; }
                 NavisworksUpdateWindow.Job job = null;
                 if (export)
                 {
+                    if (links != null) { NavisworksUpdateWindow.SaveLinks(doc, links.IsChecked == true); }
                     job = NavisworksUpdateWindow.Prepare(app, owner);
                     if (job == null) { return; }
                 }
@@ -50,7 +53,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             }
         }
 
-        private static ClashRunChoice Ask(IntPtr owner, ModelTest test, out bool export)
+        private static ClashRunChoice Ask(IntPtr owner, ModelTest test, CheckBox links, out bool export)
         {
             var one = new RadioButton { Margin = new Thickness(0, 0, 0, 6), Content = new TextBlock { Text = test == null ? "" : "This test: " + test.Name, TextWrapping = TextWrapping.Wrap } };
             var changed = new RadioButton { Margin = new Thickness(0, 0, 0, 6), Content = "New and changed tests" };
@@ -74,7 +77,15 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             buttons.Children.Add(ok);
             buttons.Children.Add(cancel);
             var body = new StackPanel { Margin = new Thickness(14) };
-            foreach (UIElement e in new UIElement[] { one, changed, all, first, UiTheme.Label("Without it, Navisworks checks the model as it was last exported."), buttons }) { body.Children.Add(e); }
+            foreach (UIElement e in new UIElement[] { one, changed, all, first, UiTheme.Label("Without it, Navisworks checks the model as it was last exported.") }) { body.Children.Add(e); }
+            if (links != null)
+            {
+                links.Margin = new Thickness(0, 8, 0, 0);
+                first.Click += (s, e) => links.IsEnabled = first.IsChecked == true;
+                body.Children.Add(links);
+                body.Children.Add(UiTheme.Label("Only when the linked models are not in Navisworks as files of their own."));
+            }
+            body.Children.Add(buttons);
             window.Content = body;
             bool run = window.ShowDialog() == true;
             export = first.IsChecked == true;

@@ -27,6 +27,8 @@ namespace BIMRadar.Mcp.Shared.Clashes
         public string Status;
         /// <summary>"" when nobody.</summary>
         public string Assigned;
+        /// <summary>Item 1 and item 2 in the card's elements; -1 when not known.</summary>
+        public int First = -1, Second = -1;
     }
 
     /// <summary>One card as the Navisworks panel shows it, as plain data.</summary>
@@ -63,16 +65,65 @@ namespace BIMRadar.Mcp.Shared.Clashes
         /// <summary>Who a clash can be assigned to: the project's departments and saved names. Empty in an older list.</summary>
         public List<string> Names = new List<string>();
         public List<FeedCard> Cards = new List<FeedCard>();
+        /// <summary>Approved and resolved clashes, not all of them when there are many; empty in an older list.</summary>
+        public List<FeedCard> Closed = new List<FeedCard>();
+        /// <summary>All approved and resolved clashes.</summary>
+        public int ClosedClashes;
 
         private const int Format = 1;
+
+        /// <summary>
+        /// An element that was deleted is no longer in the Navisworks file, so a clash solved that way has lost it. The
+        /// list saved before still knows it.
+        /// </summary>
+        public void KeepElements(ClashFeed before)
+        {
+            if (before == null) { return; }
+            var known = new Dictionary<string, KeyValuePair<FeedCard, FeedClash>>(StringComparer.OrdinalIgnoreCase);
+            foreach (FeedCard c in before.Cards.Concat(before.Closed)) { foreach (FeedClash i in c.Items) { known[i.Id] = new KeyValuePair<FeedCard, FeedClash>(c, i); } }
+            foreach (FeedCard card in Closed)
+            {
+                foreach (FeedClash clash in card.Items)
+                {
+                    KeyValuePair<FeedCard, FeedClash> old;
+                    if (clash.First >= 0 && clash.Second >= 0 || !known.TryGetValue(clash.Id, out old)) { continue; }
+                    if (clash.First < 0) { clash.First = Copy(card, old.Key, old.Value.First, true); }
+                    if (clash.Second < 0) { clash.Second = Copy(card, old.Key, old.Value.Second, false); }
+                }
+            }
+        }
+
+        private static int Copy(FeedCard card, FeedCard old, int index, bool first)
+        {
+            if (index < 0 || index >= old.Elements.Count) { return -1; }
+            FeedElement e = old.Elements[index];
+            int there = card.Elements.FindIndex(x => x.First == first && x.ElementId == e.ElementId && x.UniqueId == e.UniqueId);
+            if (there >= 0) { return there; }
+            card.Elements.Add(e);
+            card.Title = old.Title;
+            if (first) { card.FirstNames = old.FirstNames; } else { card.SecondNames = old.SecondNames; }
+            return card.Elements.Count - 1;
+        }
 
         public string ToJson()
         {
             // File names repeat on every element, so they are kept once.
             var sources = new List<object>();
             var index = new Dictionary<string, int>(StringComparer.Ordinal);
+            List<object> cards = Write(Cards, sources, index), closed = Write(Closed, sources, index);
+            return Json.Serialize(new Dictionary<string, object>
+            {
+                { "format", Format }, { "document", Document }, { "testId", TestId }, { "test", Test },
+                { "lastRun", LastRun.HasValue ? LastRun.Value.ToString("s", CultureInfo.InvariantCulture) : null },
+                { "savedUtc", SavedUtc.ToString("s", CultureInfo.InvariantCulture) }, { "names", Names.Select(n => (object)n).ToList() }, { "sources", sources }, { "cards", cards },
+                { "closed", closed }, { "closedClashes", ClosedClashes }
+            });
+        }
+
+        private static List<object> Write(List<FeedCard> list, List<object> sources, Dictionary<string, int> index)
+        {
             var cards = new List<object>();
-            foreach (FeedCard c in Cards)
+            foreach (FeedCard c in list)
             {
                 var elements = new List<object>();
                 foreach (FeedElement e in c.Elements)
@@ -97,17 +148,12 @@ namespace BIMRadar.Mcp.Shared.Clashes
                     {
                         "items", c.Items.Select(i => (object)new Dictionary<string, object>
                         {
-                            { "id", i.Id }, { "name", i.Name }, { "status", i.Status }, { "assigned", i.Assigned }
+                            { "id", i.Id }, { "name", i.Name }, { "status", i.Status }, { "assigned", i.Assigned }, { "a", i.First }, { "b", i.Second }
                         }).ToList()
                     }
                 });
             }
-            return Json.Serialize(new Dictionary<string, object>
-            {
-                { "format", Format }, { "document", Document }, { "testId", TestId }, { "test", Test },
-                { "lastRun", LastRun.HasValue ? LastRun.Value.ToString("s", CultureInfo.InvariantCulture) : null },
-                { "savedUtc", SavedUtc.ToString("s", CultureInfo.InvariantCulture) }, { "names", Names.Select(n => (object)n).ToList() }, { "sources", sources }, { "cards", cards }
-            });
+            return cards;
         }
 
         /// <summary>Null when the text is not a clash list this version can read.</summary>
@@ -121,7 +167,15 @@ namespace BIMRadar.Mcp.Shared.Clashes
             if (DateTime.TryParse(Text(d, "lastRun"), CultureInfo.InvariantCulture, DateTimeStyles.None, out time)) { feed.LastRun = time; }
             if (DateTime.TryParse(Text(d, "savedUtc"), CultureInfo.InvariantCulture, DateTimeStyles.None, out time)) { feed.SavedUtc = time; }
             feed.Names.AddRange(Items(d, "names").OfType<string>());
-            foreach (Dictionary<string, object> c in Items(d, "cards").OfType<Dictionary<string, object>>())
+            Read(feed.Cards, Items(d, "cards"), names);
+            Read(feed.Closed, Items(d, "closed"), names);
+            feed.ClosedClashes = (int)(Whole(d, "closedClashes") ?? 0);
+            return feed;
+        }
+
+        private static void Read(List<FeedCard> cards, List<object> list, List<object> names)
+        {
+            foreach (Dictionary<string, object> c in list.OfType<Dictionary<string, object>>())
             {
                 var card = new FeedCard
                 {
@@ -141,11 +195,11 @@ namespace BIMRadar.Mcp.Shared.Clashes
                 }
                 foreach (Dictionary<string, object> i in Items(c, "items").OfType<Dictionary<string, object>>())
                 {
-                    card.Items.Add(new FeedClash { Id = Text(i, "id"), Name = Text(i, "name"), Status = Text(i, "status"), Assigned = Text(i, "assigned") });
+                    card.Items.Add(new FeedClash { Id = Text(i, "id"), Name = Text(i, "name"), Status = Text(i, "status"), Assigned = Text(i, "assigned"),
+                        First = (int)(Whole(i, "a") ?? -1), Second = (int)(Whole(i, "b") ?? -1) });
                 }
-                feed.Cards.Add(card);
+                cards.Add(card);
             }
-            return feed;
         }
 
         private static List<object> Numbers(double[] p) { return p == null ? null : p.Select(v => (object)Math.Round(v, 1)).ToList(); }
@@ -204,6 +258,19 @@ namespace BIMRadar.Mcp.Shared.Clashes
         }
 
         public bool Has(string document, string testId, DateTime? lastRun) { return File.Exists(Path.Combine(Folder(document), Name(testId, lastRun))); }
+
+        /// <summary>What is saved for a test now, or null.</summary>
+        public ClashFeed Load(string document, string testId)
+        {
+            string folder = Folder(document);
+            if (!Directory.Exists(folder)) { return null; }
+            foreach (string file in Directory.GetFiles(folder, Hash(testId) + "-*.json"))
+            {
+                try { return ClashFeed.FromJson(File.ReadAllText(file, Encoding.UTF8)); }
+                catch (Exception) { } // only used to remember elements
+            }
+            return null;
+        }
 
         /// <summary>Replaces what was saved for this test.</summary>
         public void Save(ClashFeed feed)

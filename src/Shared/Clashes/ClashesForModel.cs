@@ -33,8 +33,12 @@ namespace BIMRadar.Mcp.Shared.Clashes
         /// <summary>Who a clash can be assigned to.</summary>
         public List<string> Names = new List<string>();
         public List<ModelCard> Cards = new List<ModelCard>();
+        /// <summary>Cards whose clashes are all approved or resolved.</summary>
+        public List<ModelCard> Closed = new List<ModelCard>();
 
         public int Clashes { get { return Cards.Sum(c => c.Card.Clashes); } }
+
+        public int ClosedClashes { get { return Closed.Sum(c => c.Card.Clashes); } }
 
         /// <summary>Less than <see cref="Clashes"/> when some were approved or resolved since the list was saved.</summary>
         public int OpenClashes
@@ -66,7 +70,7 @@ namespace BIMRadar.Mcp.Shared.Clashes
             {
                 bool about = false;
                 var test = new ModelTest { Key = feed.Document + "|" + feed.TestId, Name = feed.Test, LastRun = feed.LastRun, Document = feed.Document, TestId = feed.TestId, Names = feed.Names };
-                foreach (FeedCard card in feed.Cards)
+                foreach (FeedCard card in feed.Cards.Concat(feed.Closed))
                 {
                     var found = new ModelCard { Card = card };
                     foreach (FeedElement e in card.Elements)
@@ -77,7 +81,8 @@ namespace BIMRadar.Mcp.Shared.Clashes
                     }
                     if (found.Here.Count == 0) { continue; }
                     about = true;
-                    test.Cards.Add(found);
+                    // An answer just sent moves the card at once, before Navisworks saves the list again.
+                    (card.Items.Count > 0 && !card.Items.Any(i => CardText.IsOpen(i.Status)) ? test.Closed : test.Cards).Add(found);
                 }
                 if (about) { tests.Add(test); }
             }

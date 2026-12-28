@@ -90,14 +90,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         }
 
         /// <summary>The cards the panel has just made itself.</summary>
-        internal void Save(Document doc, ClashTestEntry test, IList<PanelGroup<ModelItem>> cards)
+        internal void Save(Document doc, ClashTestEntry test, IList<PanelGroup<ModelItem>> cards, IList<PanelGroup<ModelItem>> closed)
         {
             Safe(() =>
             {
                 string name = Name(doc);
                 if (name == null) { return; }
-                ClashFeed feed = ClashFeedBuilder.Build(name, test, cards, new NavisModel(doc), DateTime.UtcNow);
+                ClashFeed feed = ClashFeedBuilder.Build(name, test, cards, new NavisModel(doc), DateTime.UtcNow, closed);
                 feed.Names.AddRange(NavisRules.AssignNames(doc));
+                feed.KeepElements(_store.Load(name, test.Id));
                 _store.Save(feed);
                 _changed.Remove(test.Id);
             });
@@ -125,7 +126,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 IList<PanelClash<ModelItem>> clashes = _reader.Clashes;
                 _reader = null;
                 ClashRulesFile rules = NavisRules.For(_doc).Load();
-                Save(_doc, _test, new PanelRules<ModelItem>(rules.Rules, _test.Name, new NavisSetStore(_doc), new NavisModel(_doc)).Build(clashes));
+                var ruled = new PanelRules<ModelItem>(rules.Rules, _test.Name, new NavisSetStore(_doc), new NavisModel(_doc));
+                Save(_doc, _test, ruled.Build(clashes), ruled.Build(clashes, true));
             });
         }
 

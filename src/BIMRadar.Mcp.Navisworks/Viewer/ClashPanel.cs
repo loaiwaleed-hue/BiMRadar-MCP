@@ -849,7 +849,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (entry != null)
             {
                 // Revit gets the whole test, not the part a click in the Overview left over.
-                _saver.Save(doc, entry, _pick == null || problem != null ? groups : rules.Build(_reader.Clashes));
+                _saver.Save(doc, entry, _pick == null || problem != null ? groups : rules.Build(_reader.Clashes),
+                    problem != null ? PanelGrouping.Build(_reader.Clashes, null, true) : rules.Build(_reader.Clashes, true));
             }
             int open = 0;
             foreach (PanelClash<ModelItem> c in clashes) { if (c.Open) { open++; } }

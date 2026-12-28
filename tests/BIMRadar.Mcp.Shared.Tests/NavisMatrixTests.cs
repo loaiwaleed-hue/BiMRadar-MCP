@@ -412,6 +412,12 @@ namespace BIMRadar.Mcp.Shared.Tests
                     request.ClearanceMm = 50;
                     Func<Dictionary<string, object>> run = () => RunMatrix(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
 
+                    // Left by an earlier project in the same folder: it goes.
+                    ClashRulesFile file = rules.Load();
+                    file.Rules.Priorities.Add(new ClashPriority { Name = "First order" });
+                    file.Rules.Tests.Add(new ClashTestOverride { Test = "Other project", Priority = "First order" });
+                    rules.Save(rules.Load(), file.Rules);
+
                     Dictionary<string, object> result = run();
                     Equal("3 3 0", result["sets"] + " " + result["testsCreated"] + " " + result["testsChanged"], "made");
                     Equal("Architecture-Walls,Structure-Walls,MEP-Ducts-Fittings", string.Join(",", sets.Tree()[0].Children.Select(n => n.Name)), "no slash in a set name");

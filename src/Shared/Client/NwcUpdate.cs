@@ -57,13 +57,14 @@ namespace BIMRadar.Mcp.Shared
         /// The call of export_nwc. Only the file and what to export are given: every other setting is the tool's default,
         /// so this button and the tool cannot drift apart.
         /// </summary>
-        internal static Dictionary<string, object> ExportArguments(string folder, string target, long? viewId)
+        internal static Dictionary<string, object> ExportArguments(string folder, string target, long? viewId, bool links = false)
         {
             var args = new Dictionary<string, object>
             {
                 { "folder", folder }, { "file_name", Path.GetFileName(target) }, { "scope", viewId.HasValue ? "view" : "model" }, { "dry_run", false }
             };
             if (viewId.HasValue) { args["view_id"] = viewId.Value; }
+            if (links) { args["export_links"] = true; }
             return args;
         }
     }

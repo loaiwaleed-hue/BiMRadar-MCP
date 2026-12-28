@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed after the first live use (#126)
+- Revit Clashes pane: an **Overview** page (status, priority, assigned, tests to open); **Open / Closed** cards, so a clash resolved by mistake can be opened again; **Undo** for the last status or assignee; a click on item 1 or 2 selects it in the model.
+- **Element deleted**: a clash solved by deleting an element says so in Revit; the Navisworks overview calls such an item Missing instead of Unknown.
+- Revit clash view: the clashing elements stand out more, lines and drawings are hidden; a baluster is shown as its railing. The Show rebar box is gone.
+- **Include linked models** when the NWC is exported (off by default).
+- Priorities: only those the current matrix, a rule or a test uses. Creating tests from a matrix removes those of an earlier project from the rules file.
+- The Navisworks panel warns when the tests are in a file that is not an NWF.
+
 ### Fixed (run clashes from Revit)
 - With an empty Navisworks open, **Run clashes** exports the NWC and opens it there instead of stopping. The first time, a 3D view with "navis" in its name is offered.
 

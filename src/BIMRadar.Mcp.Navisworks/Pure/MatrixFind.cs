@@ -635,6 +635,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     if (known.Files.Count > 0) { find.Files = known.Files.ToList(); }
                 }
             }
+            // An earlier choice of a parameter that no model has gives way to the one the models do have.
+            if (!find.RuleOnly && !string.IsNullOrEmpty(find.Parameter) && !string.IsNullOrEmpty(suggested.Parameter)
+                && suggested.Models != null && !suggested.Models.Any(m => m.Tabs.ContainsKey(find.Parameter)))
+            {
+                find.Parameter = suggested.Parameter;
+            }
             find.Code = element.Value;
             find.Models = suggested.Models;
             return find;

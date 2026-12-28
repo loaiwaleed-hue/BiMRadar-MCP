@@ -43,6 +43,26 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             }
         }
 
+        private static System.Reflection.PropertyInfo _current;
+        private static bool _unreadable;
+
+        /// <summary>The clash selected in the window, or null.</summary>
+        internal static object Selected()
+        {
+            if (_unreadable) { return null; }
+            try
+            {
+                _current = _current ?? HostMember.Static(CurrentIssue, "CurrentIssue"); // not there until the window was used
+                return _current == null || !_current.CanRead ? null : _current.GetValue(null, null);
+            }
+            catch (Exception ex)
+            {
+                _unreadable = true;
+                Logger.Error("nw", "Following Clash Detective does not work in this Navisworks: " + ex);
+                return null;
+            }
+        }
+
         /// <summary>The results list of the open window, or null.</summary>
         private static object Results()
         {

@@ -17,7 +17,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Fixed after the first live use (3D view)
 - Navisworks: a clicked card is zoomed to by its box; before, the camera could stay far away and the view was empty. Hidden elements are said.
 - Navisworks: **Show all** shows all clashes of the test in red and green; **Reset view** takes the colours off and shows the whole model.
-- Revit: two sliders, for how solid the clash elements are and how faint everything around them is; both are remembered.
+- Revit: **View settings** (closed until opened) with two sliders: the red and green elements from see-through to really solid, and everything else from hidden to solid. Also there: the size of the section box, and colours by priority. All are remembered.
+- Report: the picture call now fits Navisworks 2024 (it needs one more argument), and when there are none the window says why.
+- Revit: when a report cannot be made, a window says why. A test saved from several Navisworks files is listed once, from the newest.
+- Navisworks: a clash clicked in Clash Detective opens its card with the BIMRadar view; the camera is always upright.
 
 ### Changed (report dashboard, second round, #130; not yet run live)
 - Clash report: a tile per status; new and open per week with a week filter; clash type (clearance with its distance) by priority; rings for status and discipline pair; a sortable table of all tests with totals, also those without clashes.

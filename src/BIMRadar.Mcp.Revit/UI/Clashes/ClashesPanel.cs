@@ -206,7 +206,12 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             if (app.ActiveUIDocument == null) { return "No model is open."; }
             Tell(app.ActiveUIDocument.Document);
             List<object> first = show.First, second = show.Second;
-            var args = new Dictionary<string, object> { { "dry_run", false }, { "surroundings", (long)show.Surroundings }, { "items", (long)show.Items } };
+            var args = new Dictionary<string, object> { { "dry_run", false }, { "surroundings", (long)show.Surroundings }, { "items", (long)show.Items }, { "around_mm", (long)show.AroundMm } };
+            bool byPriority = show.ByPriority && show.Colors != null && show.Colors.Count > 0;
+            if (byPriority)
+            {
+                args["colors"] = show.Colors.Select(c => (object)new Dictionary<string, object> { { "color", c.Color }, { "elements", c.Ids } }).ToList();
+            }
             if (first.Count > 0) { args["item1"] = first; }
             if (second.Count > 0) { args["item2"] = second; }
             if (show.Everything) { args["whole_box"] = true; }
@@ -222,7 +227,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 object warnings, problem;
                 if (reply.TryGetValue("warnings", out warnings)) { missing = "\nSome elements were not found; they were deleted or changed since the last run."; }
                 if (reply.TryGetValue("openProblem", out problem)) { return "The view is ready but did not open: " + problem; }
-                return "Red and green are the clashing elements. Ctrl+Z takes the view back." + missing;
+                return (byPriority ? "Item 1 has the colour of its priority, item 2 a lighter one." : "Red and green are the clashing elements.") + " Ctrl+Z takes the view back." + missing;
             }
             catch (RpcException ex)
             {

@@ -99,7 +99,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 var feeds = new[] { Feed("a.nwf", "t1", "Test 1", 5, mixed, other, own), Feed("a.nwf", "t2", "MEP only", 4, other), Feed(@"C:\j\b.nwf", "t9", "test 1", 3, own) };
 
                 List<ModelTest> found = ClashesForModel.Find(feeds, "STR_detached", "", "me");
-                Equal("Test 1 (a.nwf),test 1 (b.nwf)", string.Join(",", found.Select(t => t.Name)), "tests about this model; the same name is told apart");
+                Equal("Test 1", string.Join(",", found.Select(t => t.Name)), "tests about this model; the same test of an older file is left out");
                 Equal("mixed,own", string.Join(",", found[0].Cards.Select(c => c.Card.Key)), "cards");
                 ModelCard card = found[0].Cards[0];
                 Equal(WallUniqueId, card.Ids(true).Single(), "red: this model's element");

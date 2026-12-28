@@ -162,6 +162,12 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             return null;
         }
 
+        public string SelectedInHost()
+        {
+            var item = ClashDetectiveLink.Selected() as SavedItem;
+            return item == null ? null : Id(item, null);
+        }
+
         public void SetStatus(ClashResultEntry entry, string status)
         {
             var value = (ClashResultStatus)Enum.Parse(typeof(ClashResultStatus), status);

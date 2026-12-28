@@ -257,6 +257,14 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 .Concat(MatrixSuggestions.Names(_matrix)).ToList();
             Probe(names, known.Where(f => f != null).Select(f => f.Tab), () =>
             {
+                // The codes can be in a property the matrix does not name: then it is used like a named one.
+                if (_detected != null && MatrixSuggestions.ParameterOf(_matrix, _models) == null && !_matrix.Parameters.Contains(_detected, StringComparer.OrdinalIgnoreCase))
+                {
+                    _matrix.Parameters.Insert(0, _detected);
+                    _notes.Text = "The models hold codes of this matrix in '" + _detected + "': it is used to find the elements." + Environment.NewLine + _notes.Text;
+                    Suggest(keep);
+                    return;
+                }
                 List<MatrixFind> suggested = MatrixSuggestions.For(_matrix, _models);
                 _finds = suggested.Select((f, i) => MatrixSuggestions.Remembered(known[i], f, _matrix.Elements[i])).ToList();
                 FillList();
@@ -288,7 +296,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             IEnumerable<string> tabs = MatrixSuggestions.ParameterTabs.Concat(moreTabs).Concat(selected).Concat(_models.SelectMany(m => m.Tabs.Values));
             _probe = new MatrixProbe<ModelItem>(models, wanted, tabs.Where(t => t != "Item").ToList(),
                 (model, tab, property) => roots[model] == null ? Enumerable.Empty<ModelItem>() : _model.FindHavingPropertyIn(roots[model], tab, property),
-                _model.Properties);
+                _model.Properties, _matrix.Elements.Select(e => e.Code));
+            _detected = null;
             _probing = models.Count;
             // Taken over only when all of them were looked at.
             _probed = () =>
@@ -304,10 +313,14 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Summarize();
         }
 
+        /// <summary>The property in which the last look found codes of the matrix, or null.</summary>
+        private string _detected;
+
         private void ProbeOne()
         {
             if (_probe.Step()) { Summarize(); return; }
             _count.Stop();
+            _detected = _probe.Detected;
             _probe = null;
             _probed();
         }
@@ -607,11 +620,33 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
         }
 
+        /// <summary>One category for one element, picked in the Not found window.</summary>
+        private void ChooseCategory(int element, string category)
+        {
+            MatrixFind before = _finds[element];
+            string parameter = before.Parameter ?? MatrixSuggestions.ParameterOf(_matrix, _models);
+            MatrixFind next = MatrixFind.Chosen(before, new[] { category }, null, parameter, parameter != null && !before.RuleOnly);
+            next.Code = _matrix.Elements[element].Value;
+            next.Models = _models;
+            _finds[element] = next;
+            Changed(new[] { element });
+        }
+
+        /// <summary>What an element finds now; null while it is counted.</summary>
+        private string Outcome(int element)
+        {
+            if (_errors[element] != null) { return "The search failed: " + _errors[element]; }
+            if (!_counts[element].HasValue) { return null; }
+            int n = _counts[element].Value;
+            return n == 0 ? _finds[element].How(_in[element]) + ": finds nothing in the loaded models."
+                : _finds[element].How(_in[element]) + ": " + n.ToString("N0", CultureInfo.CurrentCulture) + " found. Press Create in the matrix window to update the set.";
+        }
+
         private void ShowNotFound()
         {
             if (!Ready()) { return; }
             string ignored;
-            using (var window = new MatrixNotFoundWindow(_scale, MatrixNotFound.Of(Request(out ignored)), _memory.File)) { window.ShowDialog(this); }
+            using (var window = new MatrixNotFoundWindow(_scale, MatrixNotFound.Of(Request(out ignored)), _memory.File, Categories().Names, ChooseCategory, Outcome)) { window.ShowDialog(this); }
         }
 
         private void Create()

@@ -17,7 +17,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
         private static readonly Dictionary<string, string> Synonyms = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "speciality", "specialty" }, { "acce", "accessory" }, { "acc", "accessory" }, { "accs", "accessory" }, { "furnishing", "furniture" },
-            { "beam", "framing" }, { "footing", "foundation" }, { "equipments", "equipment" }, { "caseworks", "casework" }, { "stair", "stair" }, { "duct", "duct" }
+            { "beam", "framing" }, { "footing", "foundation" }, { "equipments", "equipment" }, { "caseworks", "casework" }, { "sanitary", "plumbing" }, { "stair", "stair" }, { "duct", "duct" }
         };
 
         private sealed class Words
@@ -25,6 +25,8 @@ namespace BIMRadar.Mcp.Shared.Matrix
             internal int Index;
             internal string First;
             internal HashSet<string> All;
+            /// <summary>The words of each part of a name such as "Casework-Fixed furniture".</summary>
+            internal List<HashSet<string>> Parts;
         }
 
         private readonly List<Words> _elements = new List<Words>();
@@ -37,7 +39,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
                 MatrixElement e = matrix.Elements[i];
                 if (disciplines != null && e.Discipline != null && !disciplines.Contains(e.Discipline, StringComparer.OrdinalIgnoreCase)) { continue; }
                 List<string> words = Split(e.Name);
-                if (words.Count > 0) { _elements.Add(new Words { Index = i, First = words[0], All = new HashSet<string>(words) }); }
+                if (words.Count > 0) { _elements.Add(new Words { Index = i, First = words[0], All = new HashSet<string>(words), Parts = (e.Name ?? "").Split('-', '/', '&', ',', '+').Select(p => new HashSet<string>(Split(p))).Where(p => p.Count > 0).ToList() }); }
             }
         }
 
@@ -58,6 +60,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
 
         private static bool Fits(Words e, List<string> category)
         {
+            if (e.Parts.Any(p => p.SetEquals(category))) { return true; }
             int shared = category.Count(e.All.Contains);
             if (shared == category.Count) { return shared * 2 >= e.All.Count(w => !Extras.Contains(w)) || e.All.Count <= 2; }
             // "Duct Accessories" for "Ducts & fittings".
@@ -81,7 +84,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
         {
             var list = new List<string>();
             var word = new System.Text.StringBuilder();
-            foreach (char c in (text ?? "") + " ")
+            foreach (char c in Spaced(text) + " ")
             {
                 if (char.IsLetter(c)) { word.Append(char.ToLowerInvariant(c)); continue; }
                 if (word.Length == 0) { continue; }
@@ -90,6 +93,20 @@ namespace BIMRadar.Mcp.Shared.Matrix
                 if (w.Length > 1 && !Filler.Contains(w) && !list.Contains(w)) { list.Add(w); }
             }
             return list;
+        }
+
+        /// <summary>"MechanicalEquipment" as "Mechanical Equipment"; "HVACDucts" stays, its border is not clear.</summary>
+        private static string Spaced(string text)
+        {
+            var s = new System.Text.StringBuilder();
+            char before = ' ';
+            foreach (char c in text ?? "")
+            {
+                if (char.IsUpper(c) && char.IsLower(before)) { s.Append(' '); }
+                s.Append(c);
+                before = c;
+            }
+            return s.ToString();
         }
 
         private static string Single(string w)

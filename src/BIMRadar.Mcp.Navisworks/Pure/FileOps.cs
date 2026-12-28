@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
 using BIMRadar.Mcp.Shared;
 
 namespace BIMRadar.Mcp.Navisworks.Pure
@@ -43,7 +42,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     /// <summary>
     /// open_file and append_files. They do not go through the WriteRunner: Navisworks loads files outside any
     /// transaction and nothing here can be undone, so the runner's undo step would be a false promise. Same rules
-    /// otherwise: dry_run true by default, the write switch, a confirmation and an audit line. Main thread only.
+    /// otherwise: dry_run true by default, the write switch and an audit line. A question only when something loaded
+    /// is replaced or reloaded; appending and opening into an empty window lose nothing. Main thread only.
     /// </summary>
     public sealed class FileOps
     {
@@ -72,11 +72,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public const string OpenDescription =
             "Opens one NWC, NWD, NWF, RVT or DWG file, REPLACING everything loaded in Navisworks. Needs a full path to an existing file. "
-            + "Irreversible: asks the user to confirm in Navisworks when something is loaded. Returns the loaded models.";
+            + "Irreversible: asks the user to confirm in Navisworks when something is loaded (not when nothing is). Returns the loaded models.";
 
         public const string AppendDescription =
             "Appends NWC, NWD, NWF, RVT or DWG files to the open Navisworks document, in the order given. Needs full paths to existing files. "
-            + "Irreversible: asks the user to confirm in Navisworks. A file Navisworks refuses is reported and the others still load. Returns the loaded models.";
+            + "Irreversible, but no question is asked: appending loses nothing that is loaded. A file Navisworks refuses is reported and the others still load. Returns the loaded models.";
 
         public const string PermissionText =
             " dry_run defaults to true: the call only lists the files and their sizes. Applying needs the switch 'Allow changes to the model'. "
@@ -113,7 +113,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public const string UpdateDescription =
             "Brings one NWC up to date in the open Navisworks document: refreshes it when it is loaded, else appends it (opens it "
             + "when nothing is open). Never loads it twice. Refused while an NWD is open. dry_run defaults to true. Applying needs "
-            + "the switch 'Allow changes to the model'. IRREVERSIBLE: asks the user in Navisworks before a refresh or an append.";
+            + "the switch 'Allow changes to the model'. IRREVERSIBLE: asks the user in Navisworks only before a refresh; "
+            + "appending and opening into an empty window do not ask.";
 
         public static Dictionary<string, object> UpdateSchema()
         {
@@ -189,10 +190,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 throw new RpcException(ErrorCodes.Disabled, denied);
             }
 
-            // As open_file: opening into an empty window loses nothing.
-            if (step != Step.Open && !_confirm.Confirm("BIMRadar: confirm irreversible action",
-                (step == Step.Refresh ? "Refresh the open document to reload:" : "Append to the open document:") + "\n  " + path + "\n\n"
-                + (step == Step.Refresh ? SaveOps.RefreshWarning + " " : "") + NoUndo + "\n\nContinue?"))
+            // Only a refresh replaces what is loaded; appending and opening into an empty window lose nothing.
+            if (step == Step.Refresh && !_confirm.Confirm("BIMRadar: confirm irreversible action",
+                "Refresh the open document to reload:\n  " + path + "\n\n" + SaveOps.RefreshWarning + " " + NoUndo + "\n\nContinue?"))
             {
                 string cancelled = "Cancelled by the user in Navisworks; nothing was loaded.";
                 Log(model, UpdateName, args, false, "cancelled", cancelled);
@@ -342,8 +342,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 throw new RpcException(ErrorCodes.Disabled, denied);
             }
 
-            // Opening into an empty window loses nothing, so there is nothing to confirm.
-            if ((append || hasContent) && !_confirm.Confirm("BIMRadar: confirm irreversible action", Question(append, files)))
+            // Only opening over loaded content loses anything.
+            if (!append && hasContent && !_confirm.Confirm("BIMRadar: confirm irreversible action",
+                "Replace what is loaded with:\n  " + files[0].Key + "\n\n" + UnsavedWarning + " " + NoUndo + "\n\nContinue?"))
             {
                 string cancelled = "Cancelled by the user in Navisworks; nothing was loaded.";
                 Log(model, tool, args, false, "cancelled", cancelled);
@@ -431,18 +432,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 if (seen.Add(info.FullName)) { files.Add(new KeyValuePair<string, long>(info.FullName, info.Length)); }
             }
             return files;
-        }
-
-        private static string Question(bool append, IList<KeyValuePair<string, long>> files)
-        {
-            var sb = new StringBuilder();
-            sb.Append(append ? "Append " + files.Count + " file(s) to the open document:" : "Replace what is loaded with:").Append('\n');
-            for (int i = 0; i < files.Count && i < 10; i++) { sb.Append("  ").Append(files[i].Key).Append('\n'); }
-            if (files.Count > 10) { sb.Append("  ... and ").Append(files.Count - 10).Append(" more\n"); }
-            sb.Append('\n');
-            if (!append) { sb.Append(UnsavedWarning).Append(' '); }
-            sb.Append(NoUndo).Append("\n\nContinue?");
-            return sb.ToString();
         }
 
         private static IList<object> Models(IFileStore store)

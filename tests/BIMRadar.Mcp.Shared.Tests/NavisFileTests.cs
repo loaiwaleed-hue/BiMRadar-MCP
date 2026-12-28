@@ -68,7 +68,7 @@ namespace BIMRadar.Mcp.Shared.Tests
 
         private static void RegisterNavisworksFiles()
         {
-            Add("update_nwc: nothing open opens without asking; not loaded appends and loaded refreshes, both after a Yes", () =>
+            Add("update_nwc: opening and appending do not ask; only a refresh waits for a Yes", () =>
             {
                 string a = NewFile(TempDir(), "a.nwc");
                 var confirm = new CountingConfirm();
@@ -77,6 +77,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(0, confirm.Asked, "empty document");
                 var other = new FakeNwc { Document = "C:\\p\\all.nwf" };
                 Equal("appended", Update(other, confirm, a)["action"], "append");
+                Equal(0, confirm.Asked, "appending loses nothing");
                 var loaded = new FakeNwc();
                 loaded.Loaded.Add(new LoadedFile { FileName = a, SourceFileName = "C:\\p\\a.rvt" });
                 var r = Update(loaded, confirm, a);
@@ -84,7 +85,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(a, r["file"], "file");
                 True(((string)r["note"]).Contains("cannot check"), "claims no more than it knows");
                 Equal("open,append,refresh", string.Join(",", empty.Done.Concat(other.Done).Concat(loaded.Done)), "one call each");
-                Equal(2, confirm.Asked, "asked for append and refresh");
+                Equal(1, confirm.Asked, "asked for the refresh only");
                 confirm.Yes = false;
                 Throws<RpcException>(() => Update(loaded, confirm, a));
                 Equal(1, loaded.Done.Count, "No does nothing");
@@ -205,7 +206,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(0, store.Calls, "nothing loaded");
             });
 
-            Add("files: open asks only when something is loaded and always warns then; append always asks; No loads nothing", () =>
+            Add("files: only opening over loaded content asks and warns; appending never does; No loads nothing", () =>
             {
                 string dir = TempDir();
                 string a = NewFile(dir, "a.nwd"), b = NewFile(dir, "b.nwc");
@@ -218,11 +219,12 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(((List<object>)preview["warnings"]).Contains(FileOps.UnsavedWarning), "warns");
                 confirm.Yes = false;
                 Throws<RpcException>(() => Files(store, false, confirm, A("path", b, "dry_run", false)));
-                Throws<RpcException>(() => Files(store, true, confirm, A("paths", L(b), "dry_run", false)));
-                Equal(2, confirm.Asked, "asked twice");
+                Equal(1, confirm.Asked, "open over content");
                 Equal(a, store.Loaded.Single(), "unchanged");
-                Throws<RpcException>(() => Files(new FakeFiles(), true, confirm, A("paths", L(b), "dry_run", false)));
-                Equal(3, confirm.Asked, "append asks on an empty document too");
+                Files(store, true, confirm, A("paths", L(b), "dry_run", false));
+                Files(new FakeFiles(), true, confirm, A("paths", L(b), "dry_run", false));
+                Equal(1, confirm.Asked, "append never asks, with or without content");
+                Equal(2, store.Loaded.Count, "appended although the answer would be No");
             });
 
             Add("files: a refused file is reported and the others load; all refused is an error", () =>

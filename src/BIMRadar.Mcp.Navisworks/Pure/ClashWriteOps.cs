@@ -150,9 +150,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
     /// <summary>
     /// run_clash_test. Running replaces the test's results and it is not known whether Undo brings them back, so it
-    /// is treated as irreversible: the preview says so and the user confirms in Navisworks.
+    /// is marked irreversible and the preview says so. No question: status, comments and assignments of the clashes
+    /// were kept on a new run when tried live.
     /// </summary>
-    public sealed class RunClashTestOp<T> : ClashWriteOp<T> where T : class
+    public sealed class RunClashTestOp<T> : ClashWriteOp<T>, IAsksBeforeLoss where T : class
     {
         public const string RunWarning =
             "Running a test replaces its results. It may NOT be possible to undo this; save a copy of the file first if the current results matter.";
@@ -160,6 +161,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public override string Name { get { return "run_clash_test"; } }
         public override string ActionTitle { get { return "Run clash test"; } }
         public override bool Irreversible { get { return true; } }
+        public string LossQuestion(Plan plan) { return null; }
 
         /// <summary>The project's clash rules: where 'priority' and 'responsible' of a test are kept.</summary>
         public ClashRulesStore Rules;

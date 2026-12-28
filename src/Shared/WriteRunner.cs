@@ -36,6 +36,16 @@ namespace BIMRadar.Mcp.Shared
         IList<FailureNote> Errors { get; }
     }
 
+    /// <summary>
+    /// Optional on an <see cref="IWriteOp{TCtx}"/>: the op says itself whether to ask, so that a question is put only when
+    /// something can really be lost. An op without it is asked about when it is Irreversible.
+    /// </summary>
+    public interface IAsksBeforeLoss
+    {
+        /// <summary>What can be lost, in words for the user; null = do not ask.</summary>
+        string LossQuestion(Plan plan);
+    }
+
     public interface IConfirm
     {
         /// <summary>Asks the user (on Revit's thread). False = declined.</summary>
@@ -51,7 +61,7 @@ namespace BIMRadar.Mcp.Shared
 
     /// <summary>
     /// The one path every model change takes: gate check, plan, preview or apply inside one named, assimilated
-    /// group (one Ctrl+Z), full rollback on any failure, confirmation for irreversible tools, audit log.
+    /// group (one Ctrl+Z), full rollback on any failure, confirmation for irreversible tools (or as the op says, see IAsksBeforeLoss), audit log.
     /// </summary>
     public sealed class WriteRunner<TCtx>
     {
@@ -167,11 +177,14 @@ namespace BIMRadar.Mcp.Shared
                 return none;
             }
 
-            foreach (WriteStep<TCtx> step in steps)
+            for (int i = 0; i < steps.Count; i++)
             {
-                if (!step.Op.Irreversible) { continue; }
-                bool ok = _confirm.Confirm("BIMRadar: confirm irreversible action",
-                    "'" + step.Op.Name + "' cannot be undone with Ctrl+Z.\n\n" + undoAction + "\n\nContinue?");
+                IWriteOp<TCtx> op = steps[i].Op;
+                var own = op as IAsksBeforeLoss;
+                string question = own != null ? own.LossQuestion(plans[i])
+                    : op.Irreversible ? "'" + op.Name + "' cannot be undone with Ctrl+Z.\n\n" + undoAction : null;
+                if (question == null) { continue; }
+                bool ok = _confirm.Confirm("BIMRadar: confirm irreversible action", question + "\n\nContinue?");
                 if (!ok)
                 {
                     string msg = "Cancelled by the user in " + _host + "; nothing was changed.";

@@ -275,7 +275,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 ArgumentCheck.Check(ViewpointSchemas.Clash(), A("pairs", L(A("item1", "a", "item2", "b")), "dry_run", true));
             });
 
-            Add("save_file: default path, preview writes nothing, apply confirms and reports the size", () =>
+            Add("save_file: default path, preview writes nothing, a new file is saved without a question", () =>
             {
                 string dir = TempDir(), target = Path.Combine(dir, "exports");
                 var store = new FakeSave();
@@ -287,9 +287,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(ErrorCodes.Disabled, Throws<RpcException>(() => Saver(target, McpSettings.Closed(null, null)).Save(store, A("dry_run", false))).Code, "refused");
 
                 confirm.Yes = false;
-                Throws<RpcException>(() => Saver(target, null, confirm).Save(store, A("dry_run", false)));
-                Equal(0, store.Saved.Count, "cancelled");
-                var done = Saver(target).Save(store, A("format", "nwf", "dry_run", false));
+                var done = Saver(target, null, confirm).Save(store, A("format", "nwf", "dry_run", false));
+                Equal(0, confirm.Asked, "nothing to lose");
                 Equal(Path.Combine(target, "Tower.nwf"), store.Saved.Single(), "nwf");
                 Equal(11L, done["bytes"], "bytes");
             });
@@ -304,6 +303,9 @@ namespace BIMRadar.Mcp.Shared.Tests
                     .Message.Contains("Overwriting files is disabled"), "switch");
                 Equal(false, Saver(dir, writesOnly).Save(store, A("path", path, "overwrite", true))["canApply"], "preview says so");
                 Equal(0, store.Saved.Count, "nothing");
+                var no = new Answer { Yes = false };
+                Throws<RpcException>(() => Saver(dir, null, no).Save(store, A("path", path, "overwrite", true, "dry_run", false)));
+                Equal("1 0", no.Asked + " " + store.Saved.Count, "replacing a file is asked about");
                 Saver(dir).Save(store, A("path", path, "overwrite", true, "dry_run", false));
                 Equal("new content", File.ReadAllText(path), "replaced");
 
@@ -335,6 +337,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(true, Saver("x", null, confirm).Refresh(store, A())["dryRun"], "preview");
                 Equal(0, store.Refreshes + confirm.Asked, "nothing");
                 Throws<RpcException>(() => Saver("x", null, confirm).Refresh(store, A("dry_run", false)));
+                Equal(1, confirm.Asked, "a refresh is asked about");
                 Throws<RpcException>(() => Saver("x", McpSettings.Closed(null, null)).Refresh(store, A("dry_run", false)));
                 Equal(0, store.Refreshes, "nothing");
                 var done = Saver("x").Refresh(store, A("dry_run", false));

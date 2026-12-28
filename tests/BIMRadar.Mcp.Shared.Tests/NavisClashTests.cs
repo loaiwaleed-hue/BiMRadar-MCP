@@ -228,7 +228,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Throws<RpcException>(() => RunClashOp(store, new CommentClashOp<Node>(), CA("result_ids", L("r1"), "comment", "  ")));
             });
 
-            Add("clash: run test previews with the undo warning and needs the user's confirmation", () =>
+            Add("clash: run test previews with the undo warning and runs without a question", () =>
             {
                 FakeModel m;
                 var store = SampleClashes(out m);
@@ -237,11 +237,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(((List<object>)preview["warnings"]).Cast<string>().Any(w => w.Contains("NOT be possible to undo")), "warned");
 
                 var no = new Answer { Yes = false };
-                Throws<RpcException>(() => RunClashOp(store, new RunClashTestOp<Node>(), CA("test", "t1", "dry_run", false), null, no));
-                Equal(1, no.Asked, "asked");
-                Equal(0, store.Calls.Count, "not run");
-
-                var done = RunClashTestOp<Node>.Tidied(RunClashOp(store, new RunClashTestOp<Node>(), CA("test", "t1", "dry_run", false)));
+                var done = RunClashTestOp<Node>.Tidied(RunClashOp(store, new RunClashTestOp<Node>(), CA("test", "t1", "dry_run", false), null, no));
+                Equal(0, no.Asked, "no question: review work is kept");
                 Equal("run t1", store.Calls.Single(), "ran");
                 True(!((string)done["note"]).Contains("Ctrl+Z"), "no clean-undo promise");
                 Throws<RpcException>(() => RunClashOp(store, new RunClashTestOp<Node>(), CA()));

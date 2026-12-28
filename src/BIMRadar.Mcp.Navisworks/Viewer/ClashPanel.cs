@@ -837,7 +837,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 _summary.Text = "Running the test\u2026";
                 _detail.Text = "";
                 Refresh();
-                // Irreversible: the runner asks the user to confirm.
+                // No question: the review work of the clashes is kept on a new run.
                 NavisWrites.Run<IClashStore<ModelItem>>(doc, ClashLoader.Store(doc), new RunClashTestOp<ModelItem>(),
                     new Dictionary<string, object> { { "test", test }, { "dry_run", false } });
             }

@@ -9,7 +9,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
     /// <summary>The clash tools. Found by name by ClashLoader in the main plugin.</summary>
     internal static class ClashToolSet
     {
-        /// <summary>Below the server's 45 s; running tests and confirming takes longer than a read.</summary>
+        /// <summary>Below the server's 45 s; running tests takes longer than a read.</summary>
         private const int RunTimeoutMs = 40000;
 
         /// <summary>For the Clashes panel (found by name by ClashLoader).</summary>

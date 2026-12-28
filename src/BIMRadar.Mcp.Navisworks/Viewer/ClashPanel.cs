@@ -84,7 +84,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private bool _ruled, _attention;
 
         private readonly FeedSaver _saver;
-        private int _ticks;
+        private int _ticks, _runsSeen;
         private PanelReader<ModelItem> _reader;
         private IList<ClashTestEntry> _entries = new List<ClashTestEntry>();
         private string _documentKey;
@@ -323,7 +323,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 if (!_stepping && (!PaneShown() || Key(Current()) != _documentKey)) { EndRun(); }
                 return;
             }
-            if (!PaneShown())
+            FeedWatch.PanelShown = PaneShown();
+            if (!FeedWatch.PanelShown)
             {
                 if (_focus.Active) { ShowAll(); }
                 return;
@@ -331,7 +332,13 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (!_busy && Key(Current()) != _documentKey) { Reload(); return; }
             WatchReplies();
             // A test run in Clash Detective is saved for Revit too, without a click here.
-            if (!_busy && ++_ticks % 5 == 0 && RunSinceRead()) { Reload(); return; }
+            if (!_busy && ++_ticks % 5 == 0)
+            {
+                // While Revit has many tests run, one after the other: once, when it is quiet again.
+                bool quiet = _runsSeen == ClashEdits.RunChanges;
+                _runsSeen = ClashEdits.RunChanges;
+                if (quiet && RunSinceRead()) { Reload(); return; }
+            }
             if (_rulesSeen != ClashRulesStore.Changes) { RegroupIfRead(); } // saved by a tool
             if (!_busy && _onOverview && _overview.RulesChanged) { ShowPage(); }
         }
@@ -369,6 +376,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         /// <summary>The pane is being destroyed: take our colours off.</summary>
         internal void Shutdown()
         {
+            FeedWatch.PanelShown = false;
             _runner.Stop();
             _count.Stop();
             _scan = null;

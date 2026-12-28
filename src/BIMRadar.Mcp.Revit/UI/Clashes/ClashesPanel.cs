@@ -55,7 +55,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _queue = UiActionQueue.TryCreate(route);
             if (_queue == null) { return false; }
             _pane = new ClashesPane(Show, () => _queue.Post(MatrixCodesWindow.Open), () => _queue.Post(NavisworksUpdateWindow.Start),
-                () => _queue.Post(app => NavisworksUpdateWindow.Change(app, app.MainWindowHandle)));
+                () => _queue.Post(app => NavisworksUpdateWindow.Change(app, app.MainWindowHandle)),
+                test => _queue.Post(app => ClashRunWindow.Start(app, test, _queue.Post)));
             return true;
         }
 

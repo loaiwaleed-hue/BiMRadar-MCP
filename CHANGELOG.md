@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (run clashes from Revit, #122; not yet run live)
+- **Run clashes** in the Revit Clashes pane: exports the NWC over the same file, refreshes the Navisworks that has the file open and runs the chosen test, the new and changed tests, or all; with progress and Stop. The new clashes show in Revit, also when the Clashes panel in Navisworks is closed.
+
 ### Added (answer clashes from Revit, #116; not yet run live)
 - On the open card of the Revit Clashes pane: **Status**, **Assign** and **Comment** for all clashes of the card. With the same file open in Navisworks they are written there at once; else they wait, and the Navisworks Clashes panel shows **N answers from Revit** with **Apply** and **Look**. A clash changed or deleted in Navisworks meanwhile is never overwritten without your choice.
 - **Report** in the Revit pane makes the HTML report of the test in the open Navisworks and opens it.

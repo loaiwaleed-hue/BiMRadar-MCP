@@ -16,6 +16,8 @@ namespace BIMRadar.Mcp.Shared
     internal sealed class NavisworksOutcome
     {
         internal string Message;
+        /// <summary>Navisworks has loaded the new NWC.</summary>
+        internal bool Loaded;
         /// <summary>Set when the user has to pick a window; nothing was done yet.</summary>
         internal List<NavisworksChoice> Choices;
     }
@@ -87,10 +89,12 @@ namespace BIMRadar.Mcp.Shared
                 sent = true;
                 Dictionary<string, object> done = Call(client, path, false);
                 string action = Text(done, "action");
-                return Say(action == "refreshed" ? "Navisworks refreshed the model. Check that the change shows there."
+                NavisworksOutcome outcome = Say(action == "refreshed" ? "Navisworks refreshed the model. Check that the change shows there."
                     : action == "appended" ? "Navisworks added the NWC to the open model."
                     : action == "opened" ? "Navisworks opened the NWC."
                     : Text(done, "note") ?? "Navisworks answered without saying what it did. Look at Navisworks.");
+                outcome.Loaded = action == "refreshed" || action == "appended" || action == "opened";
+                return outcome;
             }
             catch (ServerToolException ex)
             {

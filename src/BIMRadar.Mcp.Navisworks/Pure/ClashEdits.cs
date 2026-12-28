@@ -14,6 +14,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public static int Changes { get; private set; }
 
+        private static readonly Dictionary<string, int> Runs = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>Rises with every test run by run_clash_test.</summary>
+        public static int RunChanges { get; private set; }
+
+        internal static void Ran(string testId) { Runs[testId] = ++RunChanges; }
+
+        /// <summary>The tests run after <paramref name="seen"/>.</summary>
+        public static List<string> RanSince(int seen) { return Runs.Where(r => r.Value > seen).Select(r => r.Key).ToList(); }
+
         /// <param name="clashes">Test id and clash id of each changed clash.</param>
         internal static void Raise(IEnumerable<KeyValuePair<string, string>> clashes)
         {

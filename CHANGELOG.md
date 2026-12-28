@@ -7,7 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added (3D model in the clash report)
 - Report window: **3D model of the clashes** (off by default). In the page, **Show in 3D** zooms to a clash: item 1 red, item 2 green, what is around it see-through. The model is inside the HTML file and needs no internet.
-- **Heatmap** in the dashboard: where in plan the clashes are, and the ten worst zones; a click lists them. With the 3D model, **Heatmap in 3D** colours the building from yellow to red and shows the counts of the worst zones.
+- **Heatmap** in the dashboard: where in plan the clashes are, and the ten worst zones; a click lists them. With the 3D model, **Heatmap in 3D** colours the building from yellow to red and shows the counts of the worst zones; opening a clash turns it off.
 
 ### Fixed (clash matrix)
 - The parameter that holds the matrix codes is found by its values, whatever its name, in Navisworks and in Revit.

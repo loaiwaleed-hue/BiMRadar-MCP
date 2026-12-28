@@ -16,7 +16,38 @@ namespace BIMRadar.Mcp.Navisworks
         internal static DisciplineStore DisciplinesFor(Document doc) { return new DisciplineStore(Places(doc)); }
 
         /// <summary>Who a clash can be assigned to: offered in the panel here and, through the clash list, in Revit.</summary>
-        internal static List<string> AssignNames(Document doc) { return DisciplinesFor(doc).Load().Map.Names(); }
+        internal static List<string> AssignNames(Document doc) { return Pure.AssignNames.Offered(Places(doc)); }
+
+        /// <summary>The offered names that can be removed: typed ones, not departments.</summary>
+        internal static List<string> RemovableNames(Document doc) { return Pure.AssignNames.Removable(Places(doc)); }
+
+        /// <summary>Keeps a typed name for the project. Null, or why it could not be kept. Never throws.</summary>
+        internal static string RememberName(Document doc, string name)
+        {
+            try { return Pure.AssignNames.Remember(Places(doc), name); }
+            catch (Exception ex) { return ex.Message; }
+        }
+
+        /// <summary>Takes a name off the list. Null, or why not. Never throws.</summary>
+        internal static string ForgetName(Document doc, string name)
+        {
+            try { return Pure.AssignNames.Forget(Places(doc), name); }
+            catch (Exception ex) { return ex.Message; }
+        }
+
+        /// <summary>Priorities and disciplines for the clash report.</summary>
+        internal static ReportSources<ModelItem> ReportSourcesFor(Document doc)
+        {
+            ClashRulesFile rules = For(doc).Load();
+            return new ReportSources<ModelItem>
+            {
+                Rules = rules.Problem == null ? rules.Rules : null,
+                // A document without a place for rules has none: only a file that is there and unreadable is news.
+                RulesBroken = rules.Problem != null && rules.Exists,
+                Disciplines = DisciplinesFor(doc).Load().Map,
+                Sets = new NavisSetStore(doc)
+            };
+        }
 
         internal static ClashRulesPlaces Places(Document doc)
         {

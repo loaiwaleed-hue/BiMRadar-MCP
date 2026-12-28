@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (Update Navisworks from Revit, #100; not yet run live)
+- **Update Navisworks** in the Clash matrix window and the Clashes pane in Revit: exports the NWC again over the same file and has the open Navisworks load it. No matrix, parameter or AI client needed. The old file stays when the export fails; you are asked once per model before a file is replaced.
+
 ### Added (tests no longer in the matrix, #97; not yet run live)
 - **Tests not in the matrix** in the Matrix window in Navisworks lists the tests BIMRadar made that the matrix no longer has, with their clashes and review work, and deletes the ticked ones after one question. It needs "Allow delete". Search sets stay; tests made by hand are never listed.
 

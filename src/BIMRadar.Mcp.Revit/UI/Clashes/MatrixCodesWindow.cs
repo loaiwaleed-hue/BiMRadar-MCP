@@ -87,6 +87,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private List<Row> _rows = new List<Row>();
         private string _readFor;
         private bool _filling;
+        /// <summary>Set by 'Update Navisworks'; runs once this window is closed, so that nothing modal is in the way.</summary>
+        private NavisworksUpdateWindow.Job _update;
 
         /// <summary>Opens the window and waits until it is closed. API context only. Never throws.</summary>
         internal static void Open(UIApplication app)
@@ -98,7 +100,9 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     TaskDialog.Show(Caption, "Open a project first.");
                     return;
                 }
-                new MatrixCodesWindow(app).ShowDialog();
+                var window = new MatrixCodesWindow(app);
+                window.ShowDialog();
+                if (window._update != null) { NavisworksUpdateWindow.Run(app, window._update); }
             }
             catch (Exception ex)
             {
@@ -165,15 +169,25 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _check = UiTheme.MakeButton("Check model", false, 110);
             _check.ToolTip = "Is the model ready for the export to Navisworks? Changes nothing.";
             _check.Click += (s, e) => Safe(Check);
+            Button update = UiTheme.MakeButton("Update Navisworks", false, 140);
+            update.ToolTip = "Export the NWC again over the same file and load it in the open Navisworks. This window closes.";
+            update.Click += (s, e) => Safe(UpdateNavisworks);
+            Button change = UiTheme.MakeButton("NWC file\u2026", false, 80);
+            change.ToolTip = "Choose another NWC file or 3D view for 'Update Navisworks'";
+            change.Click += (s, e) => Safe(() => NavisworksUpdateWindow.Change(_app, new WindowInteropHelper(this).Handle));
             Button close = UiTheme.MakeButton("Close", false, 90);
             close.IsCancel = true;
             var bottom = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
             DockPanel.SetDock(close, Dock.Right);
             DockPanel.SetDock(_fill, Dock.Right);
             DockPanel.SetDock(_check, Dock.Right);
+            DockPanel.SetDock(update, Dock.Right);
+            DockPanel.SetDock(change, Dock.Right);
             bottom.Children.Add(close);
             bottom.Children.Add(_fill);
             bottom.Children.Add(_check);
+            bottom.Children.Add(update);
+            bottom.Children.Add(change);
             bottom.Children.Add(_summary);
             _replace.Margin = new Thickness(0, 12, 0, 0);
             var foot = new StackPanel();
@@ -468,6 +482,25 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             window.ShowDialog();
         }
 
+        // ------------------------------------------------------------------ to Navisworks
+
+        private void UpdateNavisworks()
+        {
+            // Only what the user chose here: filling is optional, and suggestions are not choices.
+            int open = NwcRules.NotFilled(ToFill().Where(r => r.Fixed).Select(r => new KeyValuePair<string, string>(r.Data.Mixed ? null : r.Data.Current, _matrix.Elements[r.Element].Value)));
+            if (open > 0)
+            {
+                var ask = new TaskDialog(Caption)
+                {
+                    MainInstruction = "Export without your choices?", MainContent = NwcRules.NotFilledText(open),
+                    CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No, DefaultButton = TaskDialogResult.No
+                };
+                if (ask.Show() != TaskDialogResult.Yes) { return; }
+            }
+            _update = NavisworksUpdateWindow.Prepare(_app, new WindowInteropHelper(this).Handle);
+            if (_update != null) { Close(); }
+        }
+
         // ------------------------------------------------------------------ fill
 
         private List<Row> ToFill() { return _rows.Where(r => r.Element >= 0 && !(OnTypes && r.Data.NoType)).ToList(); }
@@ -535,7 +568,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             {
                 Func<string, string, string> line = (key, after) => (int)result[key] == 0 ? "" : "\n" + result[key] + after;
                 text = result["filled"] + (OnTypes ? " types" : " elements") + " filled." + line("keptOtherValue", " kept their other value.") + line("ownedByOthers", " belong to another user and were not changed.")
-                    + line("refused", " could not be written.") + "\n\nNext: export the NWC again over the same file, refresh in Navisworks, and press Matrix in the Clashes panel there.";
+                    + line("refused", " could not be written.") + "\n\nNext: press Update Navisworks, then press Matrix in the Clashes panel there.";
             }
             _readFor = null;
             ParameterChanged();

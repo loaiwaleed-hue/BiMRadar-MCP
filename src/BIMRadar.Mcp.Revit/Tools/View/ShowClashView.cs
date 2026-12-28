@@ -21,7 +21,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
         internal const int MaxElements = 2000;
         private const double SidewaysMm = 2000, UpMm = 1500, NearMm = 3000;
         // Every faded thing in front dims the clashing elements, so it is nearly clear; at 92 the building is no longer readable.
-        private const int GhostTransparency = 88, OldGhostTransparency = 75;
+        internal const int GhostTransparency = 88, MaxGhost = 98;
         // 0 means "as the category", which is faded here. 1 is not used by anything else, so it also marks our own colours.
         private const int SolidTransparency = 1;
 
@@ -33,6 +33,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             internal ElementId Solid;
             internal readonly List<ElementId> First = new List<ElementId>();
             internal readonly List<ElementId> Second = new List<ElementId>();
+            internal int Ghost;
             internal double[] Box; // feet, internal coordinates, with margin
         }
 
@@ -60,6 +61,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 { "item2", Schema.IdList("Elements shown in green.", MaxElements) },
                 { "min_mm", PointSchema("Lowest corner of the box around the clash points, shared coordinates.") },
                 { "max_mm", PointSchema("Highest corner of the box around the clash points, shared coordinates.") },
+                { "surroundings", new Dictionary<string, object> { { "type", "integer" }, { "minimum", 2 }, { "maximum", MaxGhost }, { "description", "How clear everything around the clash is, in percent (default " + GhostTransparency + ")." } } },
                 { "whole_box", Schema.Bool("true: the section box goes around all listed elements (several clashes), not only where item1 and item2 meet.", false) }
             };
         }
@@ -75,10 +77,10 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
         public override Plan BuildPlan(UIApplication app, Dictionary<string, object> args)
         {
             Document doc = RequireDocument(app);
-            Arg.Only(args, new[] { "item1", "item2", "min_mm", "max_mm", "whole_box" });
+            Arg.Only(args, new[] { "item1", "item2", "min_mm", "max_mm", "whole_box", "surroundings" });
             if (doc.IsFamilyDocument) { throw new RpcException(ErrorCodes.ToolFailed, "This works in projects, not in the family editor."); }
 
-            var state = new State();
+            var state = new State { Ghost = Surroundings(args) };
             var plan = new Plan { State = state };
             List<double[]> points = ClashElements.Points(doc, Point(args, "min_mm"), Point(args, "max_mm"));
             List<double[]> first = Collect(doc, args, "item1", state.First, plan, points), second = Collect(doc, args, "item2", state.Second, plan, points);
@@ -122,6 +124,15 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             }
             if (missing > 0) { plan.Warnings.Add(missing + " element(s) of " + key + " are not in this model."); }
             return boxes;
+        }
+
+        private static int Surroundings(Dictionary<string, object> args)
+        {
+            object v = Arg.Get(args, "surroundings");
+            if (v == null) { return GhostTransparency; }
+            // 0 means "not set" in Revit and 1 marks our own colours.
+            if (!(v is long) || (long)v < 2 || (long)v > MaxGhost) { throw new RpcException(ErrorCodes.InvalidParams, "'surroundings' must be a whole number from 2 to " + MaxGhost + "."); }
+            return (int)(long)v;
         }
 
         private static double[] Point(Dictionary<string, object> args, string key)
@@ -178,8 +189,8 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
 
             view.SetSectionBox(new BoundingBoxXYZ { Min = new XYZ(s.Box[0], s.Box[1], s.Box[2]), Max = new XYZ(s.Box[3], s.Box[4], s.Box[5]) });
             view.IsSectionBoxActive = true;
-            if (created) { Dress(doc, view, s.Solid); }
-            else if (view.GetCategoryOverrides(new ElementId(BuiltInCategory.OST_Walls)).Transparency == OldGhostTransparency) { Fade(doc, view, s.Solid); } // made by an older version
+            if (created) { Dress(doc, view, s.Solid, s.Ghost); }
+            else if (view.GetCategoryOverrides(new ElementId(BuiltInCategory.OST_Walls)).Transparency != s.Ghost) { Fade(doc, view, s.Solid, s.Ghost); }
 
             OverrideGraphicSettings red = Paint(s.Solid, new Color(225, 35, 60), new Color(120, 10, 25), SolidTransparency);
             OverrideGraphicSettings green = Paint(s.Solid, new Color(40, 200, 70), new Color(10, 95, 30), SolidTransparency);
@@ -210,7 +221,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
         }
 
         /// <summary>The look of the view: set once, so what the user changes later stays.</summary>
-        private static void Dress(Document doc, View3D view, ElementId solid)
+        private static void Dress(Document doc, View3D view, ElementId solid, int ghost)
         {
             view.DetailLevel = ViewDetailLevel.Fine;
             view.DisplayStyle = DisplayStyle.Shading;
@@ -218,11 +229,11 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             view.AreAnalyticalModelCategoriesHidden = true;
             var dark = new Color(24, 24, 28);
             view.SetBackground(ViewDisplayBackground.CreateGradient(dark, dark, dark));
-            Fade(doc, view, solid);
+            Fade(doc, view, solid, ghost);
         }
 
         /// <summary>Everything nearly clear, and without lines, cameras and drawings, which would stay bright.</summary>
-        private static void Fade(Document doc, View3D view, ElementId solid)
+        private static void Fade(Document doc, View3D view, ElementId solid, int transparency)
         {
             view.AreImportCategoriesHidden = true;
             foreach (BuiltInCategory line in new[] { BuiltInCategory.OST_Lines, BuiltInCategory.OST_Cameras })
@@ -230,7 +241,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 var id = new ElementId(line);
                 if (view.CanCategoryBeHidden(id)) { view.SetCategoryHidden(id, true); }
             }
-            OverrideGraphicSettings ghost = Paint(solid, new Color(150, 150, 155), new Color(95, 95, 100), GhostTransparency);
+            OverrideGraphicSettings ghost = Paint(solid, new Color(150, 150, 155), new Color(95, 95, 100), transparency);
             ghost.SetProjectionLineWeight(1);
             ghost.SetCutLineWeight(1);
             foreach (Category c in doc.Settings.Categories)

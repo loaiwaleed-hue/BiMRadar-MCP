@@ -58,6 +58,29 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(null, builder.Report.Truncation, "all there");
             });
 
+            Add("clash report: test headings, date found, selection-tree paths and deleted elements", () =>
+            {
+                FakeModel m;
+                var store = SampleClashes(out m);
+                store.Clashes["t1"][0].Details.Created = new DateTime(2026, 1, 1, 9, 30, 0);
+                var builder = ReportBuilder(store, m, null, CA(), 100);
+                builder.Read(() => true);
+                Report report = builder.Report;
+                Equal("Walls vs Pipes,Other", string.Join(",", report.Tests.Select(t => t.Name)), "also the test without clashes");
+
+                ReportRow first = report.Rows[0], second = report.Rows[1], third = report.Rows[2];
+                Equal("2026-01-01 09:30", first.Found, "date found");
+                True(first.Path1.Contains(" / ") && !first.Deleted1 && !first.Deleted2, "path");
+                True(!second.Deleted1 && second.Deleted2 && second.Path2 == null, "one side gone");
+                True(third.Deleted1 && third.Deleted2, "both gone");
+
+                var data = (Dictionary<string, object>)Json.Parse(ClashReportPage.Data(report));
+                var heading = (Dictionary<string, object>)((List<object>)data["tests"])[0];
+                Equal("2,0,0,0,1".Length, string.Join(",", (List<object>)heading["c"]).Length, "five counts");
+                var row = (Dictionary<string, object>)((List<object>)data["rows"])[1];
+                True((long)row["ti"] == 0 && row.ContainsKey("g2") && !row.ContainsKey("g1"), "marked in the page");
+            });
+
             Add("clash report: open only and the row limit", () =>
             {
                 FakeModel m;
@@ -85,8 +108,8 @@ namespace BIMRadar.Mcp.Shared.Tests
 
                 string data = ClashReportPage.Data(report);
                 True(data.IndexOfAny(new[] { '<', '>', '&', '\u2028', '\u2029' }) < 0, "escaped");
-                Equal(2, html.Split(new[] { "</script>" }, StringSplitOptions.None).Length - 1, "only the two script ends of the page");
-                True(!html.Contains("<img") && !html.Contains("<!--"), "no markup from data");
+                Equal(3, html.Split(new[] { "</script>" }, StringSplitOptions.None).Length - 1, "only the three script ends of the page");
+                True(!html.Contains("<img src") && !html.Contains("onerror=alert(1)>") && !html.Contains("<!--"), "no markup from data");
                 True(!html.Contains("innerHTML") && !html.Contains("insertAdjacentHTML") && !html.Contains("document.write"), "text only");
                 True(!html.Contains("http://") && !html.Contains("https://") && !html.Contains(" src=\""), "nothing is loaded");
 
@@ -108,6 +131,248 @@ namespace BIMRadar.Mcp.Shared.Tests
                 }
                 finally { Directory.Delete(dir, true); }
             });
+
+            Add("clash history: first report, then new, solved, reopened and gone, against the last report", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var history = new ClashHistory(dir);
+                    var first = history.Report("a.nwf", State(Day(1), "t1", "a:New", "b:Active", "c:Resolved", "d:New"), true);
+                    True(first.Since == null && first.Note == ReportChanges.FirstReport, "first");
+                    Equal(1, first.Trend.Count, "today only");
+
+                    var next = history.Report("a.nwf", State(Day(2), "t1", "a:Approved", "b:Active", "c:Active", "e:New"), true);
+                    Equal(Day(1), next.Since, "since");
+                    Equal("1,1,1,1", next.New + "," + next.Solved + "," + next.Reopened + "," + next.Gone, "new, solved, reopened, gone");
+                    Equal("solved", next.Clashes[ReportChanges.Key("t1", "a")], "a");
+                    Equal("reopened", next.Clashes[ReportChanges.Key("t1", "c")], "c");
+                    Equal("new", next.Clashes[ReportChanges.Key("t1", "e")], "e");
+                    Equal(2, next.Trend.Count, "one per day");
+                    Equal("3,1", next.Trend[0].Open + "," + next.Trend[0].Closed, "first day");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
+            Add("clash history: the same report again the same day still shows the same changes", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var history = new ClashHistory(dir);
+                    history.Report("a.nwf", State(Day(1), "t1", "a:New"), true);
+                    history.Report("a.nwf", State(Day(2), "t1", "a:New", "b:New"), true);
+                    var again = history.Report("a.nwf", State(Day(2).AddHours(1), "t1", "a:New", "b:New"), true);
+                    True(again.Since == Day(1) && again.New == 1, "still against day 1");
+                    var changed = history.Report("a.nwf", State(Day(2).AddHours(2), "t1", "a:Resolved", "b:New"), true);
+                    True(changed.Since == Day(2) && changed.New == 0 && changed.Solved == 1, "against the report of this morning");
+                    var later = history.Report("a.nwf", State(Day(3), "t1", "a:Resolved", "b:New"), true);
+                    True(later.Since == Day(2).AddHours(2) && later.New + later.Solved == 0, "another day, nothing changed");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
+            Add("clash history: a report of one test never counts the others as solved or gone, and is not remembered", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var history = new ClashHistory(dir);
+                    var all = State(Day(1), "t1", "a:New", "b:New");
+                    all.Add(new ClashTestEntry { Id = "t2", Name = "Two" }, Results("x:New", "y:Active"));
+                    history.Report("a.nwf", all, true);
+                    string saved = File.ReadAllText(history.PathOf("a.nwf"));
+
+                    var one = history.Report("a.nwf", State(Day(2), "t1", "a:Resolved", "b:New"), false);
+                    Equal("0,1,0,0", one.New + "," + one.Solved + "," + one.Reopened + "," + one.Gone, "only its own test");
+                    Equal("2,1", one.Trend[0].Open + "," + one.Trend[1].Open, "trend of this test");
+                    Equal(saved, File.ReadAllText(history.PathOf("a.nwf")), "unchanged");
+
+                    var both = State(Day(3), "t1", "a:Resolved", "b:New");
+                    both.Add(new ClashTestEntry { Id = "t2", Name = "Two" }, Results("x:New", "y:Active"));
+                    var next = history.Report("a.nwf", both, true);
+                    Equal("0,1,0,0", next.New + "," + next.Solved + "," + next.Reopened + "," + next.Gone, "against day 1");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
+            Add("clash history: a test made again is matched by name, a removed test is gone, not solved", () =>
+            {
+                var before = State(Day(1), "old-id", "a:New");
+                before.Add(new ClashTestEntry { Id = "t2", Name = "Two" }, Results("x:New", "y:Approved"));
+                var changes = new ReportChanges();
+                ReportChanges.Compare(before, State(Day(2), "new-id", "a:New"), true, changes);
+                Equal("0,0,0,2", changes.New + "," + changes.Solved + "," + changes.Reopened + "," + changes.Gone, "counts");
+            });
+
+            Add("clash history: run counts feed the trend only, days are limited, other documents are apart", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var history = new ClashHistory(dir);
+                    for (int i = 0; i < ClashHistory.MaxDays + 5; i++) { history.RecordCounts("a.nwf", State(Day(0).AddDays(i), "t1", "a:New")); }
+                    var changes = history.Report("a.nwf", State(Day(0).AddDays(300), "t1", "a:New"), true);
+                    True(changes.Since == null, "a run is not a report");
+                    Equal(ClashHistory.MaxDays, changes.Trend.Count, "limited");
+                    Equal(1, history.Report("b.nwf", State(Day(1), "t1", "a:New"), true).Trend.Count, "apart");
+                    True(history.Report(null, State(Day(1), "t1", "a:New"), true).Note.Contains("save"), "never saved");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
+            Add("clash history: a damaged file is put aside and logged, never thrown", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var log = new List<string>();
+                    var history = new ClashHistory(dir, log.Add);
+                    foreach (string bad in new[] { "{", "[]", "{\"version\":9}", "{\"version\":1,\"days\":[{\"t\":\"x\"}],\"reports\":[]}" })
+                    {
+                        Directory.CreateDirectory(dir);
+                        File.WriteAllText(history.PathOf("a.nwf"), bad);
+                        True(history.Report("a.nwf", State(Day(1), "t1", "a:New"), true).Since == null, bad);
+                        True(File.Exists(history.PathOf("a.nwf") + ".damaged"), "kept aside");
+                        File.Delete(history.PathOf("a.nwf"));
+                    }
+                    True(log.Count >= 4, "logged");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
+            Add("clash pictures: most important first, shared by element pair, limits said", () =>
+            {
+                FakeModel m;
+                var store = PictureClashes(out m);
+                var rules = new ClashRuleSet();
+                rules.Priorities.Add(new ClashPriority { Name = "Top" });
+                var builder = ReportBuilder(store, m, new ReportSources<Node> { Rules = rules, Sets = new FakeContents() }, CA(), 100);
+                builder.Read(() => true);
+                Equal(4, builder.Report.Rows.Count, "rows");
+                var camera = new FakeCamera();
+                using (var run = new ReportPictureRun<Node>(builder, camera, 1))
+                {
+                    Equal(1, run.Total, "limit");
+                    while (!run.Finished) { run.Step(() => false); }
+                }
+                // r2 and r4 are one pair; r2 is the deepest open clash.
+                Equal("-1,0,-1,0", string.Join(",", builder.Report.Rows.Select(r => r.Picture)), "shared");
+                Equal("1,1,1", camera.Begun + "," + camera.Taken + "," + camera.Ended, "once each");
+                True(builder.Report.PictureNote.StartsWith("2 of 4 clashes have a picture. A report holds at most 1 different"), builder.Report.PictureNote);
+                var data = (Dictionary<string, object>)Json.Parse(ClashReportPage.Data(builder.Report));
+                var rows = (List<object>)data["rows"];
+                True(!((Dictionary<string, object>)rows[0]).ContainsKey("pi") && (long)((Dictionary<string, object>)rows[1])["pi"] == 0, "index");
+                True(ClashReport.Html(builder.Report).Contains("id=\"pics\">[\"" + Convert.ToBase64String(builder.Report.Pictures[0]) + "\"]<"), "base64");
+            });
+
+            Add("clash pictures: a failing camera still gives the report, and the view is put back", () =>
+            {
+                FakeModel m;
+                var store = PictureClashes(out m);
+                foreach (FakeCamera camera in new[]
+                {
+                    new FakeCamera { FailBegin = true }, new FakeCamera { Fail = true }, new FakeCamera { Jpeg = new byte[] { 1, 2, 3, 4 } }
+                })
+                {
+                    var builder = ReportBuilder(store, m, null, CA(), 100);
+                    builder.Read(() => true);
+                    using (var run = new ReportPictureRun<Node>(builder, camera)) { run.Step(() => true); }
+                    Equal(0, builder.Report.Pictures.Count, "none");
+                    Equal(1, camera.Ended, "put back");
+                    True(builder.Report.PictureNote.Contains("could not be taken"), builder.Report.PictureNote);
+                    True(camera.Taken <= 1, "not tried for every clash");
+                }
+
+                var cancelled = ReportBuilder(store, m, null, CA(), 100);
+                cancelled.Read(() => true);
+                var seen = new FakeCamera();
+                using (var run = new ReportPictureRun<Node>(cancelled, seen)) { run.Step(() => false); }
+                Equal(1, seen.Ended, "put back after Cancel");
+
+                var full = ReportBuilder(store, m, null, CA(), 100);
+                full.Read(() => true);
+                using (var run = new ReportPictureRun<Node>(full, new FakeCamera(), 300, 12)) { while (!run.Finished) { run.Step(() => true); } }
+                Equal(1, full.Report.Pictures.Count, "size limit");
+                True(full.Report.PictureNote.Contains("size limit"), "said");
+            });
+
+            Add("clash export: totals and changes are of all clashes, whatever the filter; pictures only when asked", () =>
+            {
+                FakeModel m;
+                var store = PictureClashes(out m);
+                string dir = TempDir();
+                try
+                {
+                    var camera = new FakeCamera();
+                    var extras = new ReportExtras<Node> { History = new ClashHistory(Path.Combine(dir, "h")), Document = "a.nwf", Camera = camera };
+                    Func<int, Dictionary<string, object>, Dictionary<string, object>> run = (day, args) =>
+                    {
+                        var result = ClashExport<Node>.Run(store, m, new PathCache(), args, ScanBudget.Default(), McpSettings.Closed(null, null), dir,
+                            Day(day), "doc", null, extras);
+                        return PageData(File.ReadAllText((string)result["path"]));
+                    };
+                    run(1, CA("dry_run", false));
+                    Equal(0, camera.Begun, "not asked");
+                    store.Clashes["t1"][0].Entry.Status = "Resolved";
+                    var page = run(2, CA("dry_run", false, "status", L("New", "Active"), "pictures", true));
+                    True(((List<object>)page["rows"]).Count == 2 && camera.Taken > 0, "filtered, with pictures");
+                    var changes = (Dictionary<string, object>)page["changes"];
+                    Equal("1,0", changes["solved"] + "," + changes["gone"], "the filter hides nothing from the history");
+                    var totals = (Dictionary<string, object>)page["totals"];
+                    Equal("4,2", totals["total"] + "," + totals["open"], "totals");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+        }
+
+        private static DateTime Day(int n) { return new DateTime(2026, 12, 1, 14, 10, 0).AddDays(n); }
+
+        private static List<ClashResultEntry> Results(params string[] idStatus)
+        {
+            return idStatus.Select(x => new ClashResultEntry { Id = x.Split(':')[0], Status = x.Split(':')[1] }).ToList();
+        }
+
+        private static HistoryState State(DateTime time, string testId, params string[] idStatus)
+        {
+            var state = new HistoryState { Time = time };
+            state.Add(new ClashTestEntry { Id = testId, Name = "One" }, Results(idStatus));
+            return state;
+        }
+
+        /// <summary>r1, r2 and r4 open, r3 resolved; r2 and r4 are the same two elements, r2 deeper.</summary>
+        private static FakeClashStore PictureClashes(out FakeModel model)
+        {
+            var store = SampleClashes(out model);
+            Node wall = model.RootList[0].Kids[0].Kids[0], pipe = model.RootList[1].Kids[0];
+            var a = store.TestList[0];
+            var list = store.Clashes["t1"];
+            list[1].Details = new ClashDetails<Node> { Distance = -2, Item1 = pipe, Item2 = wall.Kids[0] };
+            list[2].Details = new ClashDetails<Node> { Distance = -3, Item1 = pipe };
+            store.Add(a, "r4").Details = new ClashDetails<Node> { Distance = -1, Item1 = pipe, Item2 = wall.Kids[0] };
+            return store;
+        }
+
+        private sealed class FakeCamera : IPictureCamera<Node>
+        {
+            internal int Begun, Taken, Ended;
+            internal bool FailBegin, Fail;
+            internal byte[] Jpeg = { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2 };
+
+            public void Begin()
+            {
+                Begun++;
+                if (FailBegin) { throw new MissingMethodException("no"); }
+            }
+
+            public byte[] Take(Node first, Node second)
+            {
+                Taken++;
+                if (Fail) { throw new InvalidOperationException("no"); }
+                return Jpeg;
+            }
+
+            public void End() { Ended++; }
         }
     }
 }

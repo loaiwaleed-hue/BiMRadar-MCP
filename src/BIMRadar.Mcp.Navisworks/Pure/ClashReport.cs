@@ -13,6 +13,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Item1, Item1ElementId, Item1UniqueId, Item2, Item2ElementId, Item2UniqueId;
         public string AssignedTo, Comments;
         public string Priority, Discipline1, Discipline2, Level, Grid;
+        /// <summary>Of the test and the result, to match with the history. Equal element keys share a picture.</summary>
+        public string TestId, Id, Key1, Key2;
+        /// <summary>"new", "solved" or "reopened" since the last report; else null.</summary>
+        public string Change;
+        /// <summary>Index in <see cref="Report.Pictures"/>, -1 = none.</summary>
+        public int Picture = -1;
+        /// <summary>When the clash was first found ("yyyy-MM-dd HH:mm"), and the selection-tree paths of the items.</summary>
+        public string Found, Path1, Path2;
+        /// <summary>True when that side has no item any more: the element was deleted from the model.</summary>
+        public bool Deleted1, Deleted2;
         /// <summary>Oldest first.</summary>
         public readonly List<ReportComment> Notes = new List<ReportComment>();
     }
@@ -29,8 +39,17 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Name, Color;
     }
 
+    /// <summary>A test of the report, for its heading. The counts come from <see cref="Report.State"/>.</summary>
+    public sealed class ReportTest
+    {
+        /// <summary>Type is the host's name; Status the host's test status. Tolerance can be null.</summary>
+        public string Id, Name, Type, ToleranceMm, Status;
+    }
+
     public sealed class Report
     {
+        /// <summary>Every test asked for, also those without a listed clash, in their order.</summary>
+        public readonly List<ReportTest> Tests = new List<ReportTest>();
         public string Title = "";
         public string Created = "";
         public readonly List<ReportRow> Rows = new List<ReportRow>();
@@ -38,6 +57,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Truncation;
         /// <summary>What the report could not say, shown in the page.</summary>
         public readonly List<string> Notes = new List<string>();
+        /// <summary>JPEG files taken by <see cref="ReportPictureRun{T}"/>.</summary>
+        public readonly List<byte[]> Pictures = new List<byte[]>();
+        /// <summary>How many clashes have a picture; null when pictures were not asked for.</summary>
+        public string PictureNote;
+        /// <summary>All clashes of the tests in the report, whatever the filter; null when not counted.</summary>
+        public HistoryState State;
+        /// <summary>Null when there is no history.</summary>
+        public ReportChanges Changes;
         /// <summary>In the order of the rules, the most important first.</summary>
         public readonly List<ReportPriority> Priorities = new List<ReportPriority>();
     }
@@ -119,16 +146,19 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     public static class ClashExport<T> where T : class
     {
         public const int MaxRows = 5000;
+        /// <summary>Pictures in a report made by a tool call.</summary>
+        public const int ToolPictures = 60;
 
         public static Dictionary<string, object> Run(IClashStore<T> store, INavisModel<T> model, PathCache cache,
             Dictionary<string, object> args, ScanBudget budget, McpSettings settings, string folder, DateTime now, string documentTitle,
-            ReportSources<T> sources = null)
+            ReportSources<T> sources = null, ReportExtras<T> extras = null)
         {
             bool dryRun = WriteRunner<object>.ParseDryRun(args);
             string format = (ReadArgs.Text(args, "format", false) ?? "html").ToLowerInvariant();
             if (format != "html" && format != "xml") { throw ClashArgs.Bad("'format' must be html or xml."); }
             object v;
             bool overwrite = args != null && args.TryGetValue("overwrite", out v) && v is bool && (bool)v;
+            bool pictures = args != null && args.TryGetValue("pictures", out v) && v is bool && (bool)v;
 
             IList<ClashTestEntry> tests = store.Tests();
             string only = ReadArgs.Text(args, "test", false);
@@ -159,10 +189,65 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             builder.Read(() => true);
             Report report = builder.Report;
             if (report.Truncation != null) { result["note"] = report.Truncation; }
+            if (extras != null && format == "html")
+            {
+                if (pictures) { TakePictures(builder, extras); }
+                ReportHistory.Apply(report, extras.History, extras.Document, only == null);
+                if (report.PictureNote != null) { result["pictures"] = report.PictureNote; }
+            }
 
             ReportFile.Write(path, format == "xml" ? ClashReport.Xml(report) : ClashReport.Html(report), plan.Files[0].Exists);
             result["written"] = report.Rows.Count;
             return result;
+        }
+
+        /// <summary>Navisworks' main thread is held during a tool call: only a few, and not for long.</summary>
+        private static void TakePictures(ClashReportBuilder<T> builder, ReportExtras<T> extras)
+        {
+            if (extras.Camera == null)
+            {
+                builder.Report.PictureNote = "No pictures: they cannot be taken here.";
+                return;
+            }
+            using (var run = new ReportPictureRun<T>(builder, extras.Camera, ToolPictures))
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (!run.Finished)
+                {
+                    if (watch.ElapsedMilliseconds > extras.PictureMs) { run.StopEarly("The time limit for pictures was reached."); }
+                    run.Step(() => false);
+                }
+            }
+            if (builder.Report.Pictures.Count > 0)
+            {
+                builder.Report.PictureNote += " A report made this way has at most " + ToolPictures.ToString(CultureInfo.InvariantCulture)
+                    + "; the Report button in Navisworks takes up to " + ReportPictureRun<T>.MaxPictures.ToString(CultureInfo.InvariantCulture) + ".";
+            }
+        }
+    }
+
+    /// <summary>What only the plugin can give a report: its history, and the camera for pictures.</summary>
+    public sealed class ReportExtras<T> where T : class
+    {
+        public ClashHistory History;
+        /// <summary>The name the history of the document is kept under.</summary>
+        public string Document;
+        public IPictureCamera<T> Camera;
+        public int PictureMs = 30000;
+    }
+
+    public static class ReportHistory
+    {
+        /// <summary>Adds the changes and the trend, and puts "new", "solved" or "reopened" on the rows.</summary>
+        public static void Apply(Report report, ClashHistory history, string document, bool allTests)
+        {
+            if (history == null || report.State == null) { return; }
+            report.Changes = history.Report(document, report.State, allTests);
+            foreach (ReportRow row in report.Rows)
+            {
+                string change;
+                if (report.Changes.Clashes.TryGetValue(ReportChanges.Key(row.TestId, row.Id), out change)) { row.Change = change; }
+            }
         }
     }
 

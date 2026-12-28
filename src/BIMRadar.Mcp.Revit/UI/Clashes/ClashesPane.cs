@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -21,6 +22,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         internal double[] MinMm, MaxMm;
         /// <summary>Cut around all elements, not where the two sides meet.</summary>
         internal bool Everything;
+        /// <summary>How clear the rest is, in percent.</summary>
+        internal int Surroundings;
         /// <summary>A sentence to say when it is shown.</summary>
         internal string Said;
     }
@@ -57,6 +60,10 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private SearchText _words = new SearchText("");
         private ClashShow _last;
         private readonly WrapPanel _actions;
+        private readonly DockPanel _fadeRow;
+        /// <summary>Left: hardly there; right: solid.</summary>
+        private readonly Slider _fade = new Slider { Minimum = 100 - ShowClashView.MaxGhost, Maximum = 98, SmallChange = 2, LargeChange = 10 };
+        private readonly DispatcherTimer _fadeWait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         /// <summary>Cards with an element that is not in the model any more, and which item it is.</summary>
         private Dictionary<string, string> _gone = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -174,6 +181,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             actions.Children.Add(_report);
             _actions = actions;
             top.Children.Add(actions);
+            _fadeRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0), ToolTip = "How strongly everything around the clash is shown" };
+            TextBlock fade = Text("Surroundings", 12, Muted, false);
+            fade.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(fade, Dock.Left);
+            _fadeRow.Children.Add(fade);
+            _fade.Value = 100 - LoadFade();
+            _fadeRow.Children.Add(_fade);
+            top.Children.Add(_fadeRow);
             var bottom = new StackPanel();
             bottom.Children.Add(_note);
             bottom.Children.Add(_undo);
@@ -190,6 +205,17 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Content = all;
 
             _tests.SelectionChanged += (s, e) => { if (!_filling) { Safe(TestChosen); } };
+            _fade.ValueChanged += (s, e) =>
+            {
+                _fadeWait.Stop(); // once, when the slider rests
+                _fadeWait.Start();
+            };
+            _fadeWait.Tick += (s, e) => Safe(() =>
+            {
+                _fadeWait.Stop();
+                SaveFade();
+                if (_last != null) { Show(_last); }
+            });
             _search.TextChanged += (s, e) => Safe(() =>
             {
                 _pages = 1;
@@ -338,7 +364,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _cards.Children.Clear();
             _borders.Clear();
             _answerBox = null;
-            _cardTools.Visibility = _actions.Visibility = _steps.Visibility = !_onOverview && _found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _cardTools.Visibility = _actions.Visibility = _fadeRow.Visibility = _steps.Visibility = !_onOverview && _found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             _overviewTab.Background = _onOverview ? Accent : CardBack;
             _cardsTab.Background = _onOverview ? CardBack : Accent;
             _openCards.Background = _closed ? CardBack : Accent;
@@ -451,6 +477,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         private void Show(ClashShow show)
         {
+            show.Surroundings = Fade;
             _last = show;
             _note.Text = "Opening\u2026";
             _show(show);
@@ -500,6 +527,30 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 Logger.Error(Host.LastRoute, "Clashes panel: " + ex);
                 _note.Text = "Something went wrong: " + ex.Message;
             }
+        }
+
+        private int Fade { get { return Math.Max(2, Math.Min(ShowClashView.MaxGhost, 100 - (int)Math.Round(_fade.Value))); } }
+
+        private static string FadeFile
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BIMRadar", "Mcp", "clash-view.txt"); }
+        }
+
+        private static int LoadFade()
+        {
+            try
+            {
+                int v;
+                if (File.Exists(FadeFile) && int.TryParse(File.ReadAllText(FadeFile).Trim(), out v) && v >= 2 && v <= ShowClashView.MaxGhost) { return v; }
+            }
+            catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not read: " + ex.Message); }
+            return ShowClashView.GhostTransparency;
+        }
+
+        private void SaveFade()
+        {
+            try { File.WriteAllText(FadeFile, Fade.ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not saved: " + ex.Message); }
         }
 
         private static Grid Halves()

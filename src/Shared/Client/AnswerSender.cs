@@ -190,7 +190,10 @@ namespace BIMRadar.Mcp.Shared
                 client = Find(document, out why);
                 if (client == null) { why += " Open this file in Navisworks to make the report."; return null; }
                 if (!client.HasTool(ReportTool)) { why = "BIMRadar in this Navisworks cannot make a report (Navisworks Manage is needed)."; return null; }
-                var reply = client.Call(ReportTool, new Dictionary<string, object> { { "test", testId }, { "format", "html" }, { "dry_run", false } }) as Dictionary<string, object>;
+                var args = new Dictionary<string, object> { { "test", testId }, { "format", "html" }, { "dry_run", false } };
+                // An older Navisworks plugin refuses an argument it does not know.
+                if (TakesArgument(client, ReportTool, "pictures")) { args["pictures"] = true; }
+                var reply = client.Call(ReportTool, args) as Dictionary<string, object>;
                 string path = reply == null ? null : Text(reply, "path");
                 if (path == null || !path.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) { why = "Navisworks did not say where the report is."; return null; }
                 why = Text(reply, "note"); // e.g. only the first so many clashes
@@ -205,6 +208,15 @@ namespace BIMRadar.Mcp.Shared
             {
                 if (client != null) { client.Close(); }
             }
+        }
+
+        private static bool TakesArgument(HostClient client, string tool, string argument)
+        {
+            object v;
+            return client.Tools.OfType<Dictionary<string, object>>().Any(t => HostClient.ToolName(t) == tool
+                && t.TryGetValue("inputSchema", out v) && v is Dictionary<string, object>
+                && ((Dictionary<string, object>)v).TryGetValue("properties", out v) && v is Dictionary<string, object>
+                && ((Dictionary<string, object>)v).ContainsKey(argument));
         }
 
         private static Dictionary<string, object> Call(HostClient client, string tool, IList<AnswerClash> clashes, string testId, string argument, string value, bool dryRun)

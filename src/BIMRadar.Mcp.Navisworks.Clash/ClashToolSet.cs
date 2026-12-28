@@ -40,7 +40,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                     (s, m, p, b) => new UpdateClashTestOp<ModelItem>(s, m, p, b)),
                 TestWrite("clash_between", ClashSchemas.BetweenDescription, ClashSchemas.Between(), true,
                     (s, m, p, b) => new ClashBetweenOp<ModelItem>(s, m, p, b)),
-                Read("export_clash_report", ClashSchemas.ExportDescription, ClashSchemas.Export(), Export),
+                new ExportTool(),
                 new ViewpointsTool()
             };
         }
@@ -64,6 +64,18 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             }
         }
 
+        /// <summary>With pictures it takes longer than a request, hence a run limit of its own.</summary>
+        private sealed class ExportTool : INavisTool, ILongRunningNavisTool
+        {
+            public string Name { get { return "export_clash_report"; } }
+            public string Description { get { return ClashSchemas.ExportDescription; } }
+            public Dictionary<string, object> InputSchema { get { return ClashSchemas.Export(); } }
+            public PermissionLevel Level { get { return PermissionLevel.Read; } }
+            public int RunTimeoutSeconds { get { return 180; } }
+
+            public object Run(Dictionary<string, object> arguments) { return Export(ActiveDocument.Require(), arguments); }
+        }
+
         private static object Export(Document doc, Dictionary<string, object> arguments)
         {
             var args = arguments ?? new Dictionary<string, object>();
@@ -72,8 +84,12 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             // The exports root itself (not a new folder per call), so that a chosen file_name is stable.
             string folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 "Documents", "BIMRadar", "Exports");
+            var extras = new ReportExtras<ModelItem>
+            {
+                History = Viewer.NavisHistory.Create(), Document = Viewer.FeedSaver.Name(doc), Camera = new Viewer.NavisCamera(doc, () => true)
+            };
             Dictionary<string, object> result = ClashExport<ModelItem>.Run(new NavisClashStore(doc), new NavisModel(doc),
-                ReadToolList.Paths, args, ScanBudget.Default(), settings, folder, now, doc.Title, NavisRules.ReportSourcesFor(doc));
+                ReadToolList.Paths, args, ScanBudget.Default(), settings, folder, now, doc.Title, NavisRules.ReportSourcesFor(doc), extras);
             object written;
             if (result.TryGetValue("written", out written))
             {

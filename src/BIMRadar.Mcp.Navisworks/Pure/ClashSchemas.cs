@@ -40,7 +40,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public const string ExportDescription =
             "Writes a clash report (html or xml) into the BIMRadar exports folder (Documents\\BIMRadar\\Exports), for one test or all, "
             + "optionally filtered by status and group. dry_run (default true) only shows the path and count. An existing file is replaced "
-            + "only with overwrite=true and allowExportOverwrite on. At most 5000 clashes.";
+            + "only with overwrite=true and allowExportOverwrite on. At most 5000 clashes. The html report has a dashboard and "
+            + "what changed since the last report of all tests. pictures=true (html) adds a picture of up to 60 clashes, the "
+            + "most important first; the 3D view moves while they are taken and is put back.";
 
         public const string CreateTestDescription =
             "Creates a clash test. selection_a / selection_b: a set name or path (the test stays linked to the set), or a list of item ids. "
@@ -214,7 +216,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 { "format", new Dictionary<string, object> { { "type", "string" }, { "enum", new List<object> { "html", "xml" } } } },
                 { "test", Str("Test name or id; omit for all tests.") },
                 { "file_name", Str("File name without folder. Default: clash-report-<time>.") },
-                { "overwrite", Bool("Replace an existing file (also needs allowExportOverwrite).") }
+                { "overwrite", Bool("Replace an existing file (also needs allowExportOverwrite).") },
+                { "pictures", Bool("Add pictures of the clashes (html only). Default false.") }
             };
             Filter(props);
             DryRun(props);

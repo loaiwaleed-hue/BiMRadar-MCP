@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed after the first live use (3D view)
+- Navisworks: a clicked card is zoomed to by its box; before, the camera could stay far away and the view was empty. Hidden elements are said.
+- Navisworks: **Show all** shows all clashes of the test in red and green; **Reset view** takes the colours off and shows the whole model.
+- Revit: a slider for how faint everything around the clash is; it is remembered.
+
+### Changed (clash report, #127; not yet run live)
+- The HTML report follows the Navisworks report in a modern form: a heading per test with tolerance, type, counts and status (collapsible, or one list), a picture per clash (item 1 red, item 2 green) that opens large, grid location, date found, latest comment, element ids, **Element deleted** where a side is gone, filters, light and dark, and a clean print.
+- A dashboard on top: totals, charts that filter the table, and what is new, solved and reopened since the last report of all tests, with a trend. The history stays on this PC (`%LOCALAPPDATA%\BIMRadar\Mcp\clash-history`).
+- Pictures are taken in Navisworks (tick box **Pictures**, at most 300; the view is put back). `export_clash_report` takes `pictures` (at most 60); **Report** in Revit asks for them.
 ### Changed after the first live use (#126)
 - Revit Clashes pane: an **Overview** page (status, priority, assigned, tests to open); **Open / Closed** cards, so a clash resolved by mistake can be opened again; **Undo** for the last status or assignee; a click on item 1 or 2 selects it in the model.
 - **Element deleted**: a clash solved by deleting an element says so in Revit; the Navisworks overview calls such an item Missing instead of Unknown.

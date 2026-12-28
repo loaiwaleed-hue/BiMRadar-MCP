@@ -47,6 +47,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public List<string> CodeFiles = new List<string>();
         /// <summary>The user wants the rule exactly as written: no code is added to it.</summary>
         public bool RuleOnly;
+        /// <summary>
+        /// <see cref="Files"/> and <see cref="CodeFiles"/> are whole names of model files, ticked in a list; else parts
+        /// of names, as typed.
+        /// </summary>
+        public bool WholeNames;
 
         /// <summary>The code of the element. Not saved: it comes from the matrix that is open.</summary>
         public string Code;
@@ -54,6 +59,17 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public IList<MatrixModel> Models;
         /// <summary>The code parameter to wait for when there is no other way; see <see cref="Waits"/>. Not saved.</summary>
         public string WaitFor;
+        /// <summary>The user chose <see cref="WaitFor"/>. Not saved.</summary>
+        public bool WaitChosen;
+
+        /// <summary>
+        /// May the parameter be named to the user? Only when the user chose one or a loaded model has it: without that
+        /// the matrix works by category, and naming it would suggest that it has to be filled.
+        /// </summary>
+        internal bool MentionsParameter
+        {
+            get { return !string.IsNullOrEmpty(Parameter) || WaitChosen || !string.IsNullOrEmpty(WaitName) && Loaded.Any(m => m.Tabs.ContainsKey(WaitName)); }
+        }
 
         public bool RuleUsable { get { return !string.IsNullOrEmpty(Tab) && !string.IsNullOrEmpty(Property) && Values.Count > 0; } }
 
@@ -69,7 +85,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 if (Loaded.Any(m => HasCode(m) && In(m, CodeFiles))) { return true; }
                 if (!RuleUsable) { return false; }
                 List<MatrixModel> with = Loaded.Where(HasCode).ToList();
-                return Loaded.Any(m => !HasCode(m) && In(m, Files) && FileOf(m, with).Any());
+                return RuleFilesBeside(with).Count > 0;
             }
         }
 
@@ -123,7 +139,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             get
             {
-                if (Waits) { return WaitName + " = " + Code + Only(CodeFiles); }
+                if (Waits) { return MentionsParameter ? WaitName + " = " + Code + Only(CodeFiles) : "no category chosen"; }
                 if (!CodeWanted) { return RuleUsable ? RuleText : ""; }
                 string code = Parameter + " = " + Code + Only(CodeFiles);
                 return RuleUsable ? code + "; in models without " + Parameter + ": " + RuleText : code;
@@ -137,7 +153,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 foreach (string tab in MatrixSuggestions.ParameterTabs)
                 {
-                    Groups(spec, new ConditionSpec { Category = tab, Property = WaitName, Op = ConditionOp.EqualTo, Value = Code }, ByName(CodeFiles));
+                    Groups(spec, new ConditionSpec { Category = tab, Property = WaitName, Op = ConditionOp.EqualTo, Value = Code }, FileLimit(CodeFiles));
                 }
                 return spec;
             }
@@ -147,15 +163,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 // By tab, not by file: a model added later that has the parameter is found too.
                 foreach (string tab in with.Where(m => In(m, CodeFiles)).Select(m => m.Tabs[Parameter]).Distinct(StringComparer.Ordinal))
                 {
-                    Groups(spec, new ConditionSpec { Category = tab, Property = Parameter, Op = ConditionOp.EqualTo, Value = Code }, ByName(CodeFiles));
+                    Groups(spec, new ConditionSpec { Category = tab, Property = Parameter, Op = ConditionOp.EqualTo, Value = Code }, FileLimit(CodeFiles));
                 }
             }
             if (!RuleUsable) { return spec; }
-            List<ConditionSpec> files = ByName(Files);
+            List<ConditionSpec> files = FileLimit(Files);
             if (with.Count > 0)
             {
                 // Only the models without the parameter: by category it would add wrong elements in the others.
-                files = Loaded.Where(m => !HasCode(m) && In(m, Files)).SelectMany(m => FileOf(m, with)).ToList();
+                files = RuleFilesBeside(with);
                 if (files.Count == 0) { return spec; }
             }
             foreach (string value in Values)
@@ -172,7 +188,74 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             foreach (ConditionSpec file in files) { spec.Groups.Add(new List<ConditionSpec> { what, file }); }
         }
 
-        private static bool In(MatrixModel model, List<string> files) { return files.Count == 0 || files.Any(model.Named); }
+        private bool In(MatrixModel model, List<string> files)
+        {
+            return files.Count == 0 || (WholeNames ? files.Contains(model.Name, StringComparer.OrdinalIgnoreCase) : files.Any(model.Named));
+        }
+
+        /// <summary>The conditions for the models without the parameter that the rule looks in; none when there are none.</summary>
+        private List<ConditionSpec> RuleFilesBeside(List<MatrixModel> with)
+        {
+            // Ticked names: the files that were not ticked are kept out too.
+            List<MatrixModel> others = WholeNames ? with.Concat(Loaded.Where(m => !In(m, Files))).ToList() : with;
+            return Loaded.Where(m => !HasCode(m) && In(m, Files)).SelectMany(m => FileOf(m, others)).ToList();
+        }
+
+        private List<ConditionSpec> FileLimit(List<string> files)
+        {
+            if (!WholeNames) { return ByName(files); }
+            List<MatrixModel> others = Loaded.Where(m => !In(m, files)).ToList();
+            var list = new List<ConditionSpec>();
+            foreach (string name in files)
+            {
+                List<ConditionSpec> own = Loaded.Where(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)).SelectMany(m => FileOf(m, others)).ToList();
+                // A file that is not loaded now, or cannot be told apart: never no limit at all.
+                if (own.Count == 0) { own.Add(SourceFile(ConditionOp.Contains, name)); }
+                list.AddRange(own.Where(c => !list.Any(x => x.Op == c.Op && (string)x.Value == (string)c.Value)).ToList());
+            }
+            return list;
+        }
+
+        /// <summary>The loaded files the rule is limited to, for ticking them; empty when it looks everywhere.</summary>
+        public List<string> FilesAmong(IList<MatrixModel> models)
+        {
+            return Files.Count == 0 ? new List<string>()
+                : models.Where(m => In(m, Files)).Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>
+        /// What the 'Choose category' window makes of one element; null when that leaves nothing to search by. Without a
+        /// ticked category a rule of another kind stays.
+        /// </summary>
+        /// <param name="files">The ticked model files, none for all; null when the ticks were not changed.</param>
+        /// <param name="parameter">The code parameter the window offered, or null.</param>
+        public static MatrixFind Chosen(MatrixFind before, IList<string> categories, IList<string> files, string parameter, bool useCode)
+        {
+            var next = before.Copy();
+            if (categories.Count > 0)
+            {
+                next.Tab = MatrixSuggestions.ElementTab;
+                next.Property = MatrixSuggestions.CategoryProperty;
+                next.Contains = false;
+                next.Values = categories.ToList();
+            }
+            else if (before.ByCategory || !before.RuleUsable)
+            {
+                next.Tab = null;
+                next.Property = null;
+                next.Contains = false;
+                next.Values = new List<string>();
+            }
+            if (files != null)
+            {
+                next.Files = files.ToList();
+                next.CodeFiles = files.ToList();
+                next.WholeNames = true;
+            }
+            next.Parameter = useCode ? parameter : null;
+            next.RuleOnly = parameter != null && !useCode;
+            return next.RuleUsable || !string.IsNullOrEmpty(next.Parameter) ? next : null;
+        }
 
         private static ConditionSpec SourceFile(ConditionOp op, string value)
         {
@@ -226,17 +309,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// </summary>
         public string How(ICollection<int> found)
         {
-            if (Waits) { return "waits for the code in " + WaitName + " - double-click to choose"; }
-            if (!Usable)
-            {
-                return CodeWanted && !Loaded.Any(HasCode) ? "no model has " + Parameter + " - double-click to choose" : "not set - double-click to choose";
-            }
+            // A waiting element reads like any other without a category: the code is never asked for.
+            if (!Usable) { return RuleUsable ? "nothing to search in - double-click" : "choose a category - double-click"; }
             bool code = Loaded.Any(HasCode);
             string rule = !RuleUsable ? null : ByCategory ? "category" : "rule";
             if (found == null) { return code ? (rule == null ? "code" : "code, else " + rule) : ByCategory ? "category" : RuleText; }
             int byCode = found.Count(i => i >= 0 && i < Loaded.Count && HasCode(Loaded[i]));
             int byRule = found.Count - byCode;
-            if (found.Count == 0) { return "nothing found by " + (code ? (rule == null ? "code" : "code or " + rule) : rule); }
+            if (found.Count == 0) { return rule == null ? "nothing found by code - double-click to choose a category" : "nothing found by " + (code ? "code or " : "") + rule; }
             if (byCode > 0 && byRule > 0) { return "code in " + Count(byCode) + ", " + rule + " in " + byRule.ToString(CultureInfo.InvariantCulture); }
             return (byCode > 0 ? "code" : ByCategory ? "category" : RuleText) + " in " + Count(found.Count);
         }
@@ -249,6 +329,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             copy.Code = Code;
             copy.Models = Models;
             copy.WaitFor = WaitFor;
+            copy.WaitChosen = WaitChosen;
             return copy;
         }
 
@@ -257,7 +338,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return new Dictionary<string, object>
             {
                 { "tab", Tab }, { "property", Property }, { "contains", Contains }, { "values", Values.Cast<object>().ToList() }, { "files", Files.Cast<object>().ToList() },
-                { "parameter", Parameter }, { "code_files", CodeFiles.Cast<object>().ToList() }, { "rule_only", RuleOnly }
+                { "parameter", Parameter }, { "code_files", CodeFiles.Cast<object>().ToList() }, { "rule_only", RuleOnly }, { "whole_names", WholeNames }
             };
         }
 
@@ -270,7 +351,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return new MatrixFind
             {
                 Tab = get("tab") as string, Property = get("property") as string, Contains = true.Equals(get("contains")), Values = texts("values"), Files = texts("files"),
-                Parameter = get("parameter") as string, CodeFiles = texts("code_files"), RuleOnly = true.Equals(get("rule_only"))
+                Parameter = get("parameter") as string, CodeFiles = texts("code_files"), RuleOnly = true.Equals(get("rule_only")), WholeNames = true.Equals(get("whole_names"))
             };
         }
     }
@@ -344,6 +425,80 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
     }
 
+    /// <summary>
+    /// The Revit categories in the loaded models, read from the top of the selection tree: in an NWC of a Revit model
+    /// they are items of the class 'Category' under the file or under its levels. No search is made, and nothing below a
+    /// category is read except one element, for the name its 'Element / Category' property has (the search asks for that,
+    /// and it can differ from the name in the tree).
+    /// </summary>
+    public sealed class MatrixCategories
+    {
+        public const int MaxItems = 20000;
+        private const int MaxDeep = 6;
+        private static readonly string[] NotCategories = { "Center line", "Grids", "Levels" };
+
+        /// <summary>Sorted, each once.</summary>
+        public readonly List<string> Names = new List<string>();
+        /// <summary>No category was found in the tree: the names are the known ones, which may not all exist.</summary>
+        public bool Known;
+        /// <summary>The limit was reached: the known names are listed too.</summary>
+        public bool Partial;
+
+        /// <summary>What is offered when the models cannot be read.</summary>
+        public static MatrixCategories Fallback()
+        {
+            var result = new MatrixCategories { Known = true };
+            result.Names.AddRange(MatrixSuggestions.KnownCategories);
+            return result;
+        }
+
+        /// <param name="roots">The top item of each loaded file; nulls are skipped.</param>
+        /// <param name="limit">The most items that are looked at.</param>
+        public static MatrixCategories Read<T>(INavisModel<T> model, IEnumerable<T> roots, int limit = MaxItems) where T : class
+        {
+            // Name in the tree to the value of the property, null while no element showed it.
+            var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            int read = 0;
+            bool full = false;
+            Action<T, int> look = null;
+            look = (item, level) =>
+            {
+                if (item == null || full) { return; }
+                foreach (T child in model.Children(item))
+                {
+                    if (full || ++read > limit) { full = true; return; }
+                    if (model.ClassName(child) != MatrixSuggestions.CategoryProperty)
+                    {
+                        // A level: its children are the categories.
+                        if (level == 0) { look(child, 1); }
+                        continue;
+                    }
+                    string name = model.DisplayName(child);
+                    if (string.IsNullOrWhiteSpace(name) || NotCategories.Contains(name, StringComparer.OrdinalIgnoreCase)) { continue; }
+                    string value;
+                    if (found.TryGetValue(name, out value) && value != null) { continue; }
+                    value = null;
+                    T below = child;
+                    for (int deep = 0; below != null && deep < MaxDeep && value == null && read < limit; deep++)
+                    {
+                        read++;
+                        value = model.Properties(below).Where(r => r.Category == MatrixSuggestions.ElementTab && r.Name == MatrixSuggestions.CategoryProperty)
+                            .Select(r => r.Value).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+                        below = value == null ? model.Children(below).FirstOrDefault() : null;
+                    }
+                    found[name] = value;
+                }
+            };
+            foreach (T root in roots) { look(root, 0); }
+
+            var result = new MatrixCategories { Known = found.Count == 0, Partial = full };
+            IEnumerable<string> names = found.Select(f => f.Value ?? f.Key);
+            if (result.Known || result.Partial) { names = names.Concat(MatrixSuggestions.KnownCategories); }
+            result.Names.AddRange(names.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
+            return result;
+        }
+    }
+
     /// <summary>First suggestions for every element of a matrix; the user can change each one.</summary>
     public static class MatrixSuggestions
     {
@@ -370,6 +525,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             "Vertical Circulation", "Walls", "Windows", "Wires"
         };
 
+        /// <summary>The English category names BIMRadar knows.</summary>
+        public static IList<string> KnownCategories { get { return Array.AsReadOnly(Categories); } }
+
         /// <summary>The code parameter to suggest: the first of the matrix's names that a model has, or null.</summary>
         public static string ParameterOf(ClashMatrix matrix, IList<MatrixModel> models)
         {
@@ -383,7 +541,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public static void Wait(ClashMatrix matrix, IList<MatrixFind> finds, IList<MatrixModel> models, string chosen)
         {
             string name = !string.IsNullOrEmpty(chosen) ? chosen : ParameterOf(matrix, models) ?? Names(matrix).First(n => !string.IsNullOrEmpty(n));
-            foreach (MatrixFind find in finds) { find.WaitFor = name; }
+            foreach (MatrixFind find in finds)
+            {
+                find.WaitFor = name;
+                find.WaitChosen = !string.IsNullOrEmpty(chosen);
+            }
         }
 
         /// <summary>The parameter names a matrix's codes are expected under.</summary>

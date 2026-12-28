@@ -272,10 +272,10 @@ namespace BIMRadar.Mcp.Shared.Tests
                 List<MatrixFind> finds = MatrixSuggestions.For(Coded(), Loaded("T-ARC.nwc|ARC||", "T-STR.nwc|STR||"));
                 Equal("Element/Category equals 'Walls' AND Item/Source File contains 'T-ARC'", finds[0].Search().Text, "walls");
                 True(!finds[3].Usable && finds[3].Search().Groups.Count == 0, "nothing to search for is never a search for everything");
-                Equal("not set - double-click to choose", finds[3].How(null), "shown");
+                Equal("choose a category - double-click", finds[3].How(null), "shown");
                 var coded = new MatrixFind { Parameter = "X_CODE", Code = "c", Models = Loaded("a.nwc") };
                 True(!coded.Usable, "a parameter no model has");
-                Equal("no model has X_CODE - double-click to choose", coded.How(null), "told");
+                Equal("choose a category - double-click", coded.How(null), "told");
             });
 
             Add("matrix find: the file limit matches the Source File of the elements when it is another name", () =>
@@ -911,14 +911,15 @@ namespace BIMRadar.Mcp.Shared.Tests
                 List<List<ConditionSpec>> groups = finds[3].Search().Groups;
                 Equal(MatrixSuggestions.ParameterTabs.Count, groups.Count, "one group per tab");
                 True(groups.All(g => g.Count == 1 && g[0].Property == "X_CODE" && g[0].Op == ConditionOp.EqualTo && (string)g[0].Value == "Site-Manholes"), finds[3].Search().Text);
-                Equal("waits for the code in X_CODE - double-click to choose", finds[3].How(new int[0]), "said plainly");
-                Equal("X_CODE = Site-Manholes", finds[3].Text, "text");
+                Equal("choose a category - double-click", finds[3].How(new int[0]), "said plainly");
+                Equal("no category chosen", finds[3].Text, "a parameter nobody chose and no model has is not named");
                 Equal(finds[3].Search().Text, finds[3].Copy().Search().Text, "copied");
                 finds[3].CodeFiles.Add("T-ARC");
                 True(finds[3].Search().Groups.All(g => g.Count == 2 && (string)g[1].Value == "T-ARC"), "the user's file limit stays");
 
                 MatrixSuggestions.Wait(m, finds, models, "Y_CODE");
                 Equal("Y_CODE", finds[3].WaitName, "the chosen one");
+                Equal("Y_CODE = Site-Manholes, only in files with T-ARC", finds[3].Text, "a chosen one is named");
                 MatrixSuggestions.Wait(SmallMatrix(), finds, models, null);
                 Equal(MatrixParameter.DefaultName, finds[3].WaitName, "a matrix that names none");
                 finds[3].Parameter = "Z_CODE";
@@ -985,8 +986,12 @@ namespace BIMRadar.Mcp.Shared.Tests
                 List<MatrixFind> finds = MatrixSuggestions.For(m, models);
                 MatrixSuggestions.Wait(m, finds, models, null);
                 MatrixNotFound found = MatrixNotFound.Of(new MatrixRequest { Matrix = m, Finds = finds, Counts = new int?[] { 0, 1, 1, 0 } });
-                Equal("No model has X_CODE, and the category Walls, only in files with T-ARC finds nothing.", found.Lines[0].Reason, "category");
-                Equal("No model has X_CODE and no category fits. It waits for the code.", found.Lines[1].Reason, "no rule at all");
+                Equal("The category Walls, only in files with T-ARC finds nothing.", found.Lines[0].Reason, "category");
+                Equal("No category chosen.", found.Lines[1].Reason, "no rule at all, and no word of a parameter");
+                MatrixSuggestions.Wait(m, finds, models, "Y_CODE");
+                found = MatrixNotFound.Of(new MatrixRequest { Matrix = m, Finds = finds, Counts = new int?[] { 0, 1, 1, 0 } });
+                Equal("No model has Y_CODE, and the category Walls, only in files with T-ARC finds nothing.", found.Lines[0].Reason, "a chosen parameter");
+                Equal("No category chosen. No model has Y_CODE.", found.Lines[1].Reason, "no rule, a chosen parameter");
                 finds[0] = new MatrixFind { Tab = "Item", Property = "Name", Contains = true, Values = { "X06" } };
                 Equal("The rule Item / Name contains X06 finds nothing.", MatrixNotFound.Of(new MatrixRequest { Matrix = m, Finds = finds, Counts = new int?[] { 0, 1, 1, 1 } }).Lines[0].Reason, "rule");
             });
@@ -1019,7 +1024,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 MatrixNotFound found = MatrixNotFound.Of(request);
                 Equal("T-STR", string.Join(",", found.NotFilled), "which model");
                 Equal("Not filled yet: none of the codes looked for is in T-STR.", found.Lines[0].Reason, "its own discipline");
-                Equal("X_CODE is in the models, but no element has the code Site-Manholes. Not filled yet: T-STR.", found.Lines[2].Reason, "no model of its own");
+                Equal("No category chosen. X_CODE is in the models, but no element has the code Site-Manholes. Not filled yet: T-STR.", found.Lines[2].Reason, "no model of its own");
                 True(found.Totals.EndsWith("Not filled yet: T-STR."), found.Totals);
             });
 
@@ -1040,6 +1045,96 @@ namespace BIMRadar.Mcp.Shared.Tests
                     XlsxWriter.Write(stream, "Not found", rows, 1);
                     True(stream.Length > 0, "written");
                 }
+            });
+
+            Add("matrix category: the categories are read from under the files or their levels, with the value of the property", () =>
+            {
+                var file = new Node { Name = "T.nwc" };
+                var level = file.Add("L1");
+                var floors = level.Add("Floors");
+                floors.Add("Family").Add("Type").Add("Floor 1").Rows.Add(new PropertyRow("Element", "Category", "Floors", false));
+                var foundations = level.Add("Foundations (tree)");
+                foundations.Add("F").Rows.Add(new PropertyRow("Element", "Category", "Structural Foundations", false));
+                var others = new[] { level.Add("Grids"), level.Add("Levels"), level.Add("Center line"), level.Add("Center Line"), file.Add("L2").Add("Floors") };
+                var flat = new Node { Name = "U.nwc" };
+                var walls = flat.Add("Walls");
+                foreach (Node n in others.Concat(new[] { floors, foundations, walls })) { n.Class = "Category"; }
+                var model = new FakeModel();
+                MatrixCategories found = MatrixCategories.Read<Node>(model, new[] { file, null, flat });
+                Equal("Floors,Structural Foundations,Walls", string.Join(",", found.Names), "each once, by the property; no grids, levels or centre lines");
+                True(!found.Known && !found.Partial, "from the models");
+
+                found = MatrixCategories.Read<Node>(model, new[] { file }, 3);
+                True(found.Partial && found.Names.Contains("Floors") && found.Names.Contains("Roofs"), "stops at the limit and lists the usual names too");
+                found = MatrixCategories.Read<Node>(model, new[] { new Node { Name = "empty" } });
+                True(found.Known && found.Names.Contains("Walls"), "nothing in the tree: the usual names");
+            });
+
+            Add("matrix category: what was ticked becomes the search; other rules and file limits stay when untouched", () =>
+            {
+                List<MatrixModel> models = Loaded("T.nwc|||", "T-2.nwc|||", "U.nwc|||");
+                var before = new MatrixFind { Code = "c", Models = models };
+                MatrixFind find = MatrixFind.Chosen(before, new[] { "Walls", "Floors" }, null, null, false);
+                Equal("(Element/Category equals 'Walls') OR (Element/Category equals 'Floors')", find.Search().Text, "several categories, all files");
+                Equal(null, MatrixFind.Chosen(before, new string[0], null, null, false), "nothing to search by");
+
+                find = MatrixFind.Chosen(before, new[] { "Walls" }, new[] { "T" }, null, false);
+                Equal("T", string.Join(",", find.FilesAmong(models)), "only the ticked file, not one whose name holds it");
+                True(!find.Search().Text.Contains("contains 'T'") && !find.Search().Text.Contains("T-2"), find.Search().Text);
+                True(find.Search().Groups.All(g => g.Count == 2), "always limited");
+                MatrixFind saved = MatrixFind.Read(Json.Parse(Json.Serialize(find.ToDictionary())));
+                saved.Models = models;
+                Equal(find.Search().Text, saved.Search().Text, "saved");
+                find.Models = Loaded("U.nwc|||");
+                True(find.Search().Groups.All(g => g.Count == 2), "a file that is gone is still a limit");
+
+                var old = MatrixFind.Read(Json.Parse("{\"tab\":\"Element\",\"property\":\"Category\",\"values\":[\"Walls\"],\"files\":[\"T\"]}"));
+                True(!old.WholeNames && old.FilesAmong(models).Count == 2, "an earlier choice still means part of a name");
+
+                var rule = new MatrixFind { Tab = "Item", Property = "Name", Contains = true, Values = { "X" }, Code = "c", Models = models };
+                Equal("Item / Name contains X", MatrixFind.Chosen(rule, new string[0], null, null, false).Text, "another rule stays");
+                find = MatrixFind.Chosen(rule, new[] { "Doors" }, null, "X_CODE", true);
+                True(find.ByCategory && !find.Contains && find.Parameter == "X_CODE" && !find.RuleOnly, "replaced, with the code");
+                True(MatrixFind.Chosen(find, new[] { "Doors" }, null, "X_CODE", false).RuleOnly, "unticked: the category alone");
+                True(MatrixFind.Chosen(find, new string[0], null, "X_CODE", true).Values.Count == 0, "the code alone");
+            });
+
+            Add("matrix without a parameter: category sets on both sides, tolerance, type, priority and test names", () =>
+            {
+                string root;
+                ClashRulesStore rules = RulesStore(out root);
+                try
+                {
+                    var m = new ClashMatrix { Sheet = "M", IsGrid = true };
+                    foreach (string s in new[] { "Walls", "Doors", "Roofs", "Floors" }) { m.Elements.Add(new MatrixElement { Name = s, Label = s }); }
+                    foreach (string s in new[] { "High", "Medium", "Low" }) { m.Priorities.Add(new KeyValuePair<string, string>(s, null)); }
+                    m.Tests.Add(new MatrixTest { A = 0, B = 1, Type = MatrixTestType.Hard, Mm = 25, Priority = "High", Name = "Walls VS Doors" });
+                    m.Tests.Add(new MatrixTest { A = 2, B = 0, Type = MatrixTestType.Clearance, Mm = 100, Priority = "Medium", Name = "Roofs VS Walls" });
+                    m.Tests.Add(new MatrixTest { A = 3, B = 2, Type = MatrixTestType.HardConservative, Mm = 10, Priority = "Low", Name = "Floors VS Roofs" });
+                    List<MatrixModel> models = Loaded("T.nwc|||");
+                    List<MatrixFind> finds = MatrixSuggestions.For(m, models);
+                    MatrixSuggestions.Wait(m, finds, models, null);
+                    True(finds.All(f => f.Usable && !f.Waits && f.Parameter == null), "nothing to fill in");
+                    var sets = new ReadableSets();
+                    var store = new MatrixStore();
+                    var request = new MatrixRequest { Matrix = m, Finds = finds, Counts = new int?[] { 1, 1, 1, 1 }, Folder = "M" };
+                    Equal(null, MatrixTestsOp<Node>.Missing(request), "the matrix has all tolerances");
+                    RunMatrix(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
+
+                    Func<SetNode, string> search = n => sets.SearchOf(n).Text;
+                    Equal("Walls VS Doors,Roofs VS Walls,Floors VS Roofs", string.Join(",", store.Saved.Select(t => t.Name)), "names");
+                    for (int i = 0; i < 3; i++)
+                    {
+                        ClashTestSpec<Node> saved = store.Saved[i];
+                        MatrixTest test = m.Tests[i];
+                        Equal("Element/Category equals '" + m.Elements[test.A].Label + "'", search(saved.A.Set), "side A");
+                        Equal("Element/Category equals '" + m.Elements[test.B].Label + "'", search(saved.B.Set), "side B");
+                        Equal(test.Mm.Value / 1000, saved.Tolerance.Value, "tolerance in metres");
+                        Equal(test.Priority, rules.Load().Rules.Override(test.Name).Priority, "priority");
+                    }
+                    Equal("Hard,Clearance,HardConservative", string.Join(",", store.Saved.Select(t => t.Type)), "types");
+                }
+                finally { Directory.Delete(root, true); }
             });
 
             Add("matrix window: what was chosen is remembered per project", () =>

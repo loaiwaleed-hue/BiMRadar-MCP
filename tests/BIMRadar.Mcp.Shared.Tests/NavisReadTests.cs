@@ -10,6 +10,7 @@ namespace BIMRadar.Mcp.Shared.Tests
         private sealed class Node
         {
             public string Name;
+            public string Class;
             public Guid Guid;
             public Node Parent;
             public readonly List<Node> Kids = new List<Node>();
@@ -40,7 +41,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 get { return RootList.Select(r => new ModelEntry<Node> { FileName = @"C:\j\" + r.Name + ".nwc", SourceFileName = @"C:\j\" + r.Name + ".rvt", Root = r }).ToList(); }
             }
             public string DisplayName(Node item) { return item.Name; }
-            public string ClassName(Node item) { return "Class"; }
+            public string ClassName(Node item) { return item.Class ?? "Class"; }
             public IList<PropertyRow> Properties(Node item) { return item.Rows; }
             public IEnumerable<Node> FindHavingProperty(string category, string property)
             {

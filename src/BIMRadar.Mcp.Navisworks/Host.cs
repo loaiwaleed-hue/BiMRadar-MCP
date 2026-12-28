@@ -73,7 +73,7 @@ namespace BIMRadar.Mcp.Navisworks
                 SessionStore.Write(SessionsDir, _session, UserOnlyAcl.RestrictFile);
                 // Keeps the document title in the discovery file current (a WinForms timer ticks on the main thread).
                 _titleTimer = new System.Windows.Forms.Timer { Interval = 5000 };
-                _titleTimer.Tick += (s, e) => RefreshTitle();
+                _titleTimer.Tick += (s, e) => { RefreshTitle(); Viewer.FeedWatch.Tick(); };
                 _titleTimer.Start();
                 Logger.Info(Route, "Started. Navisworks " + year + ".");
                 return "BIMRadar MCP started.";

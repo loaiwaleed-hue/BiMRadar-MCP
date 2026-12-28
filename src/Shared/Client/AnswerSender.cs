@@ -50,13 +50,19 @@ namespace BIMRadar.Mcp.Shared
         }
 
         /// <summary>The one session with this document open, attached; else null and why.</summary>
-        private HostClient Find(string document, out string why)
+        /// <param name="document">Null when it is not known: then only a single window will do.</param>
+        internal HostClient Find(string document, out string why)
         {
             why = null;
             List<SessionInfo> live = SessionSelector.Of(_navisworks.LiveSessions(), _navisworks.App).OrderBy(s => s.Pid).ToList();
             if (live.Count == 0)
             {
                 why = _isOpen() ? "BIMRadar is stopped in Navisworks." : "Navisworks is not open.";
+                return null;
+            }
+            if (document == null && live.Count > 1)
+            {
+                why = "Several Navisworks windows are open. Choose a test in the list first, so that the right one is used.";
                 return null;
             }
             var found = new List<HostClient>();
@@ -69,12 +75,13 @@ namespace BIMRadar.Mcp.Shared
                 {
                     client.Attach(session.Pid);
                     var info = client.Call(InfoTool, new Dictionary<string, object>()) as Dictionary<string, object>;
-                    keep = info != null && SameDocument(document, Text(info, "path"), Text(info, "title"));
+                    keep = info != null && (document == null || SameDocument(document, Text(info, "path"), Text(info, "title")));
                 }
                 catch (ServerToolException ex)
                 {
                     // Only a window that shows this file's name can be the one that did not answer.
-                    busy |= ex.Kind == CallFailure.Busy && string.Equals(DocumentNames.FileName(document), session.ActiveDocTitle, StringComparison.OrdinalIgnoreCase);
+                    busy |= ex.Kind == CallFailure.Busy
+                        && (document == null || string.Equals(DocumentNames.FileName(document), session.ActiveDocTitle, StringComparison.OrdinalIgnoreCase));
                 }
                 if (keep) { found.Add(client); }
                 else { client.Close(); }
@@ -83,7 +90,7 @@ namespace BIMRadar.Mcp.Shared
             foreach (HostClient c in found) { c.Close(); }
             why = found.Count > 1 ? "This file is open in " + found.Count + " Navisworks windows."
                 : busy ? "Navisworks is busy or a dialog is open there."
-                : "No Navisworks with BIMRadar has this file open.";
+                : document == null ? "No model is open in Navisworks." : "No Navisworks with BIMRadar has this file open.";
             return null;
         }
 
@@ -222,7 +229,7 @@ namespace BIMRadar.Mcp.Shared
         }
 
         /// <summary>The client puts "Navisworks reported an error (code): " before the plugin's own sentence.</summary>
-        private static string Plain(ServerToolException ex)
+        internal static string Plain(ServerToolException ex)
         {
             int at = ex.Message.IndexOf("): ", StringComparison.Ordinal);
             return ex.Message.StartsWith("Navisworks reported an error (", StringComparison.Ordinal) && at > 0 ? ex.Message.Substring(at + 3) : ex.Message;

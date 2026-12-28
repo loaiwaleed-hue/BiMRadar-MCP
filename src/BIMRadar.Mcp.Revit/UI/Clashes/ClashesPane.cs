@@ -65,8 +65,9 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         /// <param name="show">Asks Revit to show a card, with or without the reinforcement around it.</param>
         /// <param name="matrix">Asks Revit to open the clash matrix window.</param>
         /// <param name="update">Asks Revit to export the NWC again and update Navisworks.</param>
+        /// <param name="run">Asks Revit to run clash tests in Navisworks; the test in the list, or null.</param>
         /// <param name="change">Asks Revit to choose another NWC file or view.</param>
-        internal ClashesPane(Action<ClashShow> show, Action matrix, Action update, Action change)
+        internal ClashesPane(Action<ClashShow> show, Action matrix, Action update, Action change, Action<ModelTest> run)
         {
             _show = show;
             Background = Back;
@@ -101,6 +102,11 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             other.Margin = new Thickness(8, 0, 0, 0);
             other.ToolTip = "Choose another NWC file or 3D view";
             var navisworks = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            Button start = MakeButton("Run clashes\u2026", () => run(Current));
+            start.Padding = new Thickness(10, 3, 10, 3);
+            start.Margin = new Thickness(0, 0, 8, 0);
+            start.ToolTip = "Export this model, refresh the open Navisworks and run the clash tests there, in one go";
+            navisworks.Children.Add(start);
             navisworks.Children.Add(send);
             navisworks.Children.Add(other);
             top.Children.Add(navisworks);

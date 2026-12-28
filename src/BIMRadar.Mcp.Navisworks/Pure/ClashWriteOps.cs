@@ -206,6 +206,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 var test = item.State as ClashTestEntry;
                 if (test == null) { continue; } // the rules entry
                 store.RunTest(test);
+                ClashEdits.Ran(test.Id);
                 int total;
                 Dictionary<string, object> counts = ClashStatus.Count(store.Results(test), out total);
                 ran.Add(new Dictionary<string, object> { { "id", test.Id }, { "name", test.Name }, { "resultCount", total }, { "resultsByStatus", counts } });

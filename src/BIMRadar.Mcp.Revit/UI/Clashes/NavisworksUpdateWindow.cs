@@ -47,7 +47,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         }
 
         private static Window _window;
-        private static bool _waiting; // Navisworks has not answered yet
+        internal static bool Waiting; // Navisworks has not answered yet
 
         /// <summary>The panel button: everything, in one go. API context only. Never throws.</summary>
         internal static void Start(UIApplication app)
@@ -76,7 +76,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             {
                 Document doc = OpenProject(app);
                 if (doc == null) { return null; }
-                if (_waiting)
+                if (Waiting)
                 {
                     TaskDialog.Show(Caption, "The last update is still waiting for Navisworks. Look at Navisworks first.");
                     return null;
@@ -115,28 +115,34 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         {
             try
             {
-                if (app.ActiveUIDocument == null || !app.ActiveUIDocument.Document.Equals(job.Document))
-                {
-                    TaskDialog.Show(Caption, "Another model is in front now. Nothing was exported.");
-                    return;
-                }
-                NwcResult result;
-                Mouse.OverrideCursor = Cursors.Wait;
-                try
-                {
-                    result = NwcReplace.Run(new NwcFiles(), job.Target, folder =>
-                    {
-                        var reply = (Dictionary<string, object>)ToolRegistry.Find("export_nwc").Run(app, NwcRules.ExportArguments(folder, job.Target, job.ViewId));
-                        return (string)reply["path"];
-                    }, Guid.NewGuid().ToString("N").Substring(0, 8));
-                }
-                finally { Mouse.OverrideCursor = null; }
-                SafetyService.Audit(job.Document.Title, "update_navisworks", new Dictionary<string, object> { { "path", job.Target } }, false,
-                    result.Done ? "applied" : "failed", result.Message, null);
+                NwcResult result = Export(app, job);
                 if (!result.Done) { TaskDialog.Show(Caption, result.Message); return; }
                 ShowProgress(RoutineRunFlow.OwnerHandle(app), job.Target, result.Message);
             }
             catch (Exception ex) { Report(ex); }
+        }
+
+        /// <summary>The export over the same file. API context only, with no modal window of ours open.</summary>
+        internal static NwcResult Export(UIApplication app, Job job)
+        {
+            if (app.ActiveUIDocument == null || !app.ActiveUIDocument.Document.Equals(job.Document))
+            {
+                return new NwcResult { Message = "Another model is in front now. Nothing was exported." };
+            }
+            NwcResult result;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try
+            {
+                result = NwcReplace.Run(new NwcFiles(), job.Target, folder =>
+                {
+                    var reply = (Dictionary<string, object>)ToolRegistry.Find("export_nwc").Run(app, NwcRules.ExportArguments(folder, job.Target, job.ViewId));
+                    return (string)reply["path"];
+                }, Guid.NewGuid().ToString("N").Substring(0, 8));
+            }
+            finally { Mouse.OverrideCursor = null; }
+            SafetyService.Audit(job.Document.Title, "update_navisworks", new Dictionary<string, object> { { "path", job.Target } }, false,
+                result.Done ? "applied" : "failed", result.Message, null);
+            return result;
         }
 
         // ------------------------------------------------------------------ choosing
@@ -242,8 +248,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
             Action<int?> send = chosen =>
             {
-                if (_waiting) { return; }
-                _waiting = true;
+                if (Waiting) { return; }
+                Waiting = true;
                 bar.Visibility = Visibility.Visible;
                 choices.Visibility = update.Visibility = Visibility.Collapsed;
                 text.Text = "Looking for Navisworks\u2026";
@@ -263,7 +269,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     }
                     window.Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        _waiting = false;
+                        Waiting = false;
                         try
                         {
                             Logger.Info(Host.LastRoute, "Update Navisworks: " + outcome.Message);
@@ -300,7 +306,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             return processes.Length > 0;
         }
 
-        private static bool BringToFront(int pid)
+        internal static bool BringToFront(int pid)
         {
             try
             {

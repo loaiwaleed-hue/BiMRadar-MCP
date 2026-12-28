@@ -135,6 +135,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _cancel.Visible = false;
             _cards = new CardList(_list);
             _runAll = Flat("Run all");
+            _report = Flat("Report");
             _stop = Flat("Stop");
             _searchClear = Flat("x");
             _runLine.AutoEllipsis = true;
@@ -149,7 +150,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _runLine.Visible = _stop.Visible = _runAll.Visible = _report.Visible = false;
             _overviewTab = Flat("Overview");
             _cardsTab = Flat("Test cards");
-            _report = Flat("Report");
             _pickClear = Flat("Clear");
             _pickClear.BackColor = PanelTheme.Accent;
             _pickLine.ForeColor = PanelTheme.Warning;

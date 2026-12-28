@@ -72,6 +72,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterNavisworksMatrix();
             RegisterNwcUpdate();
             RegisterNavisworksViewpoints();
+            RegisterRevitReplies();
             RegisterNavisworksOverview();
 
             int failed = 0;

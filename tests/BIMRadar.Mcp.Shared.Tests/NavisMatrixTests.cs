@@ -518,7 +518,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Plan plan = x.Plan();
                 Equal("0 2 0 2 0", x.Numbers(plan), "numbers");
                 True(MatrixTestsOp<Node>.Changes(plan).Summary.Contains("type 1, tolerance 2"), MatrixTestsOp<Node>.Changes(plan).Summary);
-                True(MatrixTestsOp<Node>.ReviewWarning(plan) == null, "no results: no question");
+                True(!MatrixTestsOp<Node>.Effect(plan).Contains("review work"), "no results: nothing to say");
                 Equal("0 2", Both(x.Run()), "written");
                 Equal("t1 null 0.03 keep; t2 HardConservative 0.01 keep", string.Join("; ", x.Store.Saved.Select(t => t.ExistingId + " " + (t.Type ?? "null") + " "
                     + t.Tolerance.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (t.A.Set == null && t.B.Set == null ? "keep" : "sides"))), "only what differs");
@@ -656,7 +656,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("A", x.Rules.Load().Rules.Override("Structure-Walls VS Architecture-Walls").Priority, "priority kept");
             }));
 
-            Add("matrix revision: review work is counted, asked about, and can be left alone", () => Revision(x =>
+            Add("matrix revision: review work is counted in the confirmation and holds nothing back", () => Revision(x =>
             {
                 x.Run();
                 x.Forget();
@@ -667,27 +667,20 @@ namespace BIMRadar.Mcp.Shared.Tests
                 x.Store.Inner.Add(tests[1], "r4");
                 x.Matrix.Tests[0].Mm = 30;
                 x.Matrix.Tests[1].Mm = 30;
-                x.Matrix.Tests[1].Priority = "A";
                 Plan plan = x.Plan();
-                string warning = MatrixTestsOp<Node>.ReviewWarning(plan);
-                True(warning.StartsWith("2 test(s) that change have results, with 4 clashes:\n1 with a status other than New, 2 with comments or an assignment, 0 in groups.") && !warning.Contains("higher"), warning);
+                string effect = MatrixTestsOp<Node>.Effect(plan);
+                True(effect.Contains("Review work on 1 of the tests that change. Clashes with a status other than New: 1, with comments or an assignment: 2, in groups: 0.\nStatus, comments and assignments are kept.")
+                    && !effect.Contains("higher"), effect);
+                Equal(1L, MatrixTestsOp<Node>.Counts(plan)["changedWithReviewWork"], "audit");
+                Equal("0 2", Both(x.Run()), "both written");
 
-                x.Request.SkipReviewed = true;
-                plan = x.Plan();
-                Equal(1L, MatrixTestsOp<Node>.Counts(plan)["leftForReviewWork"], "one");
-                Equal("0 1", Both(x.Run()), "only the one without review work");
-                Equal("t2", string.Join(",", x.Store.Saved.Select(t => t.ExistingId)), "which");
-
-                // A set under a reviewed test stays, also for the tests beside it that are changed.
+                // A set under a reviewed test is replaced like any other, also when the test left the matrix.
                 x.Forget();
+                x.Matrix.Tests.RemoveAt(0);
                 x.Request.Finds[0].Values[0] = "other";
-                plan = x.Plan();
-                Equal(MatrixSetAction.Held, MatrixTestsOp<Node>.Changes(plan).Sets[0].Action, "kept");
-                Equal(false, x.Run()["applied"], "nothing written");
-                x.Request.SkipReviewed = false;
-                True(MatrixTestsOp<Node>.ReviewWarning(x.Plan()) != null, "replacing its set is asked about");
+                Equal(MatrixSetAction.Replace, MatrixTestsOp<Node>.Changes(x.Plan()).Sets[0].Action, "not held");
                 x.Request.UpdateExisting = false;
-                Equal(MatrixSetAction.Keep, MatrixTestsOp<Node>.Changes(x.Plan()).Sets.ContainsKey(0) ? MatrixSetAction.Replace : MatrixSetAction.Keep, "existing tests off: no set of theirs is touched");
+                True(!MatrixTestsOp<Node>.Changes(x.Plan()).Sets.ContainsKey(0), "existing tests off: no set of theirs is touched");
             }));
 
             Add("matrix revision: priorities follow the matrix; typed ones of other tests stay", () => Revision(x =>

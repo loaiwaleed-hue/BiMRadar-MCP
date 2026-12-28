@@ -33,8 +33,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string File;
         /// <summary>The tests BIMRadar made before.</summary>
         public IList<MatrixMade> Made;
-        /// <summary>Leave tests with review work, and the sets they use, as they are.</summary>
-        public bool SkipReviewed;
         /// <summary>Only the numbers of new, changed and removed tests are wanted: no clash results are read.</summary>
         public bool CountOnly;
     }
@@ -107,7 +105,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return new Dictionary<string, object>
             {
                 { "new", (long)c.NewCount }, { "changed", (long)c.ChangedCount }, { "renamed", (long)c.RenamedCount }, { "unchanged", (long)c.UnchangedCount },
-                { "noLongerInMatrix", (long)c.Removed.Count }, { "leftForReviewWork", (long)c.Tests.Count(t => t.Held) },
+                { "noLongerInMatrix", (long)c.Removed.Count }, { "changedWithReviewWork", (long)c.Reviews.Count(r => r.Work) },
                 { "setsReplaced", (long)c.Sets.Values.Count(s => s.Action == MatrixSetAction.Replace) }
             };
         }
@@ -141,8 +139,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (c.Ambiguous > 0) { lines.Add(Number(c.Ambiguous) + " pair(s) of elements have several tests: a rename is not guessed, so these count as new and no longer in the matrix."); }
             int names = c.Matched.Count(x => c.Update && x.NameTaken);
             if (names > 0) { lines.Add(Number(names) + " test(s) keep their old name: the new one is in use."); }
-            int held = c.Tests.Count(x => x.Held);
-            if (held > 0) { lines.Add(Number(held) + " test(s) with review work are left as they are."); }
             List<string> kept = c.Sets.Values.Where(s => s.Action == MatrixSetAction.Held).Select(s => s.Target.Name).ToList();
             if (kept.Count > 0)
             {
@@ -152,16 +148,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return string.Join("\n", lines.ToArray());
         }
 
-        /// <summary>The review work that changing may touch; null when no test with results is changed.</summary>
-        public static string ReviewWarning(Plan plan)
+        /// <summary>The review work on the tests that change; empty when they have none.</summary>
+        private static string ReviewNote(MatrixChanges c)
         {
-            List<MatrixReview> r = Changes(plan).Reviews;
-            if (r.Count == 0) { return null; }
-            return Number(r.Count) + " test(s) that change have results, with " + Number(r.Sum(x => x.Results)) + " clashes:\n"
-                + Number(r.Sum(x => x.NotNew)) + " with a status other than New, " + Number(r.Sum(x => x.Noted)) + " with comments or an assignment, "
-                + Number(r.Sum(x => x.Grouped)) + " in groups."
-                + (r.Any(x => x.Unsure) ? "\nNot all of it could be read, so the real numbers can be higher." : "")
-                + "\nIt is not yet proven that this survives a change of a test or of its sets.";
+            List<MatrixReview> r = c.Reviews.Where(x => x.Work).ToList();
+            if (r.Count == 0) { return ""; }
+            return "Review work on " + Number(r.Count) + " of the tests that change. Clashes with a status other than New: " + Number(r.Sum(x => x.NotNew)) + ", "
+                + "with comments or an assignment: " + Number(r.Sum(x => x.Noted)) + ", in groups: " + Number(r.Sum(x => x.Grouped)) + "."
+                + (r.Any(x => x.Unsure) ? " Not all of it could be read, so the real numbers can be higher." : "")
+                + "\nStatus, comments and assignments are kept.";
         }
 
         /// <summary>What applying this plan does, in words for the confirmation; null when there is nothing to do.</summary>
@@ -173,10 +168,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             int sets = c.Sets.Values.Count(s => s.Action == MatrixSetAction.Create || s.Action == MatrixSetAction.Replace);
             int replaced = c.Sets.Values.Count(s => s.Action == MatrixSetAction.Replace);
             int empty = plan.Items.Count(i => i.State as string == "empty");
-            string notes = Notes(c);
+            string notes = Notes(c), review = ReviewNote(c);
             return c.Summary + "\n\n" + Number(c.NewCount) + " clash test(s) are created and " + Number(changed) + " changed; " + Number(sets) + " search set(s) are written."
                 + (empty == 0 ? "" : "\n" + Number(empty) + " of these tests have an empty side: nothing is found there now.")
                 + (replaced == 0 ? "" : "\n" + Number(replaced) + " set(s) of these names exist already and are replaced, with any change made to them by hand.")
+                + (review.Length == 0 ? "" : "\n" + review)
                 + (notes.Length == 0 ? "" : "\n" + notes);
         }
 
@@ -313,7 +309,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (reader != null && c.Update && c.Sets.Values.Any(s => s.Action == MatrixSetAction.Replace))
             {
                 IList<ClashTestState> now = reader.States();
-                foreach (MatrixTestChange x in c.Matched.Where(x => x.SearchDiffers && !x.Held && x.Host.SidesKnown))
+                foreach (MatrixTestChange x in c.Matched.Where(x => x.SearchDiffers && x.Host.SidesKnown))
                 {
                     ClashTestState after = now.FirstOrDefault(n => n.Test.Id == x.Host.Test.Id);
                     if (after != null && after.SidesKnown && x.Host.A.Concat(x.Host.B).Any(p => !after.Uses(p))) { x.SidesDiffer = true; }

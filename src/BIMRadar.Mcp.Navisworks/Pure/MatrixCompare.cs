@@ -84,6 +84,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public bool Work { get { return Results > 0 && (NotNew > 0 || Noted > 0 || Grouped > 0 || Unsure); } }
     }
 
+    /// <summary>Held: kept, because a test BIMRadar may not change uses it.</summary>
     public enum MatrixSetAction { Keep, Create, Replace, Held }
 
     public sealed class MatrixSetChange
@@ -114,8 +115,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public bool SidesDiffer;
         public bool SearchDiffers;
         public bool PriorityDiffers;
-        /// <summary>Left alone because it has review work and the user asked for that.</summary>
-        public bool Held;
         /// <summary>Its new name is used by another test, so the old one stays.</summary>
         public bool NameTaken;
 
@@ -124,12 +123,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public bool Differs { get { return NameDiffers || TypeDiffers || ToleranceDiffers || SidesDiffer || SearchDiffers || PriorityDiffers; } }
 
         /// <summary>The test itself is written; a changed search or priority alone does not touch it.</summary>
-        public bool Writes { get { return New || !Held && (NameDiffers && !NameTaken || TypeDiffers || ToleranceDiffers || SidesDiffer); } }
+        public bool Writes { get { return New || NameDiffers && !NameTaken || TypeDiffers || ToleranceDiffers || SidesDiffer; } }
 
         /// <summary>The name it has when this is done.</summary>
         public string FinalName(bool update)
         {
-            return New || update && !Held && !NameTaken && NameDiffers ? Name : HostName;
+            return New || update && !NameTaken && NameDiffers ? Name : HostName;
         }
     }
 
@@ -383,7 +382,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 : current != null && x.Record != null && x.Record.Priority != null;
         }
 
-        /// <summary>Which sets are made, replaced or kept, and which tests are left alone for their review work.</summary>
+        /// <summary>Which sets are made, replaced or kept, and the review work of the tests that change.</summary>
         private static void Plan<T>(MatrixChanges c, MatrixRequest r, IList<ClashTestState> states, Dictionary<ClashTestState, Owned> ours,
             ISetStore<T> sets, List<SetTarget> targets, IClashTestStore<T> store) where T : class
         {
@@ -410,33 +409,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (r.CountOnly) { return; }
             c.LinksUnknown = replaced.Count > 0 && states.Any(s => !s.SidesKnown && !ours.ContainsKey(s));
 
-            var reviews = new Dictionary<ClashTestState, MatrixReview>();
-            int budget = MaxNotesRead;
-            Func<ClashTestState, MatrixReview> review = s =>
-            {
-                MatrixReview found;
-                if (!reviews.TryGetValue(s, out found)) { reviews[s] = found = Read(store, s.Test, ref budget); }
-                return found;
-            };
-            if (c.Update)
-            {
-                foreach (MatrixTestChange x in c.Matched.Where(x => x.NameDiffers || x.TypeDiffers || x.ToleranceDiffers || x.SidesDiffer || x.SearchDiffers))
-                {
-                    MatrixReview found = review(x.Host);
-                    x.Held = r.SkipReviewed && found.Work;
-                }
-            }
-            // A set is replaced only when every test that uses it may be changed.
+            // A set is replaced only when every test that uses it may be changed: not one made by hand, and none at all
+            // while changing is off. Review work holds nothing: it is kept when a test or its set changes.
             foreach (var s in replaced)
             {
-                bool held = states.Where(t => uses(t, s.Key)).Any(t =>
-                {
-                    if (!ours.ContainsKey(t)) { return true; }
-                    bool changes = c.Update && c.Matched.Any(x => x.Host == t);
-                    // With changing off, no set under a test that is there is replaced.
-                    return !c.Update || (!changes || r.SkipReviewed) && review(t).Work;
-                });
-                if (!held) { continue; }
+                if (!states.Any(t => uses(t, s.Key) && (!c.Update || !ours.ContainsKey(t)))) { continue; }
                 s.Value.Action = MatrixSetAction.Held;
                 foreach (MatrixTestChange x in c.Matched.Where(x => uses(x.Host, s.Key)))
                 {
@@ -444,9 +421,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 }
             }
             if (!c.Update) { return; }
-            foreach (MatrixTestChange x in c.Matched.Where(x => x.Held || x.NameDiffers || x.TypeDiffers || x.ToleranceDiffers || x.SidesDiffer || x.SearchDiffers))
+            int budget = MaxNotesRead;
+            foreach (MatrixTestChange x in c.Matched.Where(x => x.NameDiffers || x.TypeDiffers || x.ToleranceDiffers || x.SidesDiffer || x.SearchDiffers))
             {
-                MatrixReview found = review(x.Host);
+                MatrixReview found = Read(store, x.Host.Test, ref budget);
                 if (found.Results > 0) { c.Reviews.Add(found); }
             }
         }

@@ -589,26 +589,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 return;
             }
             string after = "\n\nThe tests are not run." + (count > 200 ? " With this many tests it can take a few minutes." : "");
-            string warning = MatrixTestsOp<ModelItem>.ReviewWarning(plan);
-            if (warning == null)
-            {
-                if (MessageBox.Show(effect + after + "\n\nGo on?", Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
-            }
-            else
-            {
-                DialogResult answer = AskAboutReview(effect + "\n\n" + warning + after);
-                if (answer == DialogResult.Cancel) { return; }
-                if (answer == DialogResult.No)
-                {
-                    request.SkipReviewed = true;
-                    Cursor = Cursors.WaitCursor;
-                    try { plan = op.BuildPlan(_store, arguments); }
-                    finally { Cursor = Cursors.Default; }
-                }
-            }
+            if (MessageBox.Show(effect + after + "\n\nGo on?", Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
             // For the audit log.
             arguments["counts"] = MatrixTestsOp<ModelItem>.Counts(plan);
-            arguments["only_without_review_work"] = request.SkipReviewed;
 
             Dictionary<string, object> result;
             Cursor = Cursors.WaitCursor;
@@ -665,32 +648,6 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Tell("The list of tests BIMRadar made could not be saved (" + notKept + "). A later revision may not recognise them all.");
             }
             Summarize();
-        }
-
-        /// <summary>Yes: update all. No: only tests without review work. Cancel.</summary>
-        private DialogResult AskAboutReview(string message)
-        {
-            using (var dialog = new Form
-            {
-                Text = Caption, Font = PanelTheme.Body, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
-                MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(Px(520), Px(360))
-            })
-            {
-                var text = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, TabStop = false, Text = message.Replace("\n", Environment.NewLine) };
-                text.SetBounds(Px(10), Px(10), Px(500), Px(300));
-                dialog.Controls.Add(text);
-                Action<string, DialogResult, int, int> button = (caption, result, left, width) =>
-                {
-                    var b = new Button { Text = caption, DialogResult = result };
-                    b.SetBounds(Px(left), Px(320), Px(width), Px(30));
-                    dialog.Controls.Add(b);
-                    if (result == DialogResult.Cancel) { dialog.CancelButton = b; dialog.AcceptButton = b; }
-                };
-                button("Update all", DialogResult.Yes, 10, 120);
-                button("Only tests without review work", DialogResult.No, 140, 260);
-                button("Cancel", DialogResult.Cancel, 410, 100);
-                return dialog.ShowDialog(this);
-            }
         }
 
         // ------------------------------------------------------------------ one element

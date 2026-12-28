@@ -34,6 +34,8 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
         /// <summary>Large models take minutes.</summary>
         public int RunTimeoutSeconds { get { return 600; } }
 
+        protected override string CheckTargets(ExportFilePlan plan) { return ExportPlanner.CheckNwcWritable(plan); }
+
         public override string Description
         {
             get
@@ -42,7 +44,8 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
                      + "scope: model (default), view (needs view_id, a 3D view) or selection (the elements selected in Revit now). "
                      + "Defaults: export_links false, element_ids true, convert_properties true, coordinates shared, room_geometry false, divide_by_level true. "
                      + "Files go into folder (default %USERPROFILE%\\Documents\\BIMRadar\\Exports\\<timestamp>, new for every call). An existing file is NEVER replaced unless overwrite=true AND the switch '" + Switches.ExportOverwrite + "' is on in " + Switches.Where + "; "
-                     + "overwriting cannot be undone and there is no confirmation dialog, the flag and the setting are the confirmation. dry_run (default true) returns the plan only. "
+                     + "overwriting cannot be undone and there is no confirmation dialog, the flag and the setting are the confirmation. "
+                     + "A file that is held open (usually by Navisworks) is not exported over: the call returns an error that says what to do. dry_run (default true) returns the plan only. "
                      + "The result has path, bytes and seconds. The export can take minutes; this call waits up to " + RunTimeoutSeconds + " s. If it times out or the connection is lost, do NOT repeat it: Revit may still be writing, check the folder first. "
                      + "Does not change the model. Example: {\"scope\":\"model\",\"file_name\":\"Tower-ARC\",\"dry_run\":false}.";
             }

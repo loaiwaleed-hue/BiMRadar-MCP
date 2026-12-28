@@ -48,6 +48,9 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
         /// <summary>Runs the Revit export into an existing folder. Returns Revit's own success flag.</summary>
         protected abstract bool Perform(Document doc, ExportJob job, string folder);
 
+        /// <summary>Asked only when replacing is allowed. Null, or why the export must not start.</summary>
+        protected virtual string CheckTargets(ExportFilePlan plan) { return null; }
+
         public Dictionary<string, object> InputSchema
         {
             get
@@ -109,15 +112,17 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
             string message;
             ExportPlanner.OverwriteDecision decision = ExportPlanner.Decide(plan, overwrite, settings.AllowExportOverwrite, settings.Path, out message);
 
+            string blocked = decision == ExportPlanner.OverwriteDecision.Allowed ? CheckTargets(plan) : null;
+
             if (dryRun)
             {
                 var preview = Describe(job, plan, folder);
                 preview["dryRun"] = true;
                 preview["tool"] = Name;
-                preview["canApply"] = decision == ExportPlanner.OverwriteDecision.Allowed;
-                preview["note"] = decision == ExportPlanner.OverwriteDecision.Allowed
+                preview["canApply"] = decision == ExportPlanner.OverwriteDecision.Allowed && blocked == null;
+                preview["note"] = decision == ExportPlanner.OverwriteDecision.Allowed && blocked == null
                     ? "Preview only: nothing was written. Call again with dry_run=false to export."
-                    : "Preview only: nothing was written. Applying would be refused: " + message;
+                    : "Preview only: nothing was written. Applying would be refused: " + (blocked ?? message);
                 AddAuditWarning(preview, Log(doc, args, true, "preview", plan.Files.Count + " file(s), " + plan.OverwriteCount + " would be overwritten"));
                 return preview;
             }
@@ -126,6 +131,12 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
             {
                 Log(doc, args, false, decision == ExportPlanner.OverwriteDecision.NeedsGate ? "denied" : "refused", message);
                 throw new ToolException(decision == ExportPlanner.OverwriteDecision.NeedsGate ? ErrorCodes.Disabled : ErrorCodes.ToolFailed, message);
+            }
+
+            if (blocked != null)
+            {
+                Log(doc, args, false, "refused", blocked);
+                throw new ToolException(ErrorCodes.ToolFailed, blocked);
             }
 
             Dictionary<string, KeyValuePair<long, long>> before;

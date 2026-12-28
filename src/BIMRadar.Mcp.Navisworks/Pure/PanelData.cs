@@ -17,6 +17,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     public sealed class PanelClash<T> where T : class
     {
         public string Id;
+        /// <summary>The clash's own name, e.g. Clash12.</summary>
+        public string Name;
         public string Status;
         /// <summary>Overlap depth in mm, 0 when the items do not overlap; null when unknown.</summary>
         public double? DepthMm;
@@ -83,6 +85,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 Clashes.Add(new PanelClash<T>
                 {
                     Id = entry.Id,
+                    Name = entry.Name,
                     Status = entry.Status,
                     DepthMm = d.Distance.HasValue ? Math.Max(0, -d.Distance.Value * _mm) : (double?)null,
                     AssignedTo = d.AssignedTo,

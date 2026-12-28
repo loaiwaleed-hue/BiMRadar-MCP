@@ -427,7 +427,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     request.HardMm = 5;
                     Equal(false, run()["applied"], "existing tests stay");
                     request.UpdateExisting = true;
-                    Equal("0 1", Both(run()), "only the one test that takes this tolerance");
+                    Equal("0 0", Both(run()), "a test without a distance in the matrix keeps its tolerance");
                 }
                 finally { Directory.Delete(root, true); }
             });
@@ -472,6 +472,9 @@ namespace BIMRadar.Mcp.Shared.Tests
                     Equal("A,B", string.Join(",", rules.Load().Rules.Tests.Select(t => t.Priority)), "priorities");
                     request.UpdateExisting = true;
                     request.HardMm = 20;
+                    Equal("0 0", Both(RunMatrix(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false))), "no distance in the matrix: kept");
+                    m.Tests[0].Mm = 20;
+                    m.Tests[1].Mm = 20;
                     Equal("0 2", Both(RunMatrix(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false))), "created, changed");
                 }
                 finally { Directory.Delete(root, true); }

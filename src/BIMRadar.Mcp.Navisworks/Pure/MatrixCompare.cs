@@ -152,6 +152,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public readonly List<MatrixReview> Reviews = new List<MatrixReview>();
         /// <summary>A test whose links cannot be read might use a set that is replaced.</summary>
         public bool LinksUnknown;
+        /// <summary>The line of the confirmation about tests the matrix gives no distance; null when there are none.</summary>
+        public string NoDistance;
 
         public IEnumerable<MatrixTestChange> Matched { get { return Tests.Where(t => !t.New); } }
         public int NewCount { get { return Tests.Count(t => t.New); } }
@@ -256,8 +258,21 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return new MatrixTestChange
             {
                 Matrix = t, Name = name, Type = ClashTestTypes.ToHost(type),
-                Mm = t.Mm ?? (t.Type == MatrixTestType.Clearance ? r.ClearanceMm : t.Type == MatrixTestType.Duplicates ? 0 : r.HardMm)
+                Mm = t.Mm ?? Normal(r, t)
             };
+        }
+
+        /// <summary>What a test gets when the matrix gives it no distance; null when the user gave none.</summary>
+        internal static double? Normal(MatrixRequest r, MatrixTest t)
+        {
+            return t.Type == MatrixTestType.Clearance ? r.ClearanceMm : t.Type == MatrixTestType.Duplicates ? 0 : r.HardMm;
+        }
+
+        /// <summary>Does the distance mean the same for both types? Hard and hard (conservative) do.</summary>
+        private static bool SameDistance(string a, string b)
+        {
+            Func<string, string> kind = s => string.Equals(s, "HardConservative", StringComparison.OrdinalIgnoreCase) ? "HARD" : (s ?? "").ToUpperInvariant();
+            return kind(a) == kind(b);
         }
 
         private sealed class Owned
@@ -366,6 +381,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             ClashTestSettings now = x.Host.Settings;
             x.NameDiffers = !string.Equals(x.Name, x.HostName, StringComparison.Ordinal);
             x.TypeDiffers = now == null || !string.Equals(now.Type, x.Type, StringComparison.OrdinalIgnoreCase);
+            // No distance in the matrix: a tolerance typed by hand stays, unless the type changes what it means.
+            if (!x.Matrix.Mm.HasValue && (now == null || SameDistance(now.Type, x.Type))) { x.Mm = null; }
             // More than the two decimals a tolerance is shown with.
             x.ToleranceDiffers = x.Mm.HasValue && (now == null || Math.Abs(now.Tolerance * mm - x.Mm.Value) > 0.01);
             int a = x.Matrix.A, b = x.Matrix.B;

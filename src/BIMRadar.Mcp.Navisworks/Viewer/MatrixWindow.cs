@@ -618,10 +618,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             string problem;
             MatrixRequest request = Request(out problem);
-            problem = problem ?? MatrixTestsOp<ModelItem>.Missing(request);
+            var op = new MatrixTestsOp<ModelItem>(request, _sets, NavisRules.For(_doc));
+            problem = problem ?? op.MissingIn(_store);
             if (problem != null) { Tell(problem); return; }
             int count = MatrixTestsOp<ModelItem>.Wanted(request).Count;
-            var op = new MatrixTestsOp<ModelItem>(request, _sets, NavisRules.For(_doc));
             var arguments = new Dictionary<string, object> { { "matrix", _memory.File }, { "table", _matrix.Sheet }, { "dry_run", false } };
             Cursor = Cursors.WaitCursor;
             Plan plan;

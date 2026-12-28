@@ -50,20 +50,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             _max = Math.Min(max, MaxPictures);
             _maxBytes = maxBytes;
 
-            var rank = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = 0; i < _report.Priorities.Count; i++) { rank[_report.Priorities[i].Name ?? ""] = i; }
-            var order = new List<int>();
-            for (int i = 0; i < _report.Rows.Count; i++) { order.Add(i); }
-            order.Sort((a, b) =>
-            {
-                ReportRow x = _report.Rows[a], y = _report.Rows[b];
-                int by = Rank(rank, x).CompareTo(Rank(rank, y));
-                if (by == 0) { by = ClashSplit.IsOpen(y.Status).CompareTo(ClashSplit.IsOpen(x.Status)); }
-                // A hard clash has a negative distance: the lowest is the deepest.
-                if (by == 0) { by = Depth(x).CompareTo(Depth(y)); }
-                return by != 0 ? by : a.CompareTo(b);
-            });
-
+            List<int> order = ReportOrder.Of(_report);
             var jobs = new Dictionary<string, Job>(StringComparer.Ordinal);
             foreach (int i in order)
             {
@@ -80,18 +67,6 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 }
                 job.Rows.Add(row);
             }
-        }
-
-        private static int Rank(Dictionary<string, int> rank, ReportRow row)
-        {
-            int at;
-            return row.Priority != null && rank.TryGetValue(row.Priority, out at) ? at : int.MaxValue;
-        }
-
-        private static double Depth(ReportRow row)
-        {
-            double d;
-            return double.TryParse(row.DistanceMm, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : double.MaxValue;
         }
 
         public int Total { get { return Math.Min(_jobs.Count, _max); } }
@@ -183,5 +158,39 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         public void Dispose() { Finish(); }
+    }
+
+    /// <summary>The most important clashes first: by priority, then open ones, then the deepest.</summary>
+    public static class ReportOrder
+    {
+        public static List<int> Of(Report report)
+        {
+            var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < report.Priorities.Count; i++) { rank[report.Priorities[i].Name ?? ""] = i; }
+            var order = new List<int>();
+            for (int i = 0; i < report.Rows.Count; i++) { order.Add(i); }
+            order.Sort((a, b) =>
+            {
+                ReportRow x = report.Rows[a], y = report.Rows[b];
+                int by = Rank(rank, x).CompareTo(Rank(rank, y));
+                if (by == 0) { by = ClashSplit.IsOpen(y.Status).CompareTo(ClashSplit.IsOpen(x.Status)); }
+                // A hard clash has a negative distance: the lowest is the deepest.
+                if (by == 0) { by = Depth(x).CompareTo(Depth(y)); }
+                return by != 0 ? by : a.CompareTo(b);
+            });
+            return order;
+        }
+
+        private static int Rank(Dictionary<string, int> rank, ReportRow row)
+        {
+            int at;
+            return row.Priority != null && rank.TryGetValue(row.Priority, out at) ? at : int.MaxValue;
+        }
+
+        private static double Depth(ReportRow row)
+        {
+            double d;
+            return double.TryParse(row.DistanceMm, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : double.MaxValue;
+        }
     }
 }

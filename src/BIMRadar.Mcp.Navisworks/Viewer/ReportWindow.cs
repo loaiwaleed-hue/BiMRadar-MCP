@@ -27,6 +27,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly RadioButton _open = new RadioButton { Text = "Open clashes only", Checked = true };
         private readonly RadioButton _any = new RadioButton { Text = "All clashes" };
         private readonly CheckBox _pictures = new CheckBox { Text = "Pictures", Checked = true };
+        private readonly CheckBox _model = new CheckBox { Text = "3D model of the clashes (new: takes longer, larger file)" };
         private readonly Label _hint = new Label { Text = "The 3D view moves while the pictures are taken, then goes back." };
         private readonly Panel _tests = new Panel();
         private readonly Panel _clashes = new Panel();
@@ -39,6 +40,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private ClashReportBuilder<ModelItem> _builder;
         private ReportPictureRun<ModelItem> _run;
+        private ReportModelRun<ModelItem> _shapes;
 
         /// <summary>True once the 3D view was used: the colours of a card are then gone.</summary>
         internal bool TookPictures { get; private set; }
@@ -59,7 +61,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             StartPosition = FormStartPosition.CenterScreen;
             MinimizeBox = false;
             MaximizeBox = false;
-            ClientSize = new Size(px(440), px(280));
+            ClientSize = new Size(px(440), px(330));
 
             _one.Text = selected == null ? "This test" : "This test: " + selected.Name;
             _one.Enabled = selected != null;
@@ -76,12 +78,13 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _pictures.SetBounds(px(12), px(132), px(416), px(24));
             _hint.SetBounds(px(30), px(156), px(398), px(20));
             _hint.ForeColor = SystemColors.GrayText;
-            _status.SetBounds(px(12), px(182), px(416), px(56));
-            _write.SetBounds(px(12), px(242), px(110), px(28));
-            _openFile.SetBounds(px(12), px(242), px(80), px(28));
-            _folder.SetBounds(px(100), px(242), px(120), px(28));
-            _close.SetBounds(px(348), px(242), px(80), px(28));
-            Controls.AddRange(new Control[] { _tests, _clashes, _pictures, _hint, _status, _write, _openFile, _folder, _close });
+            _model.SetBounds(px(12), px(180), px(416), px(24));
+            _status.SetBounds(px(12), px(210), px(416), px(78));
+            _write.SetBounds(px(12), px(294), px(110), px(28));
+            _openFile.SetBounds(px(12), px(294), px(80), px(28));
+            _folder.SetBounds(px(100), px(294), px(120), px(28));
+            _close.SetBounds(px(348), px(294), px(80), px(28));
+            Controls.AddRange(new Control[] { _tests, _clashes, _pictures, _hint, _model, _status, _write, _openFile, _folder, _close });
             AcceptButton = _write;
             CancelButton = _close;
 
@@ -102,7 +105,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Abandon();
                 _status.Text = (_path == null ? "The report was not written: " : "That did not work: ") + ex.Message;
                 _write.Enabled = _path == null;
-                _tests.Enabled = _clashes.Enabled = _pictures.Enabled = _path == null;
+                _tests.Enabled = _clashes.Enabled = _pictures.Enabled = _model.Enabled = _path == null;
             }
         }
 
@@ -111,6 +114,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             ReportPictureRun<ModelItem> run = _run;
             _run = null;
+            _shapes = null;
             _builder = null;
             if (run != null) { run.Dispose(); }
         }
@@ -118,7 +122,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void Begin()
         {
             _write.Enabled = false;
-            _tests.Enabled = _clashes.Enabled = _pictures.Enabled = false;
+            _tests.Enabled = _clashes.Enabled = _pictures.Enabled = _model.Enabled = false;
             _status.Text = "Writing the report\u2026";
             _status.Refresh();
             IClashStore<ModelItem> store = _sameDocument() ? ClashLoader.Store(_doc) : null;
@@ -159,6 +163,20 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                     return;
                 }
             }
+            if (_model.Checked)
+            {
+                if (_shapes == null)
+                {
+                    _shapes = new ReportModelRun<ModelItem>(_builder, new NavisModel(_doc), new NavisShapes(), LengthUnits.RequireMillimetres(ClashLoader.Store(_doc).Units));
+                }
+                if (!_shapes.Finished)
+                {
+                    _status.Text = _shapes.Progress;
+                    _status.Refresh();
+                    _shapes.Step(() => watch.ElapsedMilliseconds < SliceMs);
+                    return;
+                }
+            }
             _timer.Stop();
             Report report = _builder.Report;
             int total = _builder.Total;
@@ -172,7 +190,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 _one.Checked ? _selected.Name : null, _open.Checked, report.Rows.Count, _path));
             if (problem != null) { Logger.Error("nw", "Clash report: " + problem); }
             _status.Text = (limit ?? report.Rows.Count + (report.Rows.Count == 1 ? " clash" : " clashes") + " written.")
-                + (report.Pictures.Count == 0 && report.PictureNote != null && report.Rows.Count > 0 ? "\n" + report.PictureNote : "") + "\n" + _path;
+                + (report.Pictures.Count == 0 && report.PictureNote != null && report.Rows.Count > 0 ? "\n" + report.PictureNote : "") + (report.ModelNote == null ? "" : "\n" + report.ModelNote) + "\n" + _path;
+            if (report.ModelNote != null) { Logger.Info("nw", "Clash report: " + report.ModelNote); }
             if (report.Pictures.Count == 0 && report.PictureNote != null) { Logger.Error("nw", "Clash report: " + report.PictureNote); }
             _write.Visible = false;
             _openFile.Visible = _folder.Visible = true;

@@ -30,7 +30,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 if (i > 0) { sb.Append(','); }
                 sb.Append('"').Append(Convert.ToBase64String(report.Pictures[i])).Append('"');
             }
-            sb.Append("]</script>\n<script>").Append(Script).Append("</script>\n</body></html>\n");
+            sb.Append("]</script>\n<script type=\"text/plain\" id=\"glb\">");
+            if (report.ModelBytes != null) { sb.Append(Convert.ToBase64String(report.ModelBytes)); }
+            sb.Append("</script>\n<script>").Append(Script).Append("</script>\n</body></html>\n");
             return sb.ToString();
         }
 
@@ -74,6 +76,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 if (r.Path2 != null) { row["k2"] = r.Path2; }
                 if (r.Deleted1) { row["g1"] = true; }
                 if (r.Deleted2) { row["g2"] = true; }
+                if (report.Model != null && (r.Part1 >= 0 || r.Part2 >= 0))
+                {
+                    row["m"] = new List<object> { r.Part1, r.Part2 };
+                    double[] at = ReportModelRun<object>.PointM(r);
+                    if (at != null) { row["at"] = new List<object> { Math.Round(at[0] - report.Model.Origin[0], 3), Math.Round(at[1] - report.Model.Origin[1], 3), Math.Round(at[2] - report.Model.Origin[2], 3) }; }
+                }
                 if (r.Picture >= 0 && r.Picture < report.Pictures.Count) { row["pi"] = r.Picture; }
                 rows.Add(row);
             }
@@ -81,7 +89,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 { "title", report.Title }, { "created", report.Created }, { "truncation", report.Truncation },
                 { "notes", new List<object>(report.Notes.ToArray()) }, { "statuses", new List<object>(ClashStatus.All) },
-                { "priorities", priorities }, { "pictureNote", report.PictureNote }, { "tests", Tests(report) }, { "weeks", Weeks(report) },
+                { "priorities", priorities }, { "pictureNote", report.PictureNote }, { "modelNote", report.ModelNote }, { "clashing", report.Model == null ? 0 : report.Model.Clashing }, { "tests", Tests(report) }, { "weeks", Weeks(report) },
                 { "undated", report.Undated }, { "rows", rows }
             };
             if (report.State != null) { data["totals"] = Totals(report.State); }

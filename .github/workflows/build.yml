@@ -158,6 +158,10 @@ jobs:
         shell: pwsh
         run: ./scripts/build-navisworks.ps1
 
+      - name: Check the shape callback through COM (.NET Framework)
+        shell: powershell
+        run: ./scripts/test-shape-callback.ps1
+
       - name: Upload Navisworks bundle
         uses: actions/upload-artifact@v6
         with:

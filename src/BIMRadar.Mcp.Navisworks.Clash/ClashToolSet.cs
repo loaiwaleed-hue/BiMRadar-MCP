@@ -86,7 +86,8 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                 "Documents", "BIMRadar", "Exports");
             var extras = new ReportExtras<ModelItem>
             {
-                History = Viewer.NavisHistory.Create(), Document = Viewer.FeedSaver.Name(doc), Camera = new Viewer.NavisCamera(doc, () => true)
+                History = Viewer.NavisHistory.Create(), Document = Viewer.FeedSaver.Name(doc), Camera = new Viewer.NavisCamera(doc, () => true),
+                Shapes = new Viewer.NavisShapes()
             };
             Dictionary<string, object> result = ClashExport<ModelItem>.Run(new NavisClashStore(doc), new NavisModel(doc),
                 ReadToolList.Paths, args, ScanBudget.Default(), settings, folder, now, doc.Title, NavisRules.ReportSourcesFor(doc), extras);

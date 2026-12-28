@@ -108,7 +108,7 @@ namespace BIMRadar.Mcp.Shared.Tests
 
                 string data = ClashReportPage.Data(report);
                 True(data.IndexOfAny(new[] { '<', '>', '&', '\u2028', '\u2029' }) < 0, "escaped");
-                Equal(3, html.Split(new[] { "</script>" }, StringSplitOptions.None).Length - 1, "only the three script ends of the page");
+                Equal(4, html.Split(new[] { "</script>" }, StringSplitOptions.None).Length - 1, "only the four script ends of the page");
                 True(!html.Contains("<img src") && !html.Contains("onerror=alert(1)>") && !html.Contains("<!--"), "no markup from data");
                 True(!html.Contains("innerHTML") && !html.Contains("insertAdjacentHTML") && !html.Contains("document.write"), "text only");
                 True(!html.Contains("http://") && !html.Contains("https://") && !html.Contains(" src=\""), "nothing is loaded");

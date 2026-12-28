@@ -40,7 +40,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             internal long? ViewId;
         }
 
-        private sealed class RevitLog : ILog
+        internal sealed class RevitLog : ILog
         {
             public void Info(string message) { Logger.Info(Host.LastRoute, message); }
             public void Error(string message) { Logger.Error(Host.LastRoute, message); }
@@ -293,7 +293,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             send(null);
         }
 
-        private static bool IsNavisworksOpen()
+        internal static bool IsNavisworksOpen()
         {
             Process[] processes = Process.GetProcessesByName("Roamer");
             foreach (Process p in processes) { p.Dispose(); }

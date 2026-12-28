@@ -8,22 +8,36 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BIMRadar.Mcp.Revit.Tools.ViewTools;
 using BIMRadar.Mcp.Shared.Clashes;
 
 namespace BIMRadar.Mcp.Revit.ClashUi
 {
+    /// <summary>What the pane asks Revit to show: one card, or many at once.</summary>
+    internal sealed class ClashShow
+    {
+        internal string Key;
+        internal List<object> First, Second;
+        internal double[] MinMm, MaxMm;
+        /// <summary>Cut around all elements, not where the two sides meet.</summary>
+        internal bool Everything;
+        internal bool Rebar;
+        /// <summary>A sentence to say when it is shown.</summary>
+        internal string Said;
+    }
+
     /// <summary>
-    /// The clash cards in Revit: what the Clashes panel in Navisworks saved, for the open model only. Reads files; it
-    /// never touches the model itself, a click only asks <see cref="ClashesPanel"/> to show the clash.
+    /// The clash cards in Revit: what the Clashes panel in Navisworks saved, for the open model only. It never touches
+    /// the model itself: a click only asks <see cref="ClashesPanel"/> to show clashes, and answers go to Navisworks.
     /// </summary>
-    internal sealed class ClashesPane : UserControl
+    internal sealed partial class ClashesPane : UserControl
     {
         private const int CardsPerPage = 200;
         private static readonly Brush Back = Solid("#203040"), CardBack = Solid("#283A4E"), Line = Solid("#607080"), Ink = Solid("#F0F4F8"),
             Muted = Solid("#B0BCCA"), Accent = Solid("#3080F0"), Red = Solid("#E1233C"), Green = Solid("#28C846");
 
         private readonly ClashFeedStore _store = new ClashFeedStore(ClashFeedStore.DefaultRoot());
-        private readonly Action<ModelCard, bool> _show;
+        private readonly Action<ClashShow> _show;
         private readonly DispatcherTimer _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
         private readonly ComboBox _tests = new ComboBox { Margin = new Thickness(0, 8, 0, 0), Padding = new Thickness(6, 4, 6, 4) };
@@ -34,9 +48,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private readonly ScrollViewer _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         private readonly CheckBox _rebar = new CheckBox { Content = "Show rebar", Foreground = Ink, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
         private readonly Button _previous, _next;
+        private readonly TextBox _search = new TextBox { Padding = new Thickness(4, 3, 4, 3) };
+        private readonly Button _showAll, _showMore, _report;
+        private SearchText _words = new SearchText("");
+        private ClashShow _last;
 
         private List<ClashFeed> _feeds = new List<ClashFeed>();
-        private List<ModelTest> _found = new List<ModelTest>();
+        /// <summary>The tests of this model, and those the search leaves.</summary>
+        private List<ModelTest> _all = new List<ModelTest>(), _found = new List<ModelTest>();
         private readonly Dictionary<string, Border> _borders = new Dictionary<string, Border>(StringComparer.Ordinal);
         private string _title, _path, _stamp;
         private string _testKey, _cardKey;
@@ -47,7 +66,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         /// <param name="matrix">Asks Revit to open the clash matrix window.</param>
         /// <param name="update">Asks Revit to export the NWC again and update Navisworks.</param>
         /// <param name="change">Asks Revit to choose another NWC file or view.</param>
-        internal ClashesPane(Action<ModelCard, bool> show, Action matrix, Action update, Action change)
+        internal ClashesPane(Action<ClashShow> show, Action matrix, Action update, Action change)
         {
             _show = show;
             Background = Back;
@@ -85,12 +104,49 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             navisworks.Children.Add(send);
             navisworks.Children.Add(other);
             top.Children.Add(navisworks);
+
+            var find = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            TextBlock label = Text("Search", 12, Muted, false);
+            label.Margin = new Thickness(0, 0, 8, 0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(label, Dock.Left);
+            Button clear = MakeButton("\u00D7", () => _search.Text = "");
+            clear.ToolTip = "Clear the search";
+            clear.Padding = new Thickness(9, 2, 9, 2);
+            clear.Margin = new Thickness(4, 0, 0, 0);
+            DockPanel.SetDock(clear, Dock.Right);
+            _search.ToolTip = "Test or clash name, element name or category, or a Revit element id";
+            find.Children.Add(label);
+            find.Children.Add(clear);
+            find.Children.Add(_search);
+            top.Children.Add(find);
             top.Children.Add(_tests);
             _summary.Margin = new Thickness(0, 8, 0, 0);
             top.Children.Add(_summary);
             top.Children.Add(_detail);
             _rebar.ToolTip = "Also show the rebar that is not part of the clash";
-            top.Children.Add(_rebar);
+            _rebar.VerticalAlignment = VerticalAlignment.Center;
+            _rebar.Margin = new Thickness(8, 0, 0, 0);
+            _showAll = MakeButton("Show all", () => ShowAll(false));
+            _showAll.ToolTip = "All clashes of this test in one view (those the search leaves): item 1 red, item 2 green";
+            _showAll.Padding = new Thickness(10, 3, 10, 3);
+            var everyTest = new MenuItem { Header = "Show all tests" };
+            everyTest.Click += (s, e) => Safe(() => ShowAll(true));
+            var menu = new ContextMenu();
+            menu.Items.Add(everyTest);
+            _showMore = MakeButton("\u25BE", () => { menu.PlacementTarget = _showMore; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom; menu.IsOpen = true; });
+            _showMore.ToolTip = "Show all tests";
+            _showMore.Padding = new Thickness(5, 3, 5, 3);
+            _report = MakeButton("Report", Report);
+            _report.ToolTip = "Make an HTML report of this test in the open Navisworks and open it";
+            _report.Padding = new Thickness(10, 3, 10, 3);
+            _report.Margin = new Thickness(8, 0, 0, 0);
+            var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            actions.Children.Add(_showAll);
+            actions.Children.Add(_showMore);
+            actions.Children.Add(_report);
+            actions.Children.Add(_rebar);
+            top.Children.Add(actions);
             var bottom = new StackPanel();
             bottom.Children.Add(_note);
             bottom.Children.Add(steps);
@@ -107,6 +163,12 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
             _tests.SelectionChanged += (s, e) => { if (!_filling) { Safe(TestChosen); } };
             _rebar.Click += (s, e) => Safe(ShowAgain);
+            _search.TextChanged += (s, e) => Safe(() =>
+            {
+                _pages = 1;
+                Filter();
+                _scroll.ScrollToTop();
+            });
             _watch.Tick += (s, e) => Safe(Check);
             IsVisibleChanged += (s, e) =>
             {
@@ -119,37 +181,46 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         // ------------------------------------------------------------------ data
 
         /// <summary>The model the user is looking at.</summary>
-        internal void SetDocument(string title, string path)
+        internal void SetDocument(string title, string path, string revitUser)
         {
+            _user = revitUser;
             if (title == _title && path == _path) { return; }
             _title = title;
             _path = path;
             _cardKey = null;
+            _last = null;
             _note.Text = "";
             Match();
         }
 
-        /// <summary>Every two seconds while visible: did Navisworks save something new?</summary>
+        /// <summary>Every two seconds while visible: did Navisworks save something new, or did a waiting answer change?</summary>
         private void Check()
         {
-            if (_loading) { return; }
-            string stamp = _store.Stamp();
+            // While the user types an answer the cards are left as they are.
+            if (_loading || (_answerBox != null && _answerBox.IsKeyboardFocusWithin)) { return; }
+            string stamp = _store.Stamp() + "\n--\n" + _answers.Stamp();
             if (stamp == _stamp) { return; }
             _loading = true;
             Task.Run(() =>
             {
                 var problems = new List<string>();
                 List<ClashFeed> feeds = null;
+                List<ClashAnswer> waiting = null;
                 string failure = null;
-                try { feeds = _store.LoadAll(problems); }
+                try
+                {
+                    feeds = _store.LoadAll(problems);
+                    waiting = _answers.LoadAll(problems);
+                }
                 catch (Exception ex) { failure = ex.Message; }
                 Dispatcher.BeginInvoke((Action)(() => Safe(() =>
                 {
                     _loading = false;
-                    foreach (string p in problems) { Logger.Error(Host.LastRoute, "Clash list not read: " + p); }
+                    foreach (string p in problems) { Logger.Error(Host.LastRoute, "Clash file not read: " + p); }
                     if (failure != null) { _note.Text = "The clashes could not be read: " + failure; return; }
                     _stamp = stamp;
                     _feeds = feeds;
+                    _waiting = waiting;
                     Match();
                 })));
             });
@@ -157,12 +228,22 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         private void Match()
         {
-            _found = _title == null ? new List<ModelTest>() : ClashesForModel.Find(_feeds, _title, _path, Environment.UserName);
-            if (_found.All(t => t.Key != _testKey))
+            _sent.ApplyTo(_feeds);
+            _all = _title == null ? new List<ModelTest>() : ClashesForModel.Find(_feeds, _title, _path, Environment.UserName);
+            if (_all.All(t => t.Key != _testKey))
             {
-                _testKey = _found.Count > 0 ? _found[0].Key : null;
+                _testKey = null;
                 _pages = 1;
             }
+            Filter();
+        }
+
+        /// <summary>The list of tests and the cards as the search leaves them.</summary>
+        private void Filter()
+        {
+            _words = new SearchText(_search.Text);
+            _found = ClashSearch.Tests(_all, _words, _testKey);
+            if (_testKey == null && _found.Count > 0) { _testKey = _found[0].Key; }
             _filling = true;
             try
             {
@@ -176,6 +257,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         private ModelTest Current { get { return _found.FirstOrDefault(t => t.Key == _testKey); } }
 
+        private List<ModelCard> Shown { get { ModelTest test = Current; return test == null ? new List<ModelCard>() : ClashSearch.Cards(test, _words); } }
+
         private void TestChosen()
         {
             int i = _tests.SelectedIndex;
@@ -184,7 +267,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _cardKey = null;
             _pages = 1;
             _note.Text = "";
-            Rebuild();
+            Filter();
             _scroll.ScrollToTop();
         }
 
@@ -193,29 +276,37 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private void Rebuild()
         {
             ModelTest test = Current;
+            List<ModelCard> shown = Shown;
             _cards.Children.Clear();
             _borders.Clear();
+            _answerBox = null;
             _tests.Visibility = _found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            _previous.IsEnabled = _next.IsEnabled = test != null;
+            _previous.IsEnabled = _next.IsEnabled = _showAll.IsEnabled = shown.Count > 0;
+            _showMore.IsEnabled = _all.Count > 0;
+            _report.IsEnabled = test != null && !_reporting;
             if (test == null)
             {
-                _summary.Text = _title == null ? "No model is open" : "No clashes for this model";
+                bool searched = _all.Count > 0;
+                _summary.Text = _title == null ? "No model is open" : searched ? "Nothing matches the search" : "No clashes for this model";
                 _detail.Text = "";
                 _cards.Children.Add(Text(_title == null
                     ? "Open a model to see its clashes."
+                    : searched ? "No test, element or id of this model matches."
                     : "1. In Navisworks, run your clash test.\n2. Open BIMRadar > Clashes there once.\n\nThe open clashes of this model then appear here by themselves. After that, Navisworks can be closed.",
                     13, Muted, false));
                 return;
             }
-            _summary.Text = Count(test.Cards.Count, "card") + ", " + Count(test.Clashes, "clash", "clashes");
+            _summary.Text = _words.Empty ? Count(test.Cards.Count, "card") + ", " + Count(test.Clashes, "clash", "clashes")
+                : shown.Count.ToString("N0", CultureInfo.CurrentCulture) + " of " + Count(test.Cards.Count, "card") + " match";
             _detail.Text = ClashesForModel.LastRunText(test);
-            foreach (ModelCard card in test.Cards.Take(_pages * CardsPerPage))
+            if (!_words.Empty && shown.Count == 0) { _cards.Children.Add(Text("No card of this test matches the search. Pick a test in the list.", 13, Muted, false)); }
+            foreach (ModelCard card in shown.Take(_pages * CardsPerPage))
             {
                 Border border = CardOf(card);
                 _borders[card.Card.Key] = border;
                 _cards.Children.Add(border);
             }
-            int left = test.Cards.Count - _pages * CardsPerPage;
+            int left = shown.Count - _pages * CardsPerPage;
             if (left > 0) { _cards.Children.Add(MakeButton("Show " + Math.Min(left, CardsPerPage) + " more", () => { _pages++; Rebuild(); })); }
         }
 
@@ -245,8 +336,10 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 more.Children.Add(Text("Status: " + c.Status, 12, Muted, false));
                 more.Children.Add(Text("Assigned to: " + c.Assigned, 12, Muted, false));
                 if (card.OtherFiles.Count > 0) { more.Children.Add(Text("The other side is in " + string.Join(", ", card.OtherFiles.Take(3)) + " and stays grey here.", 12, Muted, false)); }
+                more.Children.Add(AnswerBox(card));
                 body.Children.Add(more);
             }
+            AddWaiting(body, card, open);
             var border = new Border
             {
                 Background = CardBack, BorderBrush = open ? Accent : Line, BorderThickness = new Thickness(open ? 2 : 1), CornerRadius = new CornerRadius(4),
@@ -272,34 +365,53 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Rebuild();
             Border border;
             if (_borders.TryGetValue(_cardKey, out border)) { border.BringIntoView(); }
-            _note.Text = "Opening\u2026";
-            _show(card, _rebar.IsChecked == true);
+            Show(new ClashShow { Key = _cardKey, First = card.Ids(true), Second = card.Ids(false), MinMm = card.Card.MinMm, MaxMm = card.Card.MaxMm });
         }
 
-        /// <summary>The rebar box was clicked: the clash on screen follows at once.</summary>
+        private void Show(ClashShow show)
+        {
+            show.Rebar = _rebar.IsChecked == true;
+            _last = show;
+            _note.Text = "Opening\u2026";
+            _show(show);
+        }
+
+        /// <summary>The rebar box was clicked: what is on screen follows at once.</summary>
         private void ShowAgain()
         {
-            ModelTest test = Current;
-            ModelCard card = test == null || _cardKey == null ? null : test.Cards.FirstOrDefault(c => c.Card.Key == _cardKey);
-            if (card == null) { return; }
-            _note.Text = "Opening\u2026";
-            _show(card, _rebar.IsChecked == true);
+            if (_last != null) { Show(_last); }
+        }
+
+        private void ShowAll(bool allTests)
+        {
+            List<ModelTest> tests = allTests ? ClashSearch.Tests(_all, _words, null) : new List<ModelTest>();
+            ModelTest current = Current;
+            if (!allTests && current != null) { tests.Add(current); }
+            ShowAllElements all = ShowAllElements.Of(tests.SelectMany(t => ClashSearch.Cards(t, _words)), ShowClashView.MaxElements);
+            if (all.Shown == 0) { _note.Text = "There is nothing to show."; return; }
+            _cardKey = null;
+            Rebuild();
+            Show(new ClashShow
+            {
+                Key = "all", First = all.First, Second = all.Second, Everything = true,
+                Said = (allTests ? Count(tests.Count, "test") + ". " : "") + all.Text
+            });
         }
 
         private void Step(int direction)
         {
-            ModelTest test = Current;
-            if (test == null || test.Cards.Count == 0) { return; }
-            int now = test.Cards.FindIndex(c => c.Card.Key == _cardKey);
-            int next = now < 0 ? (direction > 0 ? 0 : test.Cards.Count - 1) : (now + direction + test.Cards.Count) % test.Cards.Count;
+            List<ModelCard> cards = Shown;
+            if (cards.Count == 0) { return; }
+            int now = cards.FindIndex(c => c.Card.Key == _cardKey);
+            int next = now < 0 ? (direction > 0 ? 0 : cards.Count - 1) : (now + direction + cards.Count) % cards.Count;
             while (next >= _pages * CardsPerPage) { _pages++; }
-            Select(test.Cards[next]);
+            Select(cards[next]);
         }
 
-        /// <summary>What Revit answered for the card that was clicked.</summary>
-        internal void Answer(string cardKey, string text)
+        /// <summary>What Revit answered for what was asked to be shown.</summary>
+        internal void Answer(ClashShow show, string text)
         {
-            if (cardKey == _cardKey) { _note.Text = text; }
+            if (show == _last) { _note.Text = text; }
         }
 
         // ------------------------------------------------------------------ small things

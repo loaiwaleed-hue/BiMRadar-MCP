@@ -65,8 +65,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         {
             try
             {
-                if (doc == null || doc.IsFamilyDocument) { _pane.SetDocument(null, null); }
-                else { _pane.SetDocument(doc.Title, doc.PathName); }
+                if (doc == null || doc.IsFamilyDocument) { _pane.SetDocument(null, null, null); }
+                else { _pane.SetDocument(doc.Title, doc.PathName, doc.Application.Username); }
             }
             catch (Exception ex) { Logger.Error(Host.LastRoute, "Clashes panel: " + ex); }
         }
@@ -104,33 +104,38 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         // ------------------------------------------------------------------ show a card
 
-        private static void Show(ModelCard card, bool rebar)
+        private static void Show(ClashShow show)
         {
             _queue.Post(app =>
             {
                 string text;
-                try { text = ShowNow(app, card, rebar); }
+                try
+                {
+                    text = ShowNow(app, show);
+                    if (show.Said != null) { text = show.Said + "\n" + text; }
+                }
                 catch (Exception ex)
                 {
                     Logger.Error(Host.LastRoute, "Showing a clash: " + ex);
                     text = "Not shown: " + ex.Message;
                 }
-                _pane.Answer(card.Card.Key, text);
+                _pane.Answer(show, text);
             });
         }
 
-        private static string ShowNow(UIApplication app, ModelCard card, bool rebar)
+        private static string ShowNow(UIApplication app, ClashShow show)
         {
             if (app.ActiveUIDocument == null) { return "No model is open."; }
             Tell(app.ActiveUIDocument.Document);
-            List<object> first = card.Ids(true), second = card.Ids(false);
-            var args = new Dictionary<string, object> { { "dry_run", false }, { "show_rebar", rebar } };
+            List<object> first = show.First, second = show.Second;
+            var args = new Dictionary<string, object> { { "dry_run", false }, { "show_rebar", show.Rebar } };
             if (first.Count > 0) { args["item1"] = first; }
             if (second.Count > 0) { args["item2"] = second; }
-            if (card.Card.MinMm != null && card.Card.MaxMm != null)
+            if (show.Everything) { args["whole_box"] = true; }
+            if (show.MinMm != null && show.MaxMm != null)
             {
-                args["min_mm"] = card.Card.MinMm.Select(v => (object)v).ToList();
-                args["max_mm"] = card.Card.MaxMm.Select(v => (object)v).ToList();
+                args["min_mm"] = show.MinMm.Select(v => (object)v).ToList();
+                args["max_mm"] = show.MaxMm.Select(v => (object)v).ToList();
             }
             string missing = "";
             try

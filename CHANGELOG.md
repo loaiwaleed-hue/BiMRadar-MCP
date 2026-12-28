@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (clash matrix)
+- The parameter that holds the matrix codes is found by its values, whatever its name.
+- Names written together, such as MechanicalEquipment, get their category suggested.
+- **Not found**: a category can be picked from a list for each element, with the number it finds.
+
 ### Added (Clash Detective follows; not yet run live)
 - A click on a card in the Navisworks panel also selects its test and its first clash in Clash Detective, when that window is open and has no filter.
 

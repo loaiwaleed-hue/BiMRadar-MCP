@@ -73,7 +73,7 @@ namespace BIMRadar.Mcp.Shared.Tests
         }
 
         /// <summary>Tests with their settings, links and results.</summary>
-        private sealed class MatrixStore : IClashTestStore<Node>, IClashTestStates
+        private sealed class MatrixStore : IClashTestStore<Node>, IClashTestStates, IClashTestRemover
         {
             public readonly FakeClashStore Inner = new FakeClashStore { Units = "Meters" };
             public readonly List<ClashTestState> Tests = new List<ClashTestState>();
@@ -120,6 +120,14 @@ namespace BIMRadar.Mcp.Shared.Tests
             public void MoveIntoGroup(ClashTestEntry t, string g, IList<ClashResultEntry> r) { }
             public void RunTest(ClashTestEntry test) { }
             public ClashTestSettings Settings(ClashTestEntry t) { return Tests.First(s => s.Test == t).Settings; }
+            public readonly List<string> Deleted = new List<string>();
+
+            public void DeleteTest(string id)
+            {
+                Deleted.Add(id);
+                Tests.RemoveAll(s => s.Test.Id == id);
+                Inner.TestList.RemoveAll(t => t.Id == id);
+            }
 
             public void SaveTest(ClashTestSpec<Node> spec)
             {
@@ -212,6 +220,29 @@ namespace BIMRadar.Mcp.Shared.Tests
             foreach (string g in groups) { spec.Groups.Add(g.Split(' ').Select(v => new ConditionSpec { Category = "c", Property = "p", Op = ConditionOp.EqualTo, Value = v }).ToList()); }
             return spec;
         }
+
+        private static List<MatrixOldTest> OldTests(Project x)
+        {
+            var op = new MatrixTestsOp<Node>(x.Request, x.Sets, x.Rules);
+            return op.Old(op.Compare(x.Store));
+        }
+
+        private sealed class Asked : IConfirm
+        {
+            public bool Yes = true;
+            public readonly List<string> Questions = new List<string>();
+            public bool Confirm(string title, string message) { Questions.Add(message); return Yes; }
+        }
+
+        private static Dictionary<string, object> DeleteOld(Project x, IList<MatrixOldTest> picked, IConfirm confirm, McpSettings settings = null, DeleteOldTestsOp<Node> op = null)
+        {
+            op = op ?? new DeleteOldTestsOp<Node>(x.Request, picked, x.Sets, x.Rules);
+            var arguments = A("dry_run", false);
+            return new WriteRunner<IClashTestStore<Node>>(() => settings ?? McpSettings.AllOn(null), new NoAudit(), confirm, () => "u").Execute(x.Store, new FakeUndo(), "doc", op.Name, arguments,
+                op.ActionTitle, new List<WriteStep<IClashTestStore<Node>>> { new WriteStep<IClashTestStore<Node>> { Op = op, Arguments = WriteRunner<IClashTestStore<Node>>.WithoutDryRun(arguments) } });
+        }
+
+        private static string Names(IEnumerable<MatrixOldTest> tests) { return string.Join(",", tests.Select(t => t.Name)); }
 
         private static void RegisterNavisworksMatrix()
         {
@@ -728,6 +759,134 @@ namespace BIMRadar.Mcp.Shared.Tests
                     new List<WriteStep<IClashTestStore<Node>>> { new WriteStep<IClashTestStore<Node>> { Op = op, Arguments = WriteRunner<IClashTestStore<Node>>.WithoutDryRun(arguments) } });
                 string line = Json.Serialize(audit.Entries.Single().ToDictionary());
                 True(line.Contains("\"changed\":1") && line.Contains("\"unchanged\":3"), line);
+            }));
+
+            Add("matrix old tests: only recorded tests the matrix no longer has are listed, with their clashes and review work", () => Revision(x =>
+            {
+                x.Run();
+                Equal(0, OldTests(x).Count, "all in the matrix");
+                List<ClashTestEntry> tests = x.Store.Inner.TestList;
+                x.Store.Inner.Add(tests[0], "r1", "Approved");
+                x.Store.Inner.Add(tests[0], "r2").Comments.Add(new ClashComment { Body = "c" });
+                x.Store.Inner.Add(tests[0], "r3").Details.AssignedTo = "someone";
+                x.Store.Inner.Add(tests[0], "r4");
+                // Made by hand under the same name between the same sets, and one of its own.
+                x.Store.Add("Structure-Walls VS Architecture-Walls", "Hard", 1, "M/Structure-Walls", "M/Architecture-Walls");
+                x.Store.Add("by hand", "Hard", 1, "M/Structure-Walls", "M/Architecture-Walls");
+                Equal(0, OldTests(x).Count, "two of one pair are not matched, but the recorded one still has a name of the matrix");
+                x.Matrix.Tests.RemoveAt(0);
+                List<MatrixOldTest> old = OldTests(x);
+                Equal("t1", string.Join(",", old.Select(t => t.Id)), "not the ones made by hand");
+                MatrixTestsOp<Node>.ReadReviews(x.Store, old);
+                MatrixReview r = old[0].Review;
+                Equal("4 1 2", r.Results + " " + r.NotNew + " " + r.Noted, "clashes, not New, noted");
+
+                x.Request.Made = new List<MatrixMade>();
+                Equal(0, OldTests(x).Count, "without a record nothing is listed, also not an earlier-version test");
+            }));
+
+            Add("matrix old tests: a test of the matrix stays off the list when the name form is changed", () => Revision(x =>
+            {
+                x.Run();
+                x.Store.Add("copy", "Hard", 1, "M/Structure-Walls", "M/Architecture-Walls");
+                MatrixMade made = x.Request.Made[0];
+                x.Request.Made = x.Request.Made.Concat(new[] { new MatrixMade { Id = "t5", Name = "copy", A = made.A, B = made.B } }).ToList();
+                x.Request.PriorityInName = true;
+                Equal("copy", Names(OldTests(x)), "only the one whose name the matrix does not have");
+                True(x.Request.PriorityInName, "the choice is as it was");
+            }));
+
+            Add("matrix old tests: several are deleted in one go after one question; records and given priorities go, sets stay", () => Revision(x =>
+            {
+                x.Run();
+                ClashRulesFile file = x.Rules.Load();
+                ClashRuleSet rules = file.Rules.Copy();
+                rules.Override("MEP-Ducts/Fittings VS Architecture-Walls").Responsible = "team";
+                // Typed: the matrix gives this one none.
+                rules.Tests.Add(new ClashTestOverride { Test = "MEP-Ducts/Fittings VS Structure-Walls", Priority = "A" });
+                x.Rules.Save(file, rules);
+                x.Store.Add("by hand", "Hard", 1, "M/Structure-Walls", "M/Architecture-Walls");
+                x.Store.Inner.Add(x.Store.Inner.TestList[0], "r1", "Approved", "g").Comments.Add(new ClashComment { Body = "c" });
+                x.Store.Inner.Add(x.Store.Inner.TestList[1], "r2");
+                x.Matrix.Tests.RemoveRange(0, 3);
+                x.Forget();
+                List<MatrixOldTest> old = OldTests(x);
+                Equal(3, old.Count, "listed");
+
+                var no = new Asked { Yes = false };
+                True(Throws<RpcException>(() => DeleteOld(x, old, no)).Message.Contains("Cancelled"), "No");
+                Equal("1 0 5", no.Questions.Count + " " + x.Store.Deleted.Count + " " + x.Store.Tests.Count, "asked once, nothing done");
+
+                var yes = new Asked();
+                var op = new DeleteOldTestsOp<Node>(x.Request, old, x.Sets, x.Rules);
+                var made = (Dictionary<string, object>)DeleteOld(x, old, yes, null, op)["result"];
+                Equal(1, yes.Questions.Count, "one question");
+                True(yes.Questions[0].StartsWith("Delete 3 clash test(s) with 2 clash(es)?") && yes.Questions[0].Contains("1 clash(es) with a status other than New, 1 with comments or an assignment, 1 in groups.")
+                    && yes.Questions[0].Contains("not been verified that Undo"), yes.Questions[0]);
+                Equal("t1,t2,t3", string.Join(",", x.Store.Deleted), "one by one by id");
+                Equal("t4,t5", string.Join(",", x.Store.Tests.Select(t => t.Test.Id)), "the others stay");
+                Equal("t4", string.Join(",", op.Made.Select(m => m.Id)), "records");
+                rules = x.Rules.Load().Rules;
+                True(rules.Override("Structure-Walls VS Architecture-Walls") == null, "given priority removed");
+                ClashTestOverride kept = rules.Override("MEP-Ducts/Fittings VS Architecture-Walls");
+                Equal("team", kept.Responsible, "responsible stays");
+                Equal(null, kept.Priority, "given priority removed");
+                Equal("A", rules.Override("MEP-Ducts/Fittings VS Structure-Walls").Priority, "typed one stays");
+                Equal(0, x.Sets.Calls.Count, "no set is touched");
+                Equal("3 2 1", made["testsDeleted"] + " " + made["clashesDeleted"] + " " + made["setsUnused"], "the ducts set is used by nothing");
+                True(DeleteOldTestsOp<Node>.Done(made).Contains("search sets stay; 1 of them"), DeleteOldTestsOp<Node>.Done(made));
+            }));
+
+            Add("matrix old tests: a priority changed since BIMRadar gave it stays", () => Revision(x =>
+            {
+                x.Run();
+                ClashRulesFile file = x.Rules.Load();
+                ClashRuleSet rules = file.Rules.Copy();
+                rules.Override("Structure-Walls VS Architecture-Walls").Priority = "B";
+                x.Rules.Save(file, rules);
+                x.Matrix.Tests.RemoveAt(0);
+                DeleteOld(x, OldTests(x), new Asked());
+                Equal("B", x.Rules.Load().Rules.Override("Structure-Walls VS Architecture-Walls").Priority, "typed");
+            }));
+
+            Add("matrix old tests: nothing ticked, or anything changed since the list, deletes nothing", () => Revision(x =>
+            {
+                x.Run();
+                var original = x.Matrix.Tests.ToList();
+                x.Matrix.Tests.RemoveRange(0, 2);
+                List<MatrixOldTest> old = OldTests(x);
+                var ask = new Asked();
+                True(Throws<RpcException>(() => DeleteOld(x, new List<MatrixOldTest>(), ask)).Message.Contains("ticked"), "nothing ticked");
+
+                Action<string> refused = why =>
+                {
+                    string message = Throws<RpcException>(() => DeleteOld(x, old, ask)).Message;
+                    True(message.StartsWith("Nothing was deleted.") && message.Contains("'Structure-Walls VS Architecture-Walls'")
+                        && !message.Contains("'MEP-Ducts/Fittings VS Architecture-Walls'"), why + ": " + message);
+                };
+                ClashTestEntry first = x.Store.Tests[0].Test;
+                first.Name = "renamed by someone";
+                refused("renamed");
+                first.Name = old[0].Name;
+                first.Id = "hand";
+                refused("made again by hand under the same name");
+                first.Id = "t1";
+                x.Matrix.Tests.Add(original[0]);
+                refused("back in the matrix");
+                x.Matrix.Tests.Remove(original[0]);
+                IList<MatrixMade> made = x.Request.Made;
+                x.Request.Made = made.Where(m => m.Id != "t1").ToList();
+                refused("no longer recorded");
+                Equal("0 0 4", ask.Questions.Count + " " + x.Store.Deleted.Count + " " + x.Store.Tests.Count, "not asked, nothing deleted");
+            }));
+
+            Add("matrix old tests: with 'Allow delete' off nothing is deleted", () => Revision(x =>
+            {
+                x.Run();
+                x.Matrix.Tests.RemoveAt(0);
+                var ask = new Asked();
+                string message = Throws<RpcException>(() => DeleteOld(x, OldTests(x), ask, new McpSettings(true, false, true, true, null, null))).Message;
+                Equal("0 0 4", ask.Questions.Count + " " + x.Store.Deleted.Count + " " + x.Store.Tests.Count, message);
             }));
 
             Add("matrix window: elements with the same label are remembered apart", () =>

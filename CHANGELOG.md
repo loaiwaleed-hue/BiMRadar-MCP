@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (tests no longer in the matrix, #97; not yet run live)
+- **Tests not in the matrix** in the Matrix window in Navisworks lists the tests BIMRadar made that the matrix no longer has, with their clashes and review work, and deletes the ticked ones after one question. It needs "Allow delete". Search sets stay; tests made by hand are never listed.
+
 ### Changed (fewer questions in Navisworks, #108; not yet run live)
 - BIMRadar asks in Navisworks only when something can be lost: replacing a file, deleting a set (new), opening over what is loaded, and refresh. Saving a new file, running a clash test and appending no longer ask.
 

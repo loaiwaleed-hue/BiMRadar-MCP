@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (fewer questions in Navisworks, #108; not yet run live)
+- BIMRadar asks in Navisworks only when something can be lost: replacing a file, deleting a set (new), opening over what is loaded, and refresh. Saving a new file, running a clash test and appending no longer ask.
+
+### Fixed (NWC export over a loaded file, #108; not yet run live)
+- `export_nwc` no longer starts when the file to replace is held open (usually by Navisworks); it says what to do, instead of Revit's exporter showing its own error window.
+
+### Fixed (Navisworks confirmation reported as "busy")
+- While BIMRadar's own Yes/No question is open in Navisworks, the caller is told that it waits for that click.
+
+### Added (bring an NWC up to date, #99; not yet run live)
+- New Navisworks tool `update_nwc`: refreshes the NWC when it is loaded, else appends it (opens it when nothing is open), never twice. Refused while an NWD is open.
+
+### Changed (clash matrix, #96; not yet run live)
+- A new revision of the matrix updates the tests BIMRadar made: the window counts new, changed, renamed, unchanged and removed tests first, writes only what differs, never changes other tests, and says in its confirmation how many of the changed tests have review work, which is kept.
+
 ### Changed (clash matrix, #95; not yet run live)
 - All tests of the matrix are created by default; an element that cannot be found yet gets a set that waits for its code. **Not found** lists what finds nothing, why, and which tests it affects, and saves it to Excel.
 

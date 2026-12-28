@@ -105,9 +105,9 @@ namespace BIMRadar.Mcp.Shared.Tests
         }
 
         private static Dictionary<string, object> RunSetOp(FakeSets sets, IWriteOp<ISetStore<Node>> op,
-            Dictionary<string, object> args, FakeUndo undo = null, McpSettings settings = null)
+            Dictionary<string, object> args, FakeUndo undo = null, McpSettings settings = null, Answer answer = null)
         {
-            var runner = new WriteRunner<ISetStore<Node>>(() => settings ?? McpSettings.AllOn(null), new NoAudit(), new Answer { Yes = true }, () => "u");
+            var runner = new WriteRunner<ISetStore<Node>>(() => settings ?? McpSettings.AllOn(null), new NoAudit(), answer ?? new Answer { Yes = true }, () => "u");
             var steps = new List<WriteStep<ISetStore<Node>>>
             {
                 new WriteStep<ISetStore<Node>> { Op = op, Arguments = WriteRunner<ISetStore<Node>>.WithoutDryRun(args) }
@@ -224,6 +224,9 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Throws<RpcException>(() => RunSetOp(sets, new DeleteSetOp<Node>(), args, null, noDelete));
                 Throws<RpcException>(() => RunSetOp(sets, new DeleteSetOp<Node>(), args)); // not empty
                 args["include_contents"] = true;
+                var no = new Answer { Yes = false };
+                Throws<RpcException>(() => RunSetOp(sets, new DeleteSetOp<Node>(), args, null, null, no));
+                Equal("1 0", no.Asked + " " + sets.Calls.Count, "a delete is asked about, No deletes nothing");
                 RunSetOp(sets, new DeleteSetOp<Node>(), args);
                 Equal("delete F", sets.Calls.Single(), "deleted");
             });
@@ -255,9 +258,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                 args["overwrite"] = true;
                 args["run"] = true;
                 var no = new Answer { Yes = false };
-                Throws<RpcException>(() => RunTestOp(store, op(), args, no));
-                Equal(1, no.Asked, "a run asks");
-                var ran = RunTestOp(store, op(), args);
+                var ran = RunTestOp(store, op(), args, no);
+                Equal(0, no.Asked, "create with run does not ask");
                 Equal("t1", store.Saved.Last().ExistingId, "changed, not duplicated");
                 Equal(3, ran["resultCount"], "counts");
                 True(!((string)ran["note"]).Contains("Ctrl+Z"), "no clean-undo promise");
@@ -299,11 +301,9 @@ namespace BIMRadar.Mcp.Shared.Tests
 
                 args["dry_run"] = false;
                 var no = new Answer { Yes = false };
-                Throws<RpcException>(() => RunTestOp(store, Between(sets, m), args, no));
-                Equal(0, sets.Calls.Count, "declined before any change");
-
                 var undo = new FakeUndo();
-                var done = RunTestOp(store, Between(sets, m), args, null, undo);
+                var done = RunTestOp(store, Between(sets, m), args, no, undo);
+                Equal(0, no.Asked, "no question");
                 Equal(1, undo.Groups, "one group");
                 Equal("save BIMRadar \u2013 DvF \u2013 A;save BIMRadar \u2013 DvF \u2013 B", string.Join(";", sets.Calls), "sets");
                 Equal("BIMRadar \u2013 DvF \u2013 B", store.Saved.Single().B.Set.Name, "test uses the set");

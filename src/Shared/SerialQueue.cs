@@ -46,6 +46,12 @@ namespace BIMRadar.Mcp.Shared
             _logError = logError;
         }
 
+        /// <summary>Optional: true while BIMRadar's own Yes/No question is open, so the errors can say so.</summary>
+        public Func<bool> AwaitingClick { get; set; }
+
+        /// <summary>The text for that, also for a host that words its own busy error.</summary>
+        public static string ClickNeeded(string host) { return "BIMRadar is waiting for a click on Yes or No in " + host + "."; }
+
         public long Served { get { return Interlocked.Read(ref _served); } }
 
         /// <summary>Called from any caller thread. Blocks until the work ran on the worker or the timeout hit.</summary>
@@ -83,7 +89,7 @@ namespace BIMRadar.Mcp.Shared
                 int total = Math.Max(timeoutMs, runTimeoutMs);
                 if (total == timeoutMs || !item.Done.Wait(total - timeoutMs))
                 {
-                    throw new RpcException(ErrorCodes.Timeout,
+                    throw new RpcException(ErrorCodes.Timeout, (Asking ? ClickNeeded(_host) + " " : "") +
                         "Tool '" + name + "' started but did not finish within " + (total / 1000) + " s.");
                 }
             }
@@ -147,8 +153,15 @@ namespace BIMRadar.Mcp.Shared
             }
         }
 
+        private bool Asking { get { return AwaitingClick != null && AwaitingClick(); } }
+
         private RpcException BusyError(int timeoutMs)
         {
+            if (Asking)
+            {
+                return new RpcException(ErrorCodes.Busy, ClickNeeded(_host) + " The request did not start within "
+                    + (timeoutMs / 1000) + " s. Click Yes or No, then retry.");
+            }
             return new RpcException(ErrorCodes.Busy,
                 _host + " is busy (a modal dialog is open or a command is running); the request did not start within "
                 + (timeoutMs / 1000) + " s. Close the dialog or wait for the command to finish, then retry.");

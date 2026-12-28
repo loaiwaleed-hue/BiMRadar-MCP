@@ -530,6 +530,34 @@ namespace BIMRadar.Mcp.Shared
             return plan;
         }
 
+        /// <summary>
+        /// Null when every existing NWC of the plan can be opened for writing, else why the export must not start: Autodesk's
+        /// exporter shows its own blocking error window in Revit for a file it cannot write. Opening changes nothing.
+        /// </summary>
+        public static string CheckNwcWritable(ExportFilePlan plan)
+        {
+            foreach (PlannedFile f in plan.Files)
+            {
+                if (!f.Exists) { continue; }
+                try
+                {
+                    using (new FileStream(f.Path, FileMode.Open, FileAccess.Write, FileShare.Read)) { }
+                }
+                catch (FileNotFoundException) { } // gone meanwhile: nothing to replace
+                catch (IOException)
+                {
+                    return "The export was not started and nothing was written: '" + f.Path + "' is open in Navisworks (or another program) "
+                        + "and cannot be replaced. In Navisworks turn on Options > Model > Performance > 'Close NWC/NWD files on load' and "
+                        + "restart Navisworks once, or close the file there. Then try again.";
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    return "The export was not started and nothing was written: '" + f.Path + "' is read-only or you may not change it.";
+                }
+            }
+            return null;
+        }
+
         /// <summary>What an export that would replace files needs before it may run.</summary>
         public enum OverwriteDecision { Allowed, NeedsFlag, NeedsGate }
 

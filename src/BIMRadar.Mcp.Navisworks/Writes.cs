@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Windows.Forms;
 using BIMRadar.Mcp.Navisworks.Pure;
 using BIMRadar.Mcp.Shared;
@@ -38,10 +39,20 @@ namespace BIMRadar.Mcp.Navisworks
 
         internal sealed class DialogConfirm : IConfirm
         {
+            private static int _open;
+
+            /// <summary>True while a question is on screen. Read by the pipe threads.</summary>
+            internal static bool Open { get { return Volatile.Read(ref _open) > 0; } }
+
             public bool Confirm(string title, string message)
             {
-                return MessageBox.Show(message, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                Interlocked.Increment(ref _open);
+                try
+                {
+                    return MessageBox.Show(message, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                }
+                finally { Interlocked.Decrement(ref _open); }
             }
         }
 

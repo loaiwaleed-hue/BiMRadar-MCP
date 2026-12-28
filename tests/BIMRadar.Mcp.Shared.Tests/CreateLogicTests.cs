@@ -288,6 +288,28 @@ namespace BIMRadar.Mcp.Shared.Tests
                 finally { Directory.Delete(dir, true); }
             });
 
+            Add("export_nwc: an existing file that is held open stops the export before it starts", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    string path = Path.Combine(dir, "a.nwc");
+                    File.WriteAllText(path, "old");
+                    ExportFilePlan plan = ExportPlanner.Plan(dir, new[] { "a.nwc" }, File.Exists);
+                    True(ExportPlanner.CheckNwcWritable(plan) == null, "free");
+                    Equal("old", File.ReadAllText(path), "the check changes nothing");
+                    using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        string why = ExportPlanner.CheckNwcWritable(plan);
+                        True(why != null && why.Contains("open in Navisworks") && why.Contains("Close NWC/NWD files on load") && why.Contains("restart Navisworks once"), why);
+                    }
+                    True(ExportPlanner.CheckNwcWritable(ExportPlanner.Plan(dir, new[] { "new.nwc" }, File.Exists)) == null, "a new file");
+                    File.Delete(path);
+                    True(ExportPlanner.CheckNwcWritable(plan) == null, "gone meanwhile");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
             Add("export: new files never need the overwrite gate", () =>
             {
                 ExportFilePlan plan = ExportPlanner.Plan("C:\\Out", new[] { "a.pdf" }, p => false);

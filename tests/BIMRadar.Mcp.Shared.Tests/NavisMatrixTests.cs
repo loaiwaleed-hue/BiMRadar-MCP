@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BIMRadar.Mcp.Navisworks.Pure;
+using BIMRadar.Mcp.Shared;
 using BIMRadar.Mcp.Shared.Matrix;
 
 namespace BIMRadar.Mcp.Shared.Tests
@@ -69,6 +70,147 @@ namespace BIMRadar.Mcp.Shared.Tests
             ClashMatrix m = SmallMatrix();
             m.Parameters.Add("X_CODE");
             return m;
+        }
+
+        /// <summary>Tests with their settings, links and results.</summary>
+        private sealed class MatrixStore : IClashTestStore<Node>, IClashTestStates
+        {
+            public readonly FakeClashStore Inner = new FakeClashStore { Units = "Meters" };
+            public readonly List<ClashTestState> Tests = new List<ClashTestState>();
+            public readonly List<ClashTestSpec<Node>> Saved = new List<ClashTestSpec<Node>>();
+            public bool LinksUnreadable;
+            /// <summary>Replacing a set loses the links to it.</summary>
+            public ReadableSets UnlinkOnReplace;
+
+            public void Add(string name, string type, double tolerance, string a, string b)
+            {
+                Tests.Add(new ClashTestState
+                {
+                    Test = Inner.Test("t" + (Tests.Count + 1), name), Settings = new ClashTestSettings { Type = type, Tolerance = tolerance },
+                    A = new List<string> { a }, B = new List<string> { b }
+                });
+            }
+
+            public IList<ClashTestState> States()
+            {
+                if (UnlinkOnReplace != null && UnlinkOnReplace.Calls.Count > 0)
+                {
+                    foreach (string call in UnlinkOnReplace.Calls)
+                    {
+                        foreach (ClashTestState s in Tests) { s.A.Remove(call.Substring(5)); s.B.Remove(call.Substring(5)); }
+                    }
+                    UnlinkOnReplace = null;
+                }
+                return Tests.Select(s => new ClashTestState
+                {
+                    Test = s.Test, Settings = s.Settings, SidesKnown = !LinksUnreadable,
+                    A = LinksUnreadable ? new List<string>() : s.A.ToList(), B = LinksUnreadable ? new List<string>() : s.B.ToList()
+                }).ToList();
+            }
+
+            public string Units { get { return Inner.Units; } }
+            IList<ClashTestEntry> IClashStore<Node>.Tests() { return Inner.Tests(); }
+            public IEnumerable<ClashResultEntry> Results(ClashTestEntry t) { return Inner.Results(t); }
+            public ClashDetails<Node> Details(ClashResultEntry r) { return Inner.Details(r); }
+            public IList<ClashComment> Comments(ClashResultEntry r) { return Inner.Comments(r); }
+            public string GridName(ClashResultEntry r) { return null; }
+            public void SetStatus(ClashResultEntry r, string s) { }
+            public void Assign(ClashResultEntry r, string s) { }
+            public void AddComment(ClashResultEntry r, string s) { }
+            public void MoveIntoGroup(ClashTestEntry t, string g, IList<ClashResultEntry> r) { }
+            public void RunTest(ClashTestEntry test) { }
+            public ClashTestSettings Settings(ClashTestEntry t) { return Tests.First(s => s.Test == t).Settings; }
+
+            public void SaveTest(ClashTestSpec<Node> spec)
+            {
+                Saved.Add(spec);
+                if (spec.ExistingId == null) { Add(spec.Name, spec.Type, spec.Tolerance.Value, spec.A.Set.Path, spec.B.Set.Path); return; }
+                ClashTestState at = Tests.First(s => s.Test.Id == spec.ExistingId);
+                at.Test.Name = spec.Name;
+                if (spec.Type != null) { at.Settings.Type = spec.Type; }
+                if (spec.Tolerance.HasValue) { at.Settings.Tolerance = spec.Tolerance.Value; }
+                if (spec.A.Set != null) { at.A = new List<string> { spec.A.Set.Path }; }
+                if (spec.B.Set != null) { at.B = new List<string> { spec.B.Set.Path }; }
+            }
+        }
+
+        private sealed class ReadableSets : ISetStore<Node>, ISetSearches
+        {
+            private readonly FakeSets _inner = new FakeSets();
+            public bool Unreadable;
+            public List<string> Calls { get { return _inner.Calls; } }
+            public IList<SetNode> Tree() { return _inner.Tree(); }
+            public int CountMatches(SearchSpec spec) { return _inner.CountMatches(spec); }
+            public int CountSet(SetNode set) { return _inner.CountSet(set); }
+            public void SaveSearchSet(IList<string> folder, string name, SearchSpec spec) { _inner.SaveSearchSet(folder, name, spec); }
+            public void SaveSelectionSet(IList<string> folder, string name, IList<Node> items) { _inner.SaveSelectionSet(folder, name, items); }
+            public void Delete(SetNode node) { _inner.Delete(node); }
+            public SearchSpec SearchOf(SetNode set) { return Unreadable ? null : set.IndexPath.Aggregate(_inner.Root, (s, i) => s.Kids[i]).Spec; }
+        }
+
+        private static Dictionary<string, object> RunMatrix(MatrixStore store, MatrixTestsOp<Node> op, Dictionary<string, object> args)
+        {
+            var runner = new WriteRunner<IClashTestStore<Node>>(() => McpSettings.AllOn(null), new NoAudit(), new Answer { Yes = true }, () => "u");
+            var steps = new List<WriteStep<IClashTestStore<Node>>>
+            {
+                new WriteStep<IClashTestStore<Node>> { Op = op, Arguments = WriteRunner<IClashTestStore<Node>>.WithoutDryRun(args) }
+            };
+            Dictionary<string, object> result = ClashTestOp<Node>.Tidied(runner.Execute(store, new FakeUndo(), "doc", op.Name, args, op.ActionTitle, steps));
+            // As the window does after it.
+            RequestOf(op).Made = op.Made;
+            return result;
+        }
+
+        private static MatrixRequest RequestOf(MatrixTestsOp<Node> op)
+        {
+            return (MatrixRequest)typeof(MatrixTestsOp<Node>).GetField("_request", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(op);
+        }
+
+        private sealed class Project
+        {
+            public string Root;
+            public ClashRulesStore Rules;
+            public ClashMatrix Matrix;
+            public MatrixRequest Request;
+            public readonly ReadableSets Sets = new ReadableSets();
+            public readonly MatrixStore Store = new MatrixStore();
+
+            public Plan Plan() { return new MatrixTestsOp<Node>(Request, Sets, Rules).BuildPlan(Store, A()); }
+            public Dictionary<string, object> Run() { return RunMatrix(Store, new MatrixTestsOp<Node>(Request, Sets, Rules), A("dry_run", false)); }
+            public void Forget() { Store.Saved.Clear(); Sets.Calls.Clear(); }
+
+            /// <summary>"new changed renamed unchanged removed".</summary>
+            public string Numbers(Plan plan)
+            {
+                MatrixChanges c = MatrixTestsOp<Node>.Changes(plan);
+                return c.NewCount + " " + c.ChangedCount + " " + c.RenamedCount + " " + c.UnchangedCount + " " + c.Removed.Count;
+            }
+        }
+
+        /// <summary>SmallMatrix with a tolerance for every test and one search per element.</summary>
+        private static void Revision(Action<Project> test)
+        {
+            var x = new Project();
+            x.Rules = RulesStore(out x.Root);
+            try
+            {
+                x.Matrix = SmallMatrix();
+                x.Request = new MatrixRequest
+                {
+                    Matrix = x.Matrix, Folder = "M", HardMm = 10, ClearanceMm = 50, UpdateExisting = true, Counts = new int?[] { 1, 1, 1, 1 },
+                    Finds = x.Matrix.Elements.Select(e => new MatrixFind { Tab = "Item", Property = "Name", Values = { e.Label } }).ToList()
+                };
+                test(x);
+            }
+            finally { Directory.Delete(x.Root, true); }
+        }
+
+        /// <summary>One OR group per text, one condition per word.</summary>
+        private static SearchSpec Search(params string[] groups)
+        {
+            var spec = new SearchSpec();
+            foreach (string g in groups) { spec.Groups.Add(g.Split(' ').Select(v => new ConditionSpec { Category = "c", Property = "p", Op = ConditionOp.EqualTo, Value = v }).ToList()); }
+            return spec;
         }
 
         private static void RegisterNavisworksMatrix()
@@ -225,7 +367,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 try
                 {
                     var sets = new FakeSets();
-                    var store = new FakeTestStore();
+                    var store = new MatrixStore();
                     var request = new MatrixRequest
                     {
                         Matrix = SmallMatrix(), Folder = "Clash matrix", OnlyFilled = true, Counts = new int?[] { 5, 3, 2, 0 },
@@ -237,7 +379,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     request.HardMm = 10;
                     True(MatrixTestsOp<Node>.Missing(request).Contains("clearance"), "asked");
                     request.ClearanceMm = 50;
-                    Func<Dictionary<string, object>> run = () => RunTestOp(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
+                    Func<Dictionary<string, object>> run = () => RunMatrix(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
 
                     Dictionary<string, object> result = run();
                     Equal("3 3 0", result["sets"] + " " + result["testsCreated"] + " " + result["testsChanged"], "made");
@@ -249,16 +391,12 @@ namespace BIMRadar.Mcp.Shared.Tests
                     Equal("A,B", string.Join(",", saved.Tests.Select(t => t.Priority)), "one entry per test with a priority");
 
                     store.Saved.Clear();
-                    request.PriorityInName = true;
-                    Equal(2, run()["testsCreated"], "other names: new tests, the one without a priority exists");
-                    Equal("A_Structure-Walls_VS_Architecture-Walls", store.Saved[0].Name, "priority in the name");
-                    store.Saved.Clear();
-                    Equal(0, store.Saved.Count, "clean");
-                    Dictionary<string, object> again = run();
-                    Equal(false, again["applied"], "nothing left to do");
-                    request.UpdateExisting = true;
+                    Equal(false, run()["applied"], "nothing left to do");
+                    request.UpdateExisting = false;
                     request.HardMm = 5;
-                    Equal("0 3", run()["testsCreated"] + " " + store.Saved.Count, "changed instead");
+                    Equal(false, run()["applied"], "existing tests stay");
+                    request.UpdateExisting = true;
+                    Equal("0 1", Both(run()), "only the one test that takes this tolerance");
                 }
                 finally { Directory.Delete(root, true); }
             });
@@ -291,18 +429,19 @@ namespace BIMRadar.Mcp.Shared.Tests
                     ClashMatrix m = SameLabels();
                     m.Tests[0].Priority = "A";
                     m.Tests[1].Priority = "B";
-                    var store = new FakeTestStore();
+                    var store = new MatrixStore();
                     var request = new MatrixRequest
                     {
                         Matrix = m, Folder = "M", HardMm = 10, Counts = new int?[] { 5, 5, 5 },
                         Finds = m.Elements.Select(e => new MatrixFind { Tab = "Item", Property = "Name", Values = { e.Discipline } }).ToList()
                     };
                     var sets = new FakeSets();
-                    RunTestOp(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
+                    RunMatrix(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
                     Equal("Walls VS Doors,Walls VS Doors (2)", string.Join(",", store.Saved.Select(t => t.Name)), "names");
                     Equal("A,B", string.Join(",", rules.Load().Rules.Tests.Select(t => t.Priority)), "priorities");
                     request.UpdateExisting = true;
-                    Equal("0 2", Both(RunTestOp(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false))), "created, changed");
+                    request.HardMm = 20;
+                    Equal("0 2", Both(RunMatrix(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false))), "created, changed");
                 }
                 finally { Directory.Delete(root, true); }
             });
@@ -333,8 +472,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                 ClashRulesStore rules = RulesStore(out root);
                 try
                 {
-                    var sets = new FakeSets();
-                    var store = new FakeTestStore();
+                    var sets = new ReadableSets();
+                    var store = new MatrixStore();
                     var request = new MatrixRequest
                     {
                         Matrix = SmallMatrix(), Folder = "M", HardMm = 10, ClearanceMm = 10, OnlyFilled = false, Counts = new int?[4],
@@ -342,13 +481,254 @@ namespace BIMRadar.Mcp.Shared.Tests
                     };
                     Func<string> effect = () => MatrixTestsOp<Node>.Effect(new MatrixTestsOp<Node>(request, sets, rules).BuildPlan(store, A()));
                     True(effect().Contains("4 clash test(s) are created") && !effect().Contains("replaced"), effect());
-                    RunTestOp(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
+                    RunMatrix(store, new MatrixTestsOp<Node>(request, sets, rules), A("dry_run", false));
                     True(effect() == null, "nothing left to do");
                     request.UpdateExisting = true;
+                    True(effect() == null, "the same matrix: no set is replaced");
+                    foreach (MatrixFind f in request.Finds) { f.Values[0] += " 2"; }
                     True(effect().Contains("4 set(s) of these names exist already and are replaced"), effect());
                 }
                 finally { Directory.Delete(root, true); }
             });
+
+            Add("matrix revision: first load, then the same matrix again writes nothing", () => Revision(x =>
+            {
+                Dictionary<string, object> first = x.Run();
+                Equal("4 4 0", first["sets"] + " " + first["testsCreated"] + " " + first["testsChanged"], "first");
+                Equal("t1:Structure-Walls:Architecture-Walls:A", x.Request.Made[0].Id + ":" + x.Request.Made[0].A.Replace('/', '.') + ":" + x.Request.Made[0].B + ":" + x.Request.Made[0].Priority, "remembered");
+                x.Forget();
+                string rulesBefore = File.ReadAllText(x.Rules.Load().Path);
+                int changes = ClashRulesStore.Changes;
+                Plan plan = x.Plan();
+                Equal("0 0 0 4 0", x.Numbers(plan), "new changed renamed unchanged removed");
+                True(MatrixTestsOp<Node>.Effect(plan) == null && plan.ChangeCount == 0, "nothing to do");
+                Equal(false, x.Run()["applied"], "not applied");
+                Equal("0 0", x.Store.Saved.Count + " " + x.Sets.Calls.Count, "no test and no set written");
+                True(ClashRulesStore.Changes == changes && File.ReadAllText(x.Rules.Load().Path) == rulesBefore, "rules file untouched");
+            }));
+
+            Add("matrix revision: changed tolerance and type change only those, and only what differs", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                x.Matrix.Tests[0].Mm = 25.004;
+                Equal("0 0 0 4 0", x.Numbers(x.Plan()), "rounding is no change");
+                x.Matrix.Tests[0].Mm = 30;
+                x.Matrix.Tests[1].Type = MatrixTestType.HardConservative;
+                Plan plan = x.Plan();
+                Equal("0 2 0 2 0", x.Numbers(plan), "numbers");
+                True(MatrixTestsOp<Node>.Changes(plan).Summary.Contains("type 1, tolerance 2"), MatrixTestsOp<Node>.Changes(plan).Summary);
+                True(!MatrixTestsOp<Node>.Effect(plan).Contains("review work"), "no results: nothing to say");
+                Equal("0 2", Both(x.Run()), "written");
+                Equal("t1 null 0.03 keep; t2 HardConservative 0.01 keep", string.Join("; ", x.Store.Saved.Select(t => t.ExistingId + " " + (t.Type ?? "null") + " "
+                    + t.Tolerance.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (t.A.Set == null && t.B.Set == null ? "keep" : "sides"))), "only what differs");
+                Equal(0, x.Sets.Calls.Count, "unchanged sets are not replaced");
+            }));
+
+            Add("matrix revision: a renamed test is found by its two elements, either way round, and keeps its priority", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                MatrixTest t = x.Matrix.Tests[0];
+                t.Name = "Walls new name";
+                int a = t.A; t.A = t.B; t.B = a;
+                ClashRulesFile file = x.Rules.Load();
+                ClashRuleSet rules = file.Rules.Copy();
+                rules.Override("Structure-Walls VS Architecture-Walls").Responsible = "STR";
+                x.Rules.Save(file, rules);
+                Plan plan = x.Plan();
+                Equal("0 0 1 3 0", x.Numbers(plan), "renamed");
+                Equal("0 1", Both(x.Run()), "written");
+                Equal("t1 Walls new name keep", x.Store.Saved[0].ExistingId + " " + x.Store.Saved[0].Name + " " + (x.Store.Saved[0].A.Set == null ? "keep" : "sides"), "same test");
+                rules = x.Rules.Load().Rules;
+                True(rules.Override("Structure-Walls VS Architecture-Walls") == null, "old entry gone");
+                Equal("A STR", rules.Override("Walls new name").Priority + " " + rules.Override("Walls new name").Responsible, "moved");
+                Equal("Walls new name", x.Request.Made.Single(m => m.Id == "t1").Name, "remembered under the new name");
+            }));
+
+            Add("matrix revision: two tests with one pair of elements are not guessed", () => Revision(x =>
+            {
+                x.Matrix.Tests.Add(new MatrixTest { A = 0, B = 1, Type = MatrixTestType.Hard, Mm = 5, Name = "second" });
+                x.Run();
+                x.Forget();
+                x.Matrix.Tests[0].Name = "renamed one";
+                x.Matrix.Tests[4].Name = "renamed two";
+                Plan plan = x.Plan();
+                Equal("2 0 0 3 2", x.Numbers(plan), "new and no longer in the matrix");
+                True(MatrixTestsOp<Node>.Effect(plan).Contains("a rename is not guessed"), MatrixTestsOp<Node>.Effect(plan));
+                Equal("2 0", Both(x.Run()), "made new");
+                Equal(7, x.Store.Inner.TestList.Count, "the old two stay");
+            }));
+
+            Add("matrix revision: a test that left the matrix is only counted", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                x.Matrix.Tests.RemoveAt(3);
+                Plan plan = x.Plan();
+                Equal("0 0 0 3 1", x.Numbers(plan), "counted");
+                Equal(false, x.Run()["applied"], "nothing");
+                Equal(4, x.Store.Inner.TestList.Count, "still there");
+                True(x.Request.Made.Count == 4 && x.Rules.Load().Rules.Override("Site-Manholes VS Structure-Walls") != null, "still remembered, priority kept");
+            }));
+
+            Add("matrix revision: a test made by hand with the same name is never changed, nor is its set replaced", () => Revision(x =>
+            {
+                x.Store.Add("Structure-Walls VS Architecture-Walls", "Hard", 0.5, "Own/a", "Own/b");
+                Dictionary<string, object> made = x.Run();
+                Equal("3 0", Both(made), "the other three");
+                Equal(3, x.Store.Saved.Count, "not the hand-made one");
+                x.Forget();
+                Plan plan = x.Plan();
+                True(MatrixTestsOp<Node>.Changes(plan).Taken.Count == 1, "told");
+                True(MatrixTestsOp<Node>.Notes(MatrixTestsOp<Node>.Changes(plan)).Contains("made by hand"), "in words");
+                x.Store.Add("by hand", "Hard", 0.5, "M/Architecture-Walls", "Own/b");
+                x.Request.Finds[0].Values[0] = "other";
+                plan = x.Plan();
+                Equal(MatrixSetAction.Held, MatrixTestsOp<Node>.Changes(plan).Sets[0].Action, "the set under the hand-made test");
+                Equal(false, x.Run()["applied"], "nothing is written");
+                True(MatrixTestsOp<Node>.Notes(MatrixTestsOp<Node>.Changes(plan)).Contains("keep their old search"), "told");
+            }));
+
+            Add("matrix revision: tests of an earlier version are recognised only by name and their sets", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                x.Request.Made = null;
+                Equal("0 0 0 4 0", x.Numbers(x.Plan()), "recognised");
+                x.Store.Tests[0].A = new List<string> { "Other/set" };
+                Plan plan = x.Plan();
+                Equal("0 0 0 3 0", x.Numbers(plan), "not ours");
+                Equal(1, MatrixTestsOp<Node>.Changes(plan).Taken.Count, "and not made twice");
+                x.Store.Tests[0].A = new List<string> { "M/Structure-Walls" };
+                x.Store.LinksUnreadable = true;
+                Equal(4, MatrixTestsOp<Node>.Changes(x.Plan()).Taken.Count, "links unreadable: not ours");
+            }));
+
+            Add("matrix revision: an unchanged set is not replaced; a changed one is, and a lost link is put back", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                x.Request.Finds[3].Values[0] = "other";
+                Plan plan = x.Plan();
+                Equal("0 1 0 3 0", x.Numbers(plan), "the one test on that set");
+                x.Store.UnlinkOnReplace = x.Sets;
+                Equal("0 1", Both(x.Run()), "written again");
+                Equal("save M/Site-Manholes", string.Join(",", x.Sets.Calls), "one set only");
+                Equal("M/Site-Manholes", x.Store.Tests[3].A[0], "linked again");
+
+                x.Forget();
+                x.Sets.Unreadable = true;
+                Equal("0 4 0 0 0", x.Numbers(x.Plan()), "a search that cannot be read counts as changed");
+                True(SearchSpecs.Same(Search("y z", "x"), Search("x", "z y")) && !SearchSpecs.Same(Search("y z"), Search("y", "z")) && !SearchSpecs.Same(null, Search("x")), "order does not matter, grouping does");
+            }));
+
+            Add("matrix revision: an element renamed in the matrix moves its test to the new set; a name reused for other elements does not", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                x.Matrix.Elements[3].Label = "Site-Chambers";
+                Plan plan = x.Plan();
+                Equal("0 1 0 3 0", x.Numbers(plan), "same name, other key: the same test");
+                Equal("0 1", Both(x.Run()), "written");
+                Equal("M/Site-Chambers", x.Store.Tests[3].A[0], "new set");
+
+                x.Forget();
+                string name = x.Matrix.Tests[3].Name;
+                x.Matrix.Tests.RemoveAt(3);
+                x.Matrix.Tests.Add(new MatrixTest { A = 0, B = 1, Type = MatrixTestType.Hard, Name = name });
+                plan = x.Plan();
+                Equal("0 0 0 3 1", x.Numbers(plan), "the old one is only counted, the new one not made under its name");
+                Equal(1, MatrixTestsOp<Node>.Changes(plan).Taken.Count, "told");
+            }));
+
+            Add("matrix revision: with changing off nothing that is there is touched", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                x.Request.UpdateExisting = false;
+                x.Matrix.Tests[0].Mm = 30;
+                x.Matrix.Tests[0].Priority = "B";
+                x.Request.Finds[0].Values[0] = "other";
+                Plan plan = x.Plan();
+                True(plan.ChangeCount == 0 && MatrixTestsOp<Node>.Notes(MatrixTestsOp<Node>.Changes(plan)).Contains("stay as they are"), "shown, not done");
+                Equal(false, x.Run()["applied"], "no test, set or priority");
+                Equal("A", x.Rules.Load().Rules.Override("Structure-Walls VS Architecture-Walls").Priority, "priority kept");
+            }));
+
+            Add("matrix revision: review work is counted in the confirmation and holds nothing back", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                List<ClashTestEntry> tests = x.Store.Inner.TestList;
+                x.Store.Inner.Add(tests[0], "r1", "Approved");
+                x.Store.Inner.Add(tests[0], "r2").Comments.Add(new ClashComment { Body = "c" });
+                x.Store.Inner.Add(tests[0], "r3").Details.AssignedTo = "someone";
+                x.Store.Inner.Add(tests[1], "r4");
+                x.Matrix.Tests[0].Mm = 30;
+                x.Matrix.Tests[1].Mm = 30;
+                Plan plan = x.Plan();
+                string effect = MatrixTestsOp<Node>.Effect(plan);
+                True(effect.Contains("Review work on 1 of the tests that change. Clashes with a status other than New: 1, with comments or an assignment: 2, in groups: 0.\nStatus, comments and assignments are kept.")
+                    && !effect.Contains("higher"), effect);
+                Equal(1L, MatrixTestsOp<Node>.Counts(plan)["changedWithReviewWork"], "audit");
+                Equal("0 2", Both(x.Run()), "both written");
+
+                // A set under a reviewed test is replaced like any other, also when the test left the matrix.
+                x.Forget();
+                x.Matrix.Tests.RemoveAt(0);
+                x.Request.Finds[0].Values[0] = "other";
+                Equal(MatrixSetAction.Replace, MatrixTestsOp<Node>.Changes(x.Plan()).Sets[0].Action, "not held");
+                x.Request.UpdateExisting = false;
+                True(!MatrixTestsOp<Node>.Changes(x.Plan()).Sets.ContainsKey(0), "existing tests off: no set of theirs is touched");
+            }));
+
+            Add("matrix revision: priorities follow the matrix; typed ones of other tests stay", () => Revision(x =>
+            {
+                x.Run();
+                x.Forget();
+                ClashRulesFile file = x.Rules.Load();
+                ClashRuleSet rules = file.Rules.Copy();
+                rules.Tests.Add(new ClashTestOverride { Test = "by hand", Priority = "A" });
+                // Typed for a matrix test the matrix gives no priority.
+                rules.Tests.Add(new ClashTestOverride { Test = "MEP-Ducts/Fittings VS Structure-Walls", Priority = "B" });
+                x.Rules.Save(file, rules);
+                x.Matrix.Tests[0].Priority = "B";
+                x.Matrix.Tests[1].Priority = null;
+                Plan plan = x.Plan();
+                Equal("0 2 0 2 0", x.Numbers(plan), "two priorities");
+                Dictionary<string, object> made = x.Run();
+                Equal("0 0 0", made["testsCreated"] + " " + made["testsChanged"] + " " + made["sets"], "no test is touched");
+                rules = x.Rules.Load().Rules;
+                Equal("B", rules.Override("Structure-Walls VS Architecture-Walls").Priority, "updated");
+                True(rules.Override("MEP-Ducts/Fittings VS Architecture-Walls") == null, "no longer given: removed");
+                Equal("A B", rules.Override("by hand").Priority + " " + rules.Override("MEP-Ducts/Fittings VS Structure-Walls").Priority, "typed ones stay");
+            }));
+
+            Add("matrix revision: the list and the choice are remembered, old files load, the audit log has the counts", () => Revision(x =>
+            {
+                var places = new ClashRulesPlaces { DocumentFile = Path.Combine(x.Root, "model", "T.nwf"), DocumentTitle = "T", PersonalFolder = Path.Combine(x.Root, "p"), TempFolder = Path.Combine(x.Root, "t") };
+                File.WriteAllText(Path.Combine(x.Root, "model", MatrixMemory.FileName), "{\"version\":1,\"folder\":\"M\",\"elements\":{}}");
+                MatrixMemory m = MatrixMemory.Load(places);
+                True(m.Folder == "M" && m.UpdateExisting && m.Made.Count == 0, "old file: updating on, nothing recorded");
+                x.Run();
+                m.Made = x.Request.Made.ToList();
+                m.UpdateExisting = false;
+                Equal(null, m.Save(places), "saved");
+                m = MatrixMemory.Load(places);
+                True(!m.UpdateExisting && m.Made.Count == 4, "read");
+                Equal("t1|Structure-Walls VS Architecture-Walls|Structure-Walls|Architecture-Walls|A", string.Join("|", m.Made[0].Id, m.Made[0].Name, m.Made[0].A, m.Made[0].B, m.Made[0].Priority), "one record");
+
+                x.Matrix.Tests[0].Mm = 30;
+                var audit = new MemoryAudit();
+                var op = new MatrixTestsOp<Node>(x.Request, x.Sets, x.Rules);
+                var arguments = A("dry_run", false);
+                arguments["counts"] = MatrixTestsOp<Node>.Counts(op.BuildPlan(x.Store, arguments));
+                new WriteRunner<IClashTestStore<Node>>(() => McpSettings.AllOn(null), audit, new Answer(), () => "u").Execute(x.Store, new FakeUndo(), "doc", op.Name, arguments, op.ActionTitle,
+                    new List<WriteStep<IClashTestStore<Node>>> { new WriteStep<IClashTestStore<Node>> { Op = op, Arguments = WriteRunner<IClashTestStore<Node>>.WithoutDryRun(arguments) } });
+                string line = Json.Serialize(audit.Entries.Single().ToDictionary());
+                True(line.Contains("\"changed\":1") && line.Contains("\"unchanged\":3"), line);
+            }));
 
             Add("matrix window: elements with the same label are remembered apart", () =>
             {

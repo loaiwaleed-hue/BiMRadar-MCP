@@ -22,8 +22,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             + "and win over the clash matrix; \"\" clears one. Give them only as the user or the project's BEP states them, never a typical value.";
 
         public const string RunTestDescription =
-            "Runs one clash test (test = name or id) or all of them (all = true). Replaces their results; this may not be undoable, "
-            + "so Navisworks asks the user to confirm. dry_run (default true) lists what would run. A long run can outlast the request: "
+            "Runs one clash test (test = name or id) or all of them (all = true). Replaces their results; this may not be undoable. "
+            + "No question is asked in Navisworks (status, comments and assignments were kept on a new run when tried live). dry_run (default true) lists what would run. A long run can outlast the request: "
             + "it then still finishes in Navisworks." + PriorityNote + " (Only with 'test'.)";
 
         public const string SetStatusDescription = "Sets the status of up to 500 clash results." + WriteNote;
@@ -46,8 +46,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             "Creates a clash test. selection_a / selection_b: a set name or path (the test stays linked to the set), or a list of item ids. "
             + "type hard | hard_conservative | clearance | duplicates (default hard), tolerance_mm (when omitted: that of the first matching rule "
             + "of the clash rules that has one, said in the preview; else 0). An existing test of this name is "
-            + "changed only with overwrite=true. run=true also runs it and returns counts; Navisworks then asks the user to confirm, because "
-            + "running may not be undoable." + PriorityNote + WriteNote;
+            + "changed only with overwrite=true. run=true also runs it and returns counts; running may not be undoable. "
+            + "No question is asked in Navisworks." + PriorityNote + WriteNote;
 
         public const string UpdateTestDescription =
             "Changes an existing clash test: sets or items, type, tolerance_mm, self-intersect flags. Results stay until the test is run again. "
@@ -57,7 +57,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             "Clashes A against B in one call. a and b: each an existing set name/path, or a list of conditions {category, property, op: "
             + "equals|contains|exists|not_equals, value} (ANDed; a list of lists is OR of groups). Creates or replaces the search sets "
             + "(default names 'BIMRadar \u2013 <name> \u2013 A' and '... B'), creates or updates the test <name>, runs it, and returns counts by status, "
-            + "resultIds and the first results. Replaces previous results and may not be undoable, so Navisworks asks the user to confirm. "
+            + "resultIds and the first results. Replaces previous results and may not be undoable. No question is asked in Navisworks. "
             + "dry_run (default true) counts the items of both sides without changing anything. group_by_element=true returns unique element "
             + "pairs ('pairs', at most 'results') instead of raw results. When tolerance_mm is omitted, a matching rule's tolerance is used "
             + "and said in the preview, else 0." + PriorityNote;

@@ -60,7 +60,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     }
 
     /// <summary>What the three test-writing tools share.</summary>
-    public abstract class ClashTestOp<T> : IWriteOp<IClashTestStore<T>> where T : class
+    public abstract class ClashTestOp<T> : IWriteOp<IClashTestStore<T>>, IAsksBeforeLoss where T : class
     {
         public const double MaxToleranceMm = 100000;
         public const int MaxSideIds = 5000;
@@ -88,6 +88,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public PermissionLevel Level { get { return PermissionLevel.Write; } }
         /// <summary>Set while planning: a call that runs the test is treated like run_clash_test.</summary>
         public bool Irreversible { get; protected set; }
+
+        /// <summary>Creating, changing and running tests loses no review work (tried live), so there is no question.</summary>
+        public string LossQuestion(Plan plan) { return null; }
 
         public Plan BuildPlan(IClashTestStore<T> store, Dictionary<string, object> arguments)
         {

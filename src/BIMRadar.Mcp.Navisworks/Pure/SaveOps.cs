@@ -18,7 +18,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
     /// <summary>
     /// save_file and refresh_files. Like FileOps they do not go through the WriteRunner: neither can be undone.
-    /// dry_run true by default, the write switch, a confirmation and an audit line. Main thread only.
+    /// dry_run true by default, the write switch and an audit line; a question before a file is replaced or the loaded
+    /// models are reloaded. Main thread only.
     /// </summary>
     public sealed class SaveOps
     {
@@ -32,14 +33,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public const string SaveDescription =
             "Saves the open document as NWD or NWF, to a full path or (without path) into Documents\\BIMRadar\\Exports\\<timestamp>. "
-            + "An existing file is replaced only with overwrite=true AND the switch 'Allow overwriting export files'.";
+            + "An existing file is replaced only with overwrite=true AND the switch 'Allow overwriting export files', after a confirmation "
+            + "in Navisworks; a new file is saved without a question.";
 
         public const string RefreshDescription =
-            "Reloads the loaded source files that changed on disk (Refresh). Returns the loaded models.";
+            "Reloads the loaded source files that changed on disk (Refresh), after a confirmation in Navisworks. Returns the loaded models.";
 
         public const string PermissionText =
-            " dry_run defaults to true and only previews. Applying needs the switch 'Allow changes to the model' and a confirmation "
-            + "in Navisworks. IRREVERSIBLE: there is no undo. Large models can take minutes; if the call times out, check Navisworks before repeating it.";
+            " dry_run defaults to true and only previews. Applying needs the switch 'Allow changes to the model'. "
+            + "IRREVERSIBLE: there is no undo. Large models can take minutes; if the call times out, check Navisworks before repeating it.";
 
         private readonly Func<McpSettings> _settings;
         private readonly IAuditSink _audit;
@@ -140,7 +142,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
 
             Refuse(model, SaveName, args, denied ?? blocked);
-            Ask(model, SaveName, args, (exists ? "Replace the existing file:\n  " : "Save the document to:\n  ") + path + "\n\n" + NoUndo);
+            // A new file loses nothing; only replacing one is asked about.
+            if (exists) { Ask(model, SaveName, args, "Replace the existing file:\n  " + path + "\n\n" + NoUndo); }
 
             long oldLength = 0;
             DateTime oldTime = DateTime.MinValue;

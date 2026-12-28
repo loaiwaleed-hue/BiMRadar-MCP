@@ -14,7 +14,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
     /// The only code that touches the Clash API (assumptions: docs/verification/N1c.md). Edits go through
     /// DocumentClashTests and items are looked up again after every edit. Main thread only.
     /// </summary>
-    internal sealed class NavisClashStore : IClashTestStore<ModelItem>, IClashSides<ModelItem>
+    internal sealed class NavisClashStore : IClashTestStore<ModelItem>, IClashSides<ModelItem>, IClashTestStates
     {
         private const string TestPrefix = "test:";
         private const string ResultPrefix = "result:";
@@ -221,6 +221,69 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             return Optional(() => ReadSettings(found));
         }
 
+        public IList<ClashTestState> States()
+        {
+            var paths = new Dictionary<Guid, string>();
+            var sets = new NavisSetStore(_doc);
+            foreach (SetNode node in SetPaths.Flatten(sets.Tree()))
+            {
+                if (node.Kind == SetKind.Folder) { continue; }
+                Guid guid = sets.Item(node).Guid;
+                if (guid != System.Guid.Empty) { paths[guid] = node.Path; }
+            }
+            var list = new List<ClashTestState>();
+            var tests = Tests();
+            int next = 0;
+            foreach (object o in (IEnumerable)Data.Tests)
+            {
+                var test = o as ClashTest;
+                if (test == null) { continue; }
+                var state = new ClashTestState { Test = tests[next++], Settings = Optional(() => ReadSettings(test)) };
+                state.SidesKnown = Links(test, "SelectionA", paths, state.A) && Links(test, "SelectionB", paths, state.B);
+                list.Add(state);
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// The sets one side is linked to (docs/verification/M4.md). Read by name: none of it has run live, and
+        /// anything unexpected must only mean "not known".
+        /// </summary>
+        private bool Links(ClashTest test, string side, Dictionary<Guid, string> paths, List<string> into)
+        {
+            object clash, selection, sources;
+            string problem = null;
+            try
+            {
+                if (LooseMember.TryRead(test, side, out clash, out problem) && LooseMember.TryRead(clash, "Selection", out selection, out problem)
+                    && LooseMember.TryRead(selection, "SelectionSources", out sources, out problem))
+                {
+                    object owner = _doc.SelectionSets;
+                    System.Reflection.MethodInfo resolve = null;
+                    foreach (System.Reflection.MethodInfo m in owner.GetType().GetMethods())
+                    {
+                        System.Reflection.ParameterInfo[] p = m.GetParameters();
+                        if (m.Name == "ResolveSelectionSource" && p.Length == 1) { resolve = m; break; }
+                    }
+                    if (resolve != null && sources is IEnumerable)
+                    {
+                        foreach (object source in (IEnumerable)sources)
+                        {
+                            var item = resolve.Invoke(owner, new[] { source }) as SavedItem;
+                            string path;
+                            if (item == null || !paths.TryGetValue(item.Guid, out path)) { problem = "a source of a side cannot be followed"; break; }
+                            into.Add(path);
+                        }
+                        if (problem == null) { return true; }
+                    }
+                    else { problem = "ResolveSelectionSource is not there"; }
+                }
+            }
+            catch (Exception ex) { problem = ex.GetType().Name + ": " + ex.Message; }
+            LogOnce("links " + problem, "The sets of a clash test cannot be read: " + problem);
+            return false;
+        }
+
         public void SaveTest(ClashTestSpec<ModelItem> spec)
         {
             if (spec.ExistingId == null)
@@ -234,6 +297,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             int index;
             ClashTest existing = FindTest(spec.ExistingId, out index);
             var copy = (ClashTest)existing.CreateCopy();
+            if (spec.Name != null) { copy.DisplayName = spec.Name; }
             Fill(copy, spec);
             Data.TestsEditTestFromCopy(existing, copy);
         }

@@ -78,7 +78,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             StartPosition = FormStartPosition.CenterScreen;
             MinimizeBox = false;
             MaximizeBox = false;
-            ClientSize = new Size(Px(880), Px(664));
+            ClientSize = new Size(Px(880), Px(700));
 
             Button choose = Put(new Button { Text = "Choose Excel\u2026" }, 10, 10, 120, 28);
             choose.Click += (s, e) => Guard(Choose);
@@ -118,12 +118,13 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Put(_update, 330, 554, 230, 24);
             Put(_prefix, 580, 554, 280, 24);
             foreach (CheckBox box in new[] { _filled, _update, _prefix }) { box.CheckedChanged += (s, e) => Guard(Summarize); }
+            foreach (TextBox box in new[] { _folder, _hard, _clearance }) { box.Leave += (s, e) => Guard(Summarize); }
 
-            Put(_summary, 10, 594, 540, 54);
-            Put(_notFound, 560, 622, 100, 30).Click += (s, e) => Guard(ShowNotFound);
-            Put(_create, 670, 622, 95, 30).Click += (s, e) => Guard(Create);
+            Put(_summary, 10, 590, 540, 100);
+            Put(_notFound, 560, 658, 100, 30).Click += (s, e) => Guard(ShowNotFound);
+            Put(_create, 670, 658, 95, 30).Click += (s, e) => Guard(Create);
             var close = new Button { Text = "Close", DialogResult = DialogResult.Cancel };
-            Put(close, 775, 622, 95, 30);
+            Put(close, 775, 658, 95, 30);
             CancelButton = close;
 
             // Stopped when a tick fails, or every tick would show the same message again.
@@ -146,6 +147,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _clearance.Text = _memory.ClearanceMm.HasValue ? LengthUnits.Text(_memory.ClearanceMm.Value) : "";
             _prefix.Checked = _memory.PriorityInName;
             _filled.Checked = _memory.OnlyFilled;
+            _update.Checked = _memory.UpdateExisting;
             _path.Text = "Choose the clash matrix of the project (.xlsx).";
             Shown += (s, e) => Guard(() =>
             {
@@ -522,7 +524,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             return new MatrixRequest
             {
                 Matrix = _matrix, Finds = _finds, Counts = _counts, In = _in, Errors = _errors, Folder = _folder.Text, HardMm = hard, ClearanceMm = clearance, OnlyFilled = _filled.Checked,
-                UpdateExisting = _update.Checked, PriorityInName = _prefix.Checked && _prefix.Enabled, File = _memory.File
+                UpdateExisting = _update.Checked, PriorityInName = _prefix.Checked && _prefix.Enabled, File = _memory.File, Made = _memory.Made
             };
         }
 
@@ -542,6 +544,18 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 + (none == 0 ? "" : "  " + none + " element(s) find nothing.") + (waiting == 0 ? "" : "  " + waiting + " wait for the code.");
             List<string> unset = MatrixSuggestions.WithoutModel(_matrix, _models);
             if (unset.Count > 0) { _summary.Text += "\nNo model yet for " + string.Join(", ", unset.ToArray()) + ": set it in Disciplines."; }
+            if (_store == null) { return; }
+            // What Create would do to the tests that are there. A failure here must not stop the window.
+            try
+            {
+                var op = new MatrixTestsOp<ModelItem>(Request(out ignored), _sets, NavisRules.For(_doc));
+                _summary.Text += "\n" + op.Compare(_store).Summary;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Matrix: comparing with the tests: " + ex);
+                _summary.Text += "\nThe tests that are there cannot be compared: " + ex.Message;
+            }
         }
 
         private void ShowNotFound()
@@ -560,16 +574,24 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             int count = MatrixTestsOp<ModelItem>.Wanted(request).Count;
             var op = new MatrixTestsOp<ModelItem>(request, _sets, NavisRules.For(_doc));
             var arguments = new Dictionary<string, object> { { "matrix", _memory.File }, { "table", _matrix.Sheet }, { "dry_run", false } };
-            string effect = MatrixTestsOp<ModelItem>.Effect(op.BuildPlan(_store, arguments));
-            if (effect == null) { Tell("Nothing to create: these clash tests exist already. Tick 'Change tests that exist already' to update them."); return; }
-            if (MessageBox.Show(effect + "\n\nGo on? The tests are not run yet."
-                + (count > 200 ? " With this many tests it can take a few minutes." : ""), Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
-
-            _memory.Folder = request.Folder;
-            _memory.HardMm = request.HardMm;
-            _memory.ClearanceMm = request.ClearanceMm;
-            _memory.PriorityInName = _prefix.Checked;
-            _memory.OnlyFilled = _filled.Checked;
+            Cursor = Cursors.WaitCursor;
+            Plan plan;
+            try { plan = op.BuildPlan(_store, arguments); }
+            finally { Cursor = Cursors.Default; }
+            string effect = MatrixTestsOp<ModelItem>.Effect(plan);
+            if (effect == null)
+            {
+                Keep(request, op.Made);
+                MatrixChanges changes = MatrixTestsOp<ModelItem>.Changes(plan);
+                string notes = MatrixTestsOp<ModelItem>.Notes(changes);
+                Tell("Nothing to change.\n\n" + changes.Summary + (notes.Length == 0 ? "" : "\n" + notes)
+                    + (!changes.Update && changes.Matched.Any(x => x.Differs) ? "\n\nTick 'Change tests that exist already' to update them." : ""));
+                return;
+            }
+            string after = "\n\nThe tests are not run." + (count > 200 ? " With this many tests it can take a few minutes." : "");
+            if (MessageBox.Show(effect + after + "\n\nGo on?", Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
+            // For the audit log.
+            arguments["counts"] = MatrixTestsOp<ModelItem>.Counts(plan);
 
             Dictionary<string, object> result;
             Cursor = Cursors.WaitCursor;
@@ -590,14 +612,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Cursor = Cursors.Default;
                 Summarize();
             }
-            string notKept = _memory.Save(_places);
-            if (notKept != null) { Logger.Error("nw", "Matrix choices not saved: " + notKept); }
+            Keep(request, op.Made);
 
             object value;
             var made = result.TryGetValue("result", out value) ? value as Dictionary<string, object> : null;
-            if (made == null) { Tell("Nothing to create: these clash tests exist already. Tick 'Change tests that exist already' to update them."); return; }
+            if (made == null) { Tell("Nothing to change."); return; }
             Made = true;
-            string done = made["testsCreated"] + " clash tests created, " + made["testsChanged"] + " changed, with " + made["sets"] + " search sets in '" + request.Folder + "'."
+            string left = MatrixTestsOp<ModelItem>.Notes(MatrixTestsOp<ModelItem>.Changes(plan));
+            string done = made["testsCreated"] + " clash tests created, " + made["testsChanged"] + " changed, " + made["sets"] + " search sets written in '" + request.Folder + "'."
+                + (left.Length == 0 ? "" : "\n" + left)
                 + (made.ContainsKey("prioritiesProblem") ? "\n\nThe priorities were not saved: " + made["prioritiesProblem"] : "")
                 + "\n\nNext: press Update All in Clash Detective to run them. Save the file as NWF to keep them.";
             int missed = MatrixNotFound.Of(request).Lines.Count;
@@ -606,6 +629,25 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             {
                 ShowNotFound();
             }
+        }
+
+        /// <summary>Saves the choices and the tests BIMRadar made.</summary>
+        private void Keep(MatrixRequest request, List<MatrixMade> made)
+        {
+            _memory.Folder = request.Folder;
+            _memory.HardMm = request.HardMm;
+            _memory.ClearanceMm = request.ClearanceMm;
+            _memory.PriorityInName = _prefix.Checked;
+            _memory.OnlyFilled = _filled.Checked;
+            _memory.UpdateExisting = _update.Checked;
+            _memory.Made = made;
+            string notKept = _memory.Save(_places);
+            if (notKept != null)
+            {
+                Logger.Error("nw", "Matrix choices not saved: " + notKept);
+                Tell("The list of tests BIMRadar made could not be saved (" + notKept + "). A later revision may not recognise them all.");
+            }
+            Summarize();
         }
 
         // ------------------------------------------------------------------ one element

@@ -31,6 +31,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// <summary>"A_Walls_VS_Doors" instead of the matrix's own test name.</summary>
         public bool PriorityInName;
         public string File;
+        /// <summary>The tests BIMRadar made before.</summary>
+        public IList<MatrixMade> Made;
+        /// <summary>Only the numbers of new, changed and removed tests are wanted: no clash results are read.</summary>
+        public bool CountOnly;
     }
 
     /// <summary>
@@ -43,22 +47,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private readonly ISetStore<T> _sets;
         private readonly ClashRulesStore _rules;
 
-        private sealed class State
-        {
-            internal readonly Dictionary<int, SetTarget> Sets = new Dictionary<int, SetTarget>();
-            internal readonly List<KeyValuePair<MatrixTest, ClashTestSpec<T>>> Tests = new List<KeyValuePair<MatrixTest, ClashTestSpec<T>>>();
-            internal int Created;
-            internal int Updated;
-            internal int Left;
-            internal int Empty;
-        }
-
         public MatrixTestsOp(MatrixRequest request, ISetStore<T> sets, ClashRulesStore rules)
         {
             _request = request;
             _sets = sets;
             _rules = rules;
         }
+
+        /// <summary>The tests BIMRadar made, as to be remembered: set by BuildPlan, and again by Apply.</summary>
+        public List<MatrixMade> Made { get; private set; }
 
         public string Name { get { return "matrix_clash_tests"; } }
         public string ActionTitle { get { return "Clash tests from matrix"; } }
@@ -97,17 +94,86 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         private static bool IsClearance(MatrixTest t) { return t.Type == MatrixTestType.Clearance; }
 
+        private static string Number(int n) { return n.ToString("N0", CultureInfo.CurrentCulture); }
+
+        public static MatrixChanges Changes(Plan plan) { return (MatrixChanges)plan.State; }
+
+        /// <summary>For the audit log.</summary>
+        public static Dictionary<string, object> Counts(Plan plan)
+        {
+            MatrixChanges c = Changes(plan);
+            return new Dictionary<string, object>
+            {
+                { "new", (long)c.NewCount }, { "changed", (long)c.ChangedCount }, { "renamed", (long)c.RenamedCount }, { "unchanged", (long)c.UnchangedCount },
+                { "noLongerInMatrix", (long)c.Removed.Count }, { "changedWithReviewWork", (long)c.Reviews.Count(r => r.Work) },
+                { "setsReplaced", (long)c.Sets.Values.Count(s => s.Action == MatrixSetAction.Replace) }
+            };
+        }
+
+        /// <summary>The numbers before anything changes; reads no clash results and asks for no tolerance.</summary>
+        public MatrixChanges Compare(IClashTestStore<T> store)
+        {
+            bool only = _request.CountOnly;
+            _request.CountOnly = true;
+            try { return Compare(store, _rules == null ? null : _rules.Load()); }
+            finally { _request.CountOnly = only; }
+        }
+
+        private MatrixChanges Compare(IClashTestStore<T> store, ClashRulesFile file)
+        {
+            return MatrixChanges.Of(_request, store, _sets, file == null || file.Problem != null ? null : file.Rules,
+                SetNames(_request.Matrix), TestNames(_request), Wanted(_request));
+        }
+
+        /// <summary>What is left as it is, and why; empty when nothing.</summary>
+        public static string Notes(MatrixChanges c)
+        {
+            var lines = new List<string>();
+            int existing = c.Matched.Count(x => x.Differs);
+            if (!c.Update && existing > 0) { lines.Add(Number(existing) + " test(s) that differ from the matrix exist already and stay as they are."); }
+            if (c.Removed.Count > 0) { lines.Add(Number(c.Removed.Count) + " test(s) BIMRadar made are no longer in the matrix; they are not touched."); }
+            if (c.Taken.Count > 0)
+            {
+                lines.Add(Number(c.Taken.Count) + " test(s) are not created: a test of the same name that is not changed here (made by hand, no longer in the matrix, or not recognised) is there already, e.g. '" + c.Taken[0] + "'.");
+            }
+            if (c.Ambiguous > 0) { lines.Add(Number(c.Ambiguous) + " pair(s) of elements have several tests: a rename is not guessed, so these count as new and no longer in the matrix."); }
+            int names = c.Matched.Count(x => c.Update && x.NameTaken);
+            if (names > 0) { lines.Add(Number(names) + " test(s) keep their old name: the new one is in use."); }
+            List<string> kept = c.Sets.Values.Where(s => s.Action == MatrixSetAction.Held).Select(s => s.Target.Name).ToList();
+            if (kept.Count > 0)
+            {
+                lines.Add(Number(kept.Count) + " search set(s) keep their old search, because a test that is not changed uses them (" + string.Join(", ", kept.Take(5).ToArray()) + (kept.Count > 5 ? ", \u2026" : "") + ").");
+            }
+            if (c.LinksUnknown) { lines.Add("What some other tests are linked to cannot be read; a replaced set may be used by them."); }
+            return string.Join("\n", lines.ToArray());
+        }
+
+        /// <summary>The review work on the tests that change; empty when they have none.</summary>
+        private static string ReviewNote(MatrixChanges c)
+        {
+            List<MatrixReview> r = c.Reviews.Where(x => x.Work).ToList();
+            if (r.Count == 0) { return ""; }
+            return "Review work on " + Number(r.Count) + " of the tests that change. Clashes with a status other than New: " + Number(r.Sum(x => x.NotNew)) + ", "
+                + "with comments or an assignment: " + Number(r.Sum(x => x.Noted)) + ", in groups: " + Number(r.Sum(x => x.Grouped)) + "."
+                + (r.Any(x => x.Unsure) ? " Not all of it could be read, so the real numbers can be higher." : "")
+                + "\nStatus, comments and assignments are kept.";
+        }
+
         /// <summary>What applying this plan does, in words for the confirmation; null when there is nothing to do.</summary>
         public static string Effect(Plan plan)
         {
-            var state = (State)plan.State;
-            if (state.Tests.Count == 0) { return null; }
-            Func<int, string> text = n => n.ToString("N0", CultureInfo.CurrentCulture);
-            int replaced = state.Sets.Values.Count(s => s.Existing != null);
-            return text(state.Created) + " clash test(s) are created and " + text(state.Updated) + " changed, with " + text(state.Sets.Count) + " search sets."
-                + (state.Empty == 0 ? "" : "\n" + text(state.Empty) + " of these tests have an empty side: nothing is found there now.")
-                + (replaced == 0 ? "" : "\n" + text(replaced) + " set(s) of these names exist already and are replaced, with any change made to them by hand.")
-                + (state.Left == 0 ? "" : "\n" + text(state.Left) + " test(s) of these names exist already and stay as they are.");
+            MatrixChanges c = Changes(plan);
+            if (plan.ChangeCount == 0) { return null; }
+            int changed = c.Update ? c.Matched.Count(x => x.Writes) : 0;
+            int sets = c.Sets.Values.Count(s => s.Action == MatrixSetAction.Create || s.Action == MatrixSetAction.Replace);
+            int replaced = c.Sets.Values.Count(s => s.Action == MatrixSetAction.Replace);
+            int empty = plan.Items.Count(i => i.State as string == "empty");
+            string notes = Notes(c), review = ReviewNote(c);
+            return c.Summary + "\n\n" + Number(c.NewCount) + " clash test(s) are created and " + Number(changed) + " changed; " + Number(sets) + " search set(s) are written."
+                + (empty == 0 ? "" : "\n" + Number(empty) + " of these tests have an empty side: nothing is found there now.")
+                + (replaced == 0 ? "" : "\n" + Number(replaced) + " set(s) of these names exist already and are replaced, with any change made to them by hand.")
+                + (review.Length == 0 ? "" : "\n" + review)
+                + (notes.Length == 0 ? "" : "\n" + notes);
         }
 
         public Plan BuildPlan(IClashTestStore<T> store, Dictionary<string, object> arguments)
@@ -115,55 +181,73 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             string missing = Missing(_request);
             if (missing != null) { throw new RpcException(ErrorCodes.InvalidParams, missing); }
             var plan = new Plan();
-            var state = new State();
-            List<MatrixTest> tests = Wanted(_request);
-            List<string> folder = SetPaths.Folder(_request.Folder);
-            IList<SetNode> tree = _sets.Tree();
+            ClashRulesFile file = _rules == null ? null : _rules.Load();
+            MatrixChanges c = Compare(store, file);
             double mm = LengthUnits.RequireMillimetres(store.Units);
-
-            var existing = new Dictionary<string, List<ClashTestEntry>>(StringComparer.OrdinalIgnoreCase);
-            foreach (ClashTestEntry t in store.Tests())
+            foreach (MatrixTestChange x in c.Tests.Where(x => x.New || c.Update))
             {
-                List<ClashTestEntry> same;
-                if (!existing.TryGetValue(t.Name ?? "", out same)) { existing[t.Name ?? ""] = same = new List<ClashTestEntry>(); }
-                same.Add(t);
+                if (x.Writes)
+                {
+                    plan.Items.Add(new PlanItem
+                    {
+                        UniqueId = x.New ? x.Name : x.Host.Test.Id, Label = "clash test " + x.Name,
+                        Before = x.New ? "does not exist" : x.HostName + (x.Host.Settings == null ? "" : ", " + x.Host.Settings.Type + ", " + LengthUnits.Text(x.Host.Settings.Tolerance * mm) + " mm"),
+                        After = x.Type + (x.Mm.HasValue ? ", " + LengthUnits.Text(x.Mm.Value) + " mm" : "") + (x.Matrix.Priority == null ? "" : ", priority " + x.Matrix.Priority),
+                        State = IsEmpty(_request, x.Matrix.A) || IsEmpty(_request, x.Matrix.B) ? "empty" : null
+                    });
+                }
+                if (!x.New && x.PriorityDiffers)
+                {
+                    plan.Items.Add(new PlanItem { UniqueId = x.Host.Test.Id + " priority", Label = "priority of " + x.FinalName(c.Update), Before = "other", After = x.Matrix.Priority ?? "none" });
+                }
             }
-            int left = 0;
-            Dictionary<MatrixTest, string> testNames = TestNames(_request);
-            foreach (MatrixTest t in tests)
+            foreach (var s in c.Sets)
             {
-                string name = testNames[t];
-                List<ClashTestEntry> same;
-                existing.TryGetValue(name, out same);
-                if (same != null && (!_request.UpdateExisting || same.Count > 1)) { left++; continue; }
-                double value = t.Mm ?? (IsClearance(t) ? _request.ClearanceMm : t.Type == MatrixTestType.Duplicates ? 0 : _request.HardMm) ?? 0;
-                string type = t.Type == MatrixTestType.Clearance ? "clearance" : t.Type == MatrixTestType.HardConservative ? "hard_conservative"
-                    : t.Type == MatrixTestType.Duplicates ? "duplicates" : "hard";
-                state.Tests.Add(new KeyValuePair<MatrixTest, ClashTestSpec<T>>(t, new ClashTestSpec<T>
+                if (s.Value.Action == MatrixSetAction.Create || s.Value.Action == MatrixSetAction.Replace)
                 {
-                    ExistingId = same == null ? null : same[0].Id, Name = name, Type = ClashTestTypes.ToHost(type), Tolerance = value / mm
-                }));
-                if (same == null) { state.Created++; } else { state.Updated++; }
-                if (IsEmpty(_request, t.A) || IsEmpty(_request, t.B)) { state.Empty++; }
-                plan.Items.Add(new PlanItem
+                    s.Value.Target.Preview(plan, "search set: " + _request.Finds[s.Key].Text, true);
+                }
+            }
+            string notes = Notes(c);
+            if (notes.Length > 0) { plan.Warnings.Add(notes); }
+            plan.Warnings.Add(ClashWriteOp<T>.UndoNotVerified);
+            plan.State = c;
+            Made = Records(c, null);
+            return plan;
+        }
+
+        /// <summary>What to remember. <paramref name="after"/> is what is there after writing, or null before.</summary>
+        private List<MatrixMade> Records(MatrixChanges c, IList<ClashTestEntry> after)
+        {
+            var records = new List<MatrixMade>(_request.Made ?? new MatrixMade[0]);
+            foreach (MatrixTestChange x in c.Tests)
+            {
+                if (x.New && after == null) { continue; }
+                bool written = after != null && (x.New || c.Update && x.Writes);
+                string name = after != null ? x.FinalName(c.Update) : x.Host.Test.Name;
+                ClashTestEntry now = after == null ? x.Host.Test : Find(after, x.New ? null : x.Host.Test.Id, name);
+                if (now == null) { continue; }
+                MatrixMade old = x.Record;
+                if (old != null) { records.Remove(old); }
+                // A test that was not changed to other elements stays recorded with its own.
+                bool keys = old != null && x.SidesDiffer && !written;
+                records.Add(new MatrixMade
                 {
-                    UniqueId = same == null ? name : same[0].Id, Label = "clash test " + name, Before = same == null ? "does not exist" : "existing test",
-                    After = type + ", " + LengthUnits.Text(value) + " mm" + (t.Priority == null ? "" : ", priority " + t.Priority)
+                    Id = now.Id, Name = now.Name,
+                    A = keys ? old.A : MatrixMemory.Key(_request.Matrix, x.Matrix.A),
+                    B = keys ? old.B : MatrixMemory.Key(_request.Matrix, x.Matrix.B),
+                    Priority = c.Update && (after != null || !x.Differs) || x.New ? x.Matrix.Priority : old == null ? null : old.Priority
                 });
             }
-            state.Left = left;
-            if (left > 0) { plan.Warnings.Add(left + " clash test(s) of these names exist already and stay as they are."); }
+            // Those of other files that share the memory stay; the oldest go when the list gets too long.
+            if (records.Count > ClashRuleSet.MaxTests) { records.RemoveRange(0, records.Count - ClashRuleSet.MaxTests); }
+            return records;
+        }
 
-            List<string> setNames = SetNames(_request.Matrix);
-            foreach (int i in state.Tests.SelectMany(t => new[] { t.Key.A, t.Key.B }).Distinct().OrderBy(i => i))
-            {
-                SetTarget target = SetTarget.Locate(tree, folder, setNames[i]);
-                target.Preview(plan, "search set: " + _request.Finds[i].Text, true);
-                state.Sets[i] = target;
-            }
-            plan.Warnings.Add(ClashWriteOp<T>.UndoNotVerified);
-            plan.State = state;
-            return plan;
+        private static ClashTestEntry Find(IList<ClashTestEntry> tests, string id, string name)
+        {
+            return tests.FirstOrDefault(t => id != null && string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase))
+                ?? tests.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -211,41 +295,101 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public Dictionary<string, object> Apply(IClashTestStore<T> store, Plan plan)
         {
-            var state = (State)plan.State;
-            foreach (var kv in state.Sets) { _sets.SaveSearchSet(kv.Value.Folder, kv.Value.Name, _request.Finds[kv.Key].Search()); }
+            var c = (MatrixChanges)plan.State;
+            double mm = LengthUnits.RequireMillimetres(store.Units);
+            int saved = 0;
+            foreach (var s in c.Sets)
+            {
+                if (s.Value.Action != MatrixSetAction.Create && s.Value.Action != MatrixSetAction.Replace) { continue; }
+                _sets.SaveSearchSet(s.Value.Target.Folder, s.Value.Target.Name, _request.Finds[s.Key].Search());
+                saved++;
+            }
+            // A replaced set can leave a test without its link: such a test gets its sides again.
+            var reader = store as IClashTestStates;
+            if (reader != null && c.Update && c.Sets.Values.Any(s => s.Action == MatrixSetAction.Replace))
+            {
+                IList<ClashTestState> now = reader.States();
+                foreach (MatrixTestChange x in c.Matched.Where(x => x.SearchDiffers && x.Host.SidesKnown))
+                {
+                    ClashTestState after = now.FirstOrDefault(n => n.Test.Id == x.Host.Test.Id);
+                    if (after != null && after.SidesKnown && x.Host.A.Concat(x.Host.B).Any(p => !after.Uses(p))) { x.SidesDiffer = true; }
+                }
+            }
             // Positions can shift while sets are inserted, so all are looked up after the last one.
             IList<SetNode> tree = _sets.Tree();
-            var nodes = new Dictionary<int, SetNode>();
-            foreach (var kv in state.Sets)
+            Func<int, SetNode> node = i =>
             {
-                SetNode node = SetPaths.Child(tree, kv.Value.Folder, kv.Value.Name);
-                if (node == null) { throw new InvalidOperationException("The set '" + kv.Value.Path + "' was not found after saving it."); }
-                nodes[kv.Key] = node;
-            }
-            foreach (var test in state.Tests)
+                MatrixSetChange s = c.Sets[i];
+                SetNode found = SetPaths.Child(tree, s.Target.Folder, s.Target.Name);
+                if (found == null) { throw new InvalidOperationException("The set '" + s.Target.Path + "' was not found after saving it."); }
+                return found;
+            };
+            int created = 0, changed = 0;
+            foreach (MatrixTestChange x in c.Tests.Where(x => x.Writes && (x.New || c.Update)))
             {
-                test.Value.A.Set = nodes[test.Key.A];
-                test.Value.B.Set = nodes[test.Key.B];
-                store.SaveTest(test.Value);
+                var spec = new ClashTestSpec<T> { ExistingId = x.New ? null : x.Host.Test.Id, Name = x.FinalName(c.Update) };
+                if (x.New || x.TypeDiffers) { spec.Type = x.Type; }
+                if (x.New || x.ToleranceDiffers) { spec.Tolerance = (x.Mm ?? 0) / mm; }
+                if (x.New || x.SidesDiffer)
+                {
+                    spec.A.Set = node(x.Matrix.A);
+                    spec.B.Set = node(x.Matrix.B);
+                }
+                store.SaveTest(spec);
+                if (x.New) { created++; } else { changed++; }
             }
-            var result = new Dictionary<string, object> { { "sets", state.Sets.Count }, { "testsCreated", state.Created }, { "testsChanged", state.Updated } };
+            IList<ClashTestEntry> there = store.Tests();
+            foreach (MatrixTestChange x in c.Matched.Where(x => c.Update && x.Writes && x.NameDiffers && !x.NameTaken))
+            {
+                ClashTestEntry renamed = Find(there, x.Host.Test.Id, x.Name);
+                if (renamed == null || renamed.Name != x.Name) { throw new InvalidOperationException("Navisworks did not rename the test '" + x.HostName + "'."); }
+            }
+            Made = Records(c, there);
+            var result = new Dictionary<string, object> { { "sets", saved }, { "testsCreated", created }, { "testsChanged", changed } };
             // Last, because Undo does not reach this file.
-            string problem = SavePriorities(state);
+            string problem = SavePriorities(c);
             if (problem != null) { result["prioritiesProblem"] = problem; }
             return result;
         }
 
-        private string SavePriorities(State state)
+        private string SavePriorities(MatrixChanges c)
         {
-            if (_rules == null || state.Tests.All(t => t.Key.Priority == null)) { return null; }
+            if (_rules == null) { return null; }
+            List<MatrixTestChange> tests = c.Tests.Where(x => x.New || c.Update).ToList();
             ClashRulesFile file = _rules.Load();
-            if (file.Problem != null) { return file.Problem; }
+            if (file.Problem != null) { return tests.Any(x => x.Matrix.Priority != null || x.PriorityDiffers) ? file.Problem : null; }
             try
             {
                 ClashRuleSet rules = file.Rules.Copy();
-                foreach (var test in state.Tests.Where(t => t.Key.Priority != null)) { Set(rules, test.Value.Name, test.Key.Priority); }
+                string before = Json.Serialize(rules.ToDictionary());
+                // All old entries of renamed tests come out before any goes back in: two tests can swap names.
+                var moved = new List<ClashTestOverride>();
+                foreach (MatrixTestChange x in tests.Where(x => !x.New && x.FinalName(c.Update) != x.HostName))
+                {
+                    ClashTestOverride entry = rules.Override(x.HostName);
+                    if (entry == null) { continue; }
+                    rules.Tests.Remove(entry);
+                    entry.Test = x.FinalName(c.Update);
+                    moved.Add(entry);
+                }
+                foreach (ClashTestOverride entry in moved)
+                {
+                    rules.Tests.RemoveAll(o => SetPaths.Same(o.Test, entry.Test));
+                    rules.Tests.Add(entry);
+                }
+                foreach (MatrixTestChange x in tests)
+                {
+                    string name = x.FinalName(c.Update);
+                    if (x.Matrix.Priority != null) { Set(rules, name, x.Matrix.Priority); continue; }
+                    ClashTestOverride entry = rules.Override(name);
+                    if (entry == null || x.Record == null || x.Record.Priority == null) { continue; }
+                    entry.Priority = null;
+                    if (entry.Responsible == null) { rules.Tests.Remove(entry); }
+                }
+                string after = Json.Serialize(rules.ToDictionary());
+                if (after == before) { return null; }
                 // Read it as the next load will: a file over its limits would switch off all rules of the project.
-                ClashRuleSet.Read(Json.Parse(Json.Serialize(rules.ToDictionary())));
+                ClashRuleSet.Read(Json.Parse(after));
                 _rules.Save(file, rules);
                 return null;
             }
@@ -283,6 +427,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public double? ClearanceMm;
         public bool PriorityInName;
         public bool OnlyFilled;
+        /// <summary>Change tests that exist already.</summary>
+        public bool UpdateExisting = true;
+        /// <summary>The tests BIMRadar made from the matrix.</summary>
+        public List<MatrixMade> Made = new List<MatrixMade>();
         /// <summary>The code parameter the user chose for the whole matrix, or null.</summary>
         public string Parameter;
         /// <summary>By element label; see <see cref="Key"/>.</summary>
@@ -321,6 +469,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 m.PriorityInName = true.Equals(get("priority_in_name"));
                 m.OnlyFilled = true.Equals(get("only_filled"));
                 m.Parameter = get("parameter") as string;
+                m.UpdateExisting = !false.Equals(get("update_tests"));
+                foreach (object o in get("tests") as List<object> ?? new List<object>())
+                {
+                    var t = o as Dictionary<string, object>;
+                    if (t == null) { continue; }
+                    Func<string, string> text = key => { object v; return t.TryGetValue(key, out v) ? v as string : null; };
+                    var made = new MatrixMade { Id = text("id"), Name = text("name"), A = text("a"), B = text("b"), Priority = text("priority") };
+                    if (made.Name != null && made.A != null && made.B != null) { m.Made.Add(made); }
+                }
                 var finds = get("elements") as Dictionary<string, object>;
                 if (finds != null) { foreach (var kv in finds) { m.Finds[kv.Key] = MatrixFind.Read(kv.Value); } }
             }
@@ -340,7 +497,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 string text = Json.Serialize(new Dictionary<string, object>
                 {
                     { "version", 1 }, { "file", File }, { "sheet", Sheet }, { "grid", IsGrid }, { "folder", Folder }, { "hard_mm", HardMm }, { "clearance_mm", ClearanceMm },
-                    { "priority_in_name", PriorityInName }, { "only_filled", OnlyFilled }, { "parameter", Parameter }, { "elements", finds }
+                    { "priority_in_name", PriorityInName }, { "only_filled", OnlyFilled }, { "parameter", Parameter }, { "elements", finds },
+                    { "update_tests", UpdateExisting },
+                    { "tests", Made.Select(t => (object)new Dictionary<string, object> { { "id", t.Id }, { "name", t.Name }, { "a", t.A }, { "b", t.B }, { "priority", t.Priority } }).ToList() }
                 });
                 string before = at.Exists ? System.IO.File.ReadAllText(at.Path, System.Text.Encoding.UTF8) : null;
                 return ProjectFile.Write(at.Path, text, at.Exists, before) ? null : "someone else changed it meanwhile";

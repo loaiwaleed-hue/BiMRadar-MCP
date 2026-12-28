@@ -199,7 +199,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
     }
 
-    public sealed class DeleteSetOp<T> : SetWriteOp<T> where T : class
+    public sealed class DeleteSetOp<T> : SetWriteOp<T>, IAsksBeforeLoss where T : class
     {
         public override string Name { get { return "delete_set"; } }
         public override string ActionTitle { get { return "Delete set"; } }
@@ -224,6 +224,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
             plan.Items.Add(item);
             plan.Warnings.Add("Clash tests that use a deleted set lose that link.");
+        }
+
+        /// <summary>Whether Undo brings a set back is not verified, so a delete always asks.</summary>
+        public string LossQuestion(Plan plan)
+        {
+            var node = (SetNode)plan.Items[0].State;
+            int inside = 0;
+            foreach (SetNode child in SetPaths.Flatten(node.Children)) { inside++; }
+            return "Delete '" + node.Path + "'" + (inside > 0 ? " and the " + inside + " item(s) in it" : "") + "?\n\n"
+                + "Clash tests that use it lose that link. It has not been verified that Undo brings it back.";
         }
 
         public override Dictionary<string, object> Apply(ISetStore<T> store, Plan plan)

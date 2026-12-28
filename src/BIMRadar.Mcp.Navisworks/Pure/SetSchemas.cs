@@ -22,7 +22,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             + "count_search=true, which runs them). Paged.";
 
         public const string DeleteDescription =
-            "Deletes one set or folder, by path or unique name. A folder with contents needs include_contents=true. dry_run defaults to true.";
+            "Deletes one set or folder, by path or unique name. A folder with contents needs include_contents=true. dry_run defaults to true. "
+            + "Asks the user in Navisworks before deleting.";
 
         public static Dictionary<string, object> CreateSearch()
         {

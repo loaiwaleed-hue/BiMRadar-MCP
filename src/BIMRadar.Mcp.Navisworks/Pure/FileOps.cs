@@ -216,7 +216,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             string done = step == Step.Refresh ? "refreshed" : step == Step.Append ? "appended" : "opened";
             d["applied"] = true;
             d["action"] = done;
-            // Refresh says nothing about single files, so nothing is claimed about what it read.
+            // Tried live (Navisworks 2024): Refresh reads an NWC that was exported over the loaded one, when 'Close NWC/NWD
+            // files on load' was on before the file was loaded. The call says nothing about single files, so the result
+            // still claims nothing about this one.
             d["note"] = step == Step.Refresh
                 ? "Refreshed '" + path + "': Navisworks reloads the source files that changed on disk. BIMRadar cannot check that it read the new file."
                 : (step == Step.Append ? "Appended '" : "Opened '") + path + "'.";

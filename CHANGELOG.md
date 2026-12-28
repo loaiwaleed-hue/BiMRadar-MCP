@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (Clash Detective follows; not yet run live)
+- A click on a card in the Navisworks panel also selects its test and its first clash in Clash Detective, when that window is open and has no filter.
+
 ### Fixed after the first live use (3D view)
 - Navisworks: a clicked card is zoomed to by its box; before, the camera could stay far away and the view was empty. Hidden elements are said.
 - Navisworks: **Show all** shows all clashes of the test in red and green; **Reset view** takes the colours off and shows the whole model.

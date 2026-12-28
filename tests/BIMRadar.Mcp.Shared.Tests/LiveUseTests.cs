@@ -77,6 +77,20 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("B,A", string.Join(",", o.Tests.Select(t => t.Name)), "tests");
             });
 
+            Add("members of the host's windows: hidden, on an interface, or an extension; a missing one is said", () =>
+            {
+                var w = new HostWindow();
+                HostMember.Set(w, "Current", "a");
+                Equal("a", HostMember.Get(w, "Current"), "explicit interface");
+                Equal("hidden", HostMember.Get(w, "Inner"), "not public");
+                Equal("found x", HostMember.Call(w, "Look", "x"), "method");
+                Equal("ext x", HostMember.Call(w, "LookFrom", "x"), "extension");
+                HostMember.SetStatic("BIMRadar.Mcp.Shared.Tests.HostWindow", "Issue", "i");
+                Equal("i", HostWindow.Issue, "static");
+                Throws<MissingMemberException>(() => HostMember.Get(w, "Nothing"));
+                Throws<MissingMemberException>(() => HostMember.SetStatic("No.Such", "Issue", null));
+            });
+
             Add("priorities: used ones are those of a rule or of a test that is there", () =>
             {
                 var r = new ClashRuleSet();
@@ -87,5 +101,20 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("A,R", string.Join(",", r.UsedPriorities(new[] { "HERE" }).OrderBy(x => x)), "used");
             });
         }
+    }
+
+    internal interface IHostWindow { string Current { get; set; } }
+
+    internal sealed class HostWindow : IHostWindow
+    {
+        string IHostWindow.Current { get; set; }
+        private string Inner { get { return "hidden"; } }
+        internal static string Issue { get; set; }
+        internal string Look(string s) { return "found " + s; }
+    }
+
+    internal static class HostWindowExtensions
+    {
+        internal static string LookFrom(this IHostWindow w, string s) { return "ext " + s; }
     }
 }

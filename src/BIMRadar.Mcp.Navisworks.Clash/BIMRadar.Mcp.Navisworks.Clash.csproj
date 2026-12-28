@@ -21,6 +21,9 @@
                       SetConfiguration="Configuration=$(Configuration)" AdditionalProperties="NavisworksYear=$(NavisworksYear)" />
     <ProjectReference Include="..\Navisworks.Api.Clash.Stubs\Navisworks.Api.Clash.Stubs.csproj" Private="false"
                       SetConfiguration="Configuration=$(Configuration)" AdditionalProperties="NavisworksYear=$(NavisworksYear)" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 </Project>

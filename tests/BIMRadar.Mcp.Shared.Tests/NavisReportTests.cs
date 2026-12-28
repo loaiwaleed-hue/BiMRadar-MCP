@@ -375,6 +375,19 @@ namespace BIMRadar.Mcp.Shared.Tests
             });
         }
 
+        private static void RegisterReportTheme()
+        {
+            Add("clash report: dark for everyone, light by choice and on paper", () =>
+            {
+                string html = ClashReport.Html(new Report());
+                True(!html.Contains("prefers-color-scheme"), "the system setting plays no part");
+                True(html.Contains("@media screen{:root{--page:#101215"), "dark on screen only, so paper stays light");
+                True(html.Contains(":root[data-theme=light]{--page:#f5f6f8"), "light by choice");
+                True(html.Contains("try { dark = window.localStorage.getItem(KEPT) !== 'light'; } catch (e) { }"), "read safely");
+                True(html.Contains("try { window.localStorage.setItem(KEPT"), "kept safely");
+            });
+        }
+
         private static DateTime Day(int n) { return new DateTime(2026, 12, 1, 14, 10, 0).AddDays(n); }
 
         private static List<ClashResultEntry> Results(params string[] idStatus)

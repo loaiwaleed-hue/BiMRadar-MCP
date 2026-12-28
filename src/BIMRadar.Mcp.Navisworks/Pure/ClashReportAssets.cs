@@ -9,7 +9,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private const string Body = @"<body>
 <header>
 <div><h1 id='title'></h1><p id='created' class='muted'></p></div>
-<button id='theme' type='button' class='btn'>Dark</button>
+<button id='theme' type='button' class='btn'>Light</button>
 </header>
 <main>
 <div id='notes'></div>
@@ -55,12 +55,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <noscript><p>This report needs JavaScript. Open it in Edge or Chrome.</p></noscript>
 ";
 
-        private const string Light = "--page:#f5f6f8;--card:#ffffff;--ink:#191c21;--muted:#5f6772;--line:#e3e6ea;--axis:#c3c8cf;--accent:#257de0;--wash:#eaf2fc;--s0:#ec4647;--s1:#f2a600;--s2:#257de0;--s3:#008a17;--s4:#6a4ce2;--c0:#257de0;--c1:#f47230;--c2:#00b894;--c3:#f2a600;--c4:#ee7fac;--c5:#008a17;--note:#fff5d6;--noteline:#e5c465;--head1:#d3e6ff;--head2:#ffdada;color-scheme:light;";
-        private const string Dark = "--page:#101215;--card:#191c21;--ink:#eceef1;--muted:#9aa2ad;--line:#2b3037;--axis:#474e58;--accent:#338ced;--wash:#1d2a3b;--s0:#dc3c3d;--s1:#d28e05;--s2:#338ced;--s3:#0aac23;--s4:#9887ef;--c0:#338ced;--c1:#e76624;--c2:#00a888;--c3:#d28e05;--c4:#e24d8b;--c5:#0aac23;--note:#332b12;--noteline:#6b5a1f;--head1:#1c3452;--head2:#4a2529;color-scheme:dark;";
+        private const string Light = "--page:#f5f6f8;--card:#ffffff;--ink:#191c21;--muted:#5f6772;--line:#e3e6ea;--axis:#c3c8cf;--other:#c3c8cf;--accent:#257de0;--wash:#eaf2fc;--s0:#ec4647;--s1:#f2a600;--s2:#257de0;--s3:#008a17;--s4:#6a4ce2;--c0:#257de0;--c1:#f47230;--c2:#00b894;--c3:#f2a600;--c4:#ee7fac;--c5:#008a17;--note:#fff5d6;--noteline:#e5c465;--head1:#d3e6ff;--head2:#ffdada;color-scheme:light;";
+        private const string Dark = "--page:#101215;--card:#191c21;--ink:#eceef1;--muted:#9aa2ad;--line:#2b3037;--axis:#474e58;--other:#6d7682;--accent:#338ced;--wash:#1d2a3b;--s0:#dc3c3d;--s1:#d28e05;--s2:#338ced;--s3:#0aac23;--s4:#9887ef;--c0:#338ced;--c1:#e76624;--c2:#00a888;--c3:#d28e05;--c4:#e24d8b;--c5:#0aac23;--note:#332b12;--noteline:#6b5a1f;--head1:#1c3452;--head2:#4a2529;color-scheme:dark;";
 
         private const string Style = ":root{" + Light + "}"
-            + "@media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]){" + Dark + "}}"
-            + "@media screen{:root[data-theme=dark]{" + Dark + "}}" + Rules;
+            + "@media screen{:root{" + Dark + "}:root[data-theme=light]{" + Light + "}}" + Rules;
 
         private const string Rules = @"
 *{box-sizing:border-box}
@@ -120,6 +119,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-v
 .card-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;align-items:baseline}
 .card-head label{font-size:12px;cursor:pointer;white-space:nowrap}
 .card-head input{vertical-align:-2px;margin:0 5px 0 0}
+input[type=checkbox]{accent-color:var(--accent)}
 .tbox{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px}
 table.tests{border:0;border-radius:0;table-layout:fixed}
 table.tests th,table.tests td{padding:4px 8px}
@@ -139,7 +139,7 @@ table.tests button:disabled{cursor:default}
 .multi>div{position:absolute;top:calc(100% + 4px);left:0;z-index:4;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 0;max-height:320px;overflow:auto;min-width:260px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
 .multi label{display:flex;gap:8px;align-items:center;padding:3px 12px;white-space:nowrap;cursor:pointer}
 .multi label:hover{background:var(--wash)}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--axis);flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--other);flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #list{margin-top:18px}
 #filters{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--page);padding:10px 0}
 #filters select,#search{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:5px 8px;max-width:170px}
@@ -285,7 +285,7 @@ function typeName(t) {
 }
 function last(r) { return r.cm.length ? r.cm[r.cm.length - 1] : null; }
 function isOpen(r) { return r.s !== 'Approved' && r.s !== 'Resolved'; }
-function statusColor(s) { return statusAt.has(s) ? 'var(--s' + statusAt.get(s) + ')' : 'var(--axis)'; }
+function statusColor(s) { return statusAt.has(s) ? 'var(--s' + statusAt.get(s) + ')' : 'var(--other)'; }
 function picture(r) {
   var p = typeof r.pi === 'number' ? pictures[r.pi] : null;
   return typeof p === 'string' && /^\/9j\/[A-Za-z0-9+\/]*={0,2}$/.test(p) ? 'data:image/jpeg;base64,' + p : null;
@@ -511,7 +511,7 @@ function top(m, id, none) {
   if (all.length > shown.length) {
     var rest = 0;
     all.slice(shown.length).forEach(function (e) { rest += e[1]; });
-    items.push({ label: (all.length - shown.length) + ' others', value: rest, color: 'var(--axis)' });
+    items.push({ label: (all.length - shown.length) + ' others', value: rest, color: 'var(--other)' });
   }
   return items;
 }
@@ -590,7 +590,7 @@ function pairCard() {
     items.push({ label: pairName(key), value: m.get(key), color: 'var(--c' + i + ')', on: pair === key, click: function () { pair = pair === key ? null : key; apply(); } });
   });
   m.forEach(function (v, key) { if (bigPairs.indexOf(key) < 0) { rest += v; others++; } });
-  if (others) { items.push({ label: 'Other (' + others + (others === 1 ? ' pair)' : ' pairs)'), value: rest, color: 'var(--axis)' }); }
+  if (others) { items.push({ label: 'Other (' + others + (others === 1 ? ' pair)' : ' pairs)'), value: rest, color: 'var(--other)' }); }
   ring('Share by discipline pair', items, '');
 }
 
@@ -623,7 +623,7 @@ function typeCard(span) {
     found.set(key, (found.get(key) || 0) + 1);
     max = Math.max(max, found.get(key));
   });
-  function color(p) { return p === null ? 'var(--accent)' : priorityColor.get(p) || 'var(--axis)'; }
+  function color(p) { return p === null ? 'var(--accent)' : priorityColor.get(p) || 'var(--other)'; }
   function label(p) { return p === NONE ? '(no priority)' : p; }
   var w = inner(c), row = 16, gap = 8, left = Math.min(190, Math.round(w * 0.32)), y = 0;
   var s = svg('svg', { role: 'group', 'aria-label': 'By clash type and priority' });
@@ -1327,12 +1327,18 @@ document.addEventListener('keydown', function (e) {
 
 // ---- start
 
-var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-function theme() { $('theme').textContent = dark ? 'Light' : 'Dark'; }
+// Dark unless this viewer chose light before. A browser may refuse the store: the switch then lasts until the page is closed.
+var KEPT = 'bimradar-report-theme';
+var dark = true;
+try { dark = window.localStorage.getItem(KEPT) !== 'light'; } catch (e) { }
+function theme() {
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  $('theme').textContent = dark ? 'Light' : 'Dark';
+}
 $('theme').addEventListener('click', function () {
   dark = !dark;
-  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
   theme();
+  try { window.localStorage.setItem(KEPT, dark ? 'dark' : 'light'); } catch (e) { }
 });
 theme();
 

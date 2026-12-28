@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed (report dashboard, second round, #130; not yet run live)
 - Clash report: a tile per status; new and open per week with a week filter; clash type (clearance with its distance) by priority; rings for status and discipline pair; a sortable table of all tests with totals, also those without clashes.
+- The report opens in dark mode whatever the system setting; **Light** switches and is remembered in the browser. Printing stays light.
 
 ### Changed (clash report, #127; not yet run live)
 - The HTML report follows the Navisworks report in a modern form: a heading per test with tolerance, type, counts and status (collapsible, or one list), a picture per clash (item 1 red, item 2 green) that opens large, grid location, date found, latest comment, element ids, **Element deleted** where a side is gone, filters, light and dark, and a clean print.

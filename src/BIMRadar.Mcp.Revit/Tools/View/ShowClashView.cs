@@ -32,6 +32,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             internal ElementId Solid;
             internal readonly List<ElementId> First = new List<ElementId>();
             internal readonly List<ElementId> Second = new List<ElementId>();
+            internal bool Rebar;
             internal double[] Box; // feet, internal coordinates, with margin
         }
 
@@ -58,7 +59,8 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 { "item1", Schema.IdList("Elements shown in red.", MaxElements) },
                 { "item2", Schema.IdList("Elements shown in green.", MaxElements) },
                 { "min_mm", PointSchema("Lowest corner of the box around the clash points, shared coordinates.") },
-                { "max_mm", PointSchema("Highest corner of the box around the clash points, shared coordinates.") }
+                { "max_mm", PointSchema("Highest corner of the box around the clash points, shared coordinates.") },
+                { "show_rebar", Schema.Bool("true: also show reinforcement that is not part of the clash. Reinforcement that clashes is always shown.", false) }
             };
         }
 
@@ -73,10 +75,10 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
         public override Plan BuildPlan(UIApplication app, Dictionary<string, object> args)
         {
             Document doc = RequireDocument(app);
-            Arg.Only(args, new[] { "item1", "item2", "min_mm", "max_mm" });
+            Arg.Only(args, new[] { "item1", "item2", "min_mm", "max_mm", "show_rebar" });
             if (doc.IsFamilyDocument) { throw new RpcException(ErrorCodes.ToolFailed, "This works in projects, not in the family editor."); }
 
-            var state = new State();
+            var state = new State { Rebar = Arg.Flag(args, "show_rebar", false) };
             var plan = new Plan { State = state };
             List<double[]> first = Collect(doc, args, "item1", state.First, plan), second = Collect(doc, args, "item2", state.Second, plan);
             if (state.First.Count + state.Second.Count == 0)
@@ -197,11 +199,28 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             OverrideGraphicSettings green = Paint(s.Solid, new Color(40, 200, 70), new Color(10, 95, 30), SolidTransparency);
             foreach (ElementId id in s.Second) { view.SetElementOverrides(id, green); }
             foreach (ElementId id in s.First) { view.SetElementOverrides(id, red); }
+            Reinforcement(doc, view, s.First.Concat(s.Second), s.Rebar);
 
             return new Dictionary<string, object>
             {
                 { "viewId", Ids.Of(view.Id) }, { "view", view.Name }, { "created", created }, { "red", s.First.Count }, { "green", s.Second.Count }
             };
+        }
+
+        /// <summary>The bars inside a wall or a slab cover the clash: shown when one of the two elements is reinforcement, or when asked for.</summary>
+        private static void Reinforcement(Document doc, View3D view, IEnumerable<ElementId> clashing, bool always)
+        {
+            var bars = new HashSet<long>(new[]
+            {
+                BuiltInCategory.OST_Rebar, BuiltInCategory.OST_FabricReinforcement, BuiltInCategory.OST_FabricAreas, BuiltInCategory.OST_AreaRein,
+                BuiltInCategory.OST_PathRein, BuiltInCategory.OST_Coupler
+            }.Select(c => (long)c));
+            bool wanted = always || clashing.Select(doc.GetElement).Any(e => e != null && e.Category != null && bars.Contains(Ids.Of(e.Category.Id)));
+            foreach (long bar in bars)
+            {
+                ElementId id = ElementResolver.MakeId(bar);
+                if (view.CanCategoryBeHidden(id)) { view.SetCategoryHidden(id, !wanted); }
+            }
         }
 
         /// <summary>The look of the view: set once, so what the user changes later stays.</summary>

@@ -23,7 +23,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Muted = Solid("#B0BCCA"), Accent = Solid("#3080F0"), Red = Solid("#E1233C"), Green = Solid("#28C846");
 
         private readonly ClashFeedStore _store = new ClashFeedStore(ClashFeedStore.DefaultRoot());
-        private readonly Action<ModelCard> _show;
+        private readonly Action<ModelCard, bool> _show;
         private readonly DispatcherTimer _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
         private readonly ComboBox _tests = new ComboBox { Margin = new Thickness(0, 8, 0, 0), Padding = new Thickness(6, 4, 6, 4) };
@@ -32,6 +32,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private readonly TextBlock _note = Text("", 12, Muted, false);
         private readonly StackPanel _cards = new StackPanel();
         private readonly ScrollViewer _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        private readonly CheckBox _rebar = new CheckBox { Content = "Show rebar", Foreground = Ink, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
         private readonly Button _previous, _next;
 
         private List<ClashFeed> _feeds = new List<ClashFeed>();
@@ -42,11 +43,11 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private int _pages = 1;
         private bool _loading, _filling;
 
-        /// <param name="show">Asks Revit to show a card.</param>
+        /// <param name="show">Asks Revit to show a card, with or without the reinforcement around it.</param>
         /// <param name="matrix">Asks Revit to open the clash matrix window.</param>
         /// <param name="update">Asks Revit to export the NWC again and update Navisworks.</param>
         /// <param name="change">Asks Revit to choose another NWC file or view.</param>
-        internal ClashesPane(Action<ModelCard> show, Action matrix, Action update, Action change)
+        internal ClashesPane(Action<ModelCard, bool> show, Action matrix, Action update, Action change)
         {
             _show = show;
             Background = Back;
@@ -88,6 +89,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _summary.Margin = new Thickness(0, 8, 0, 0);
             top.Children.Add(_summary);
             top.Children.Add(_detail);
+            _rebar.ToolTip = "Also show the rebar that is not part of the clash";
+            top.Children.Add(_rebar);
             var bottom = new StackPanel();
             bottom.Children.Add(_note);
             bottom.Children.Add(steps);
@@ -103,6 +106,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Content = all;
 
             _tests.SelectionChanged += (s, e) => { if (!_filling) { Safe(TestChosen); } };
+            _rebar.Click += (s, e) => Safe(ShowAgain);
             _watch.Tick += (s, e) => Safe(Check);
             IsVisibleChanged += (s, e) =>
             {
@@ -269,7 +273,17 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Border border;
             if (_borders.TryGetValue(_cardKey, out border)) { border.BringIntoView(); }
             _note.Text = "Opening\u2026";
-            _show(card);
+            _show(card, _rebar.IsChecked == true);
+        }
+
+        /// <summary>The rebar box was clicked: the clash on screen follows at once.</summary>
+        private void ShowAgain()
+        {
+            ModelTest test = Current;
+            ModelCard card = test == null || _cardKey == null ? null : test.Cards.FirstOrDefault(c => c.Card.Key == _cardKey);
+            if (card == null) { return; }
+            _note.Text = "Opening\u2026";
+            _show(card, _rebar.IsChecked == true);
         }
 
         private void Step(int direction)

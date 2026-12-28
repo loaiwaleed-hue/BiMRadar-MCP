@@ -104,12 +104,12 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         // ------------------------------------------------------------------ show a card
 
-        private static void Show(ModelCard card)
+        private static void Show(ModelCard card, bool rebar)
         {
             _queue.Post(app =>
             {
                 string text;
-                try { text = ShowNow(app, card); }
+                try { text = ShowNow(app, card, rebar); }
                 catch (Exception ex)
                 {
                     Logger.Error(Host.LastRoute, "Showing a clash: " + ex);
@@ -119,12 +119,12 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             });
         }
 
-        private static string ShowNow(UIApplication app, ModelCard card)
+        private static string ShowNow(UIApplication app, ModelCard card, bool rebar)
         {
             if (app.ActiveUIDocument == null) { return "No model is open."; }
             Tell(app.ActiveUIDocument.Document);
             List<object> first = card.Ids(true), second = card.Ids(false);
-            var args = new Dictionary<string, object> { { "dry_run", false } };
+            var args = new Dictionary<string, object> { { "dry_run", false }, { "show_rebar", rebar } };
             if (first.Count > 0) { args["item1"] = first; }
             if (second.Count > 0) { args["item2"] = second; }
             if (card.Card.MinMm != null && card.Card.MaxMm != null)

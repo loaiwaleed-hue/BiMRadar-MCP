@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (clash view in Revit)
+- Reinforcement is hidden in the clash view unless one of the clashing elements is reinforcement. "Show rebar" in the Clashes pane brings it back.
+
 ### Added (run all tests, search, shorter test list; #114; not yet run live)
 - **Run all** in the Clashes panel in Navisworks: all tests or only new and changed ones, one after another, with progress and Stop; failed tests are named at the end.
 - The test list shows tests with open clashes first; tests without clashes can be hidden. A search box finds tests by name or clash name, the cards of the selected test by element name, and a Revit element id in all tests.

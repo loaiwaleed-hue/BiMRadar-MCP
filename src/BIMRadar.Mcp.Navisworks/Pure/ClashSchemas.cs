@@ -217,7 +217,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 { "test", Str("Test name or id; omit for all tests.") },
                 { "file_name", Str("File name without folder. Default: clash-report-<time>.") },
                 { "overwrite", Bool("Replace an existing file (also needs allowExportOverwrite).") },
-                { "pictures", Bool("Add pictures of the clashes (html only). Default false.") }
+                { "pictures", Bool("Add pictures of the clashes (html only). Default false.") },
+                { "model_3d", Bool("Add a 3D model of the clashing elements and what is around them (html only). Default false.") }
             };
             Filter(props);
             DryRun(props);

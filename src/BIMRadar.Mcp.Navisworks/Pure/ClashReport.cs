@@ -19,6 +19,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Change;
         /// <summary>Index in <see cref="Report.Pictures"/>, -1 = none.</summary>
         public int Picture = -1;
+        /// <summary>Items 1 and 2 in <see cref="Report.Model"/>, -1 = none.</summary>
+        public int Part1 = -1, Part2 = -1;
         /// <summary>When the clash was first found ("yyyy-MM-dd HH:mm"), and the selection-tree paths of the items.</summary>
         public string Found, Path1, Path2;
         /// <summary>True when that side has no item any more: the element was deleted from the model.</summary>
@@ -61,6 +63,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public readonly List<byte[]> Pictures = new List<byte[]>();
         /// <summary>How many clashes have a picture; null when pictures were not asked for.</summary>
         public string PictureNote;
+        /// <summary>The 3D model, made by <see cref="ReportModelRun{T}"/>; null without one.</summary>
+        public ReportModel Model;
+        /// <summary>Its file, packed for the page.</summary>
+        public byte[] ModelBytes;
+        /// <summary>What the 3D model holds and what is missing; null when it was not asked for.</summary>
+        public string ModelNote;
         /// <summary>All clashes of the tests in the report, whatever the filter; null when not counted.</summary>
         public HistoryState State;
         /// <summary>Every clash of the tests in the report, listed or not, by the Monday of the week it was found.</summary>
@@ -173,6 +181,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             object v;
             bool overwrite = args != null && args.TryGetValue("overwrite", out v) && v is bool && (bool)v;
             bool pictures = args != null && args.TryGetValue("pictures", out v) && v is bool && (bool)v;
+            bool shapes = args != null && args.TryGetValue("model_3d", out v) && v is bool && (bool)v;
 
             IList<ClashTestEntry> tests = store.Tests();
             string only = ReadArgs.Text(args, "test", false);
@@ -206,13 +215,32 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (extras != null && format == "html")
             {
                 if (pictures) { TakePictures(builder, extras); }
+                if (shapes) { TakeModel(builder, model, store.Units, extras); }
                 ReportHistory.Apply(report, extras.History, extras.Document, only == null);
                 if (report.PictureNote != null) { result["pictures"] = report.PictureNote; }
+                if (report.ModelNote != null) { result["model3d"] = report.ModelNote; }
             }
 
             ReportFile.Write(path, format == "xml" ? ClashReport.Xml(report) : ClashReport.Html(report), plan.Files[0].Exists);
             result["written"] = report.Rows.Count;
             return result;
+        }
+
+        private static void TakeModel(ClashReportBuilder<T> builder, INavisModel<T> model, string units, ReportExtras<T> extras)
+        {
+            double? mm = LengthUnits.ToMillimetres(units);
+            if (extras.Shapes == null || !mm.HasValue)
+            {
+                builder.Report.ModelNote = "No 3D model: shapes cannot be read here.";
+                return;
+            }
+            var run = new ReportModelRun<T>(builder, model, extras.Shapes, mm.Value);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!run.Finished)
+            {
+                if (watch.ElapsedMilliseconds > extras.ModelMs) { run.StopEarly("The time limit was reached; the Report button in Navisworks has none."); }
+                run.Step(() => false);
+            }
         }
 
         /// <summary>Navisworks' main thread is held during a tool call: only a few, and not for long.</summary>
@@ -248,6 +276,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Document;
         public IPictureCamera<T> Camera;
         public int PictureMs = 30000;
+        public IShapeSource<T> Shapes;
+        public int ModelMs = 40000;
     }
 
     public static class ReportHistory

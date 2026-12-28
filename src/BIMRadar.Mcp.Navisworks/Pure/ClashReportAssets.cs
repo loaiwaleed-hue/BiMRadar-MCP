@@ -9,7 +9,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private const string Body = @"<body>
 <header>
 <div><h1 id='title'></h1><p id='created' class='muted'></p></div>
-<button id='theme' type='button' class='btn'>Light</button>
+<div class='tools'><button id='model3d' type='button' class='btn' hidden>3D model</button><button id='theme' type='button' class='btn'>Light</button></div>
 </header>
 <main>
 <div id='notes'></div>
@@ -50,7 +50,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <button id='v_next' type='button' class='arrow' aria-label='Next picture'>&#8250;</button>
 <button id='v_close' type='button' class='arrow' aria-label='Close'>&#10005;</button>
 </div>
-<div id='tip' role='status' hidden></div>
+" + ModelBody + @"<div id='tip' role='status' hidden></div>
 <svg id='ns' width='0' height='0' aria-hidden='true'></svg>
 <noscript><p>This report needs JavaScript. Open it in Edge or Chrome.</p></noscript>
 ";
@@ -59,7 +59,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private const string Dark = "--page:#101215;--card:#191c21;--ink:#eceef1;--muted:#9aa2ad;--line:#2b3037;--axis:#474e58;--other:#6d7682;--accent:#338ced;--wash:#1d2a3b;--s0:#dc3c3d;--s1:#d28e05;--s2:#338ced;--s3:#0aac23;--s4:#9887ef;--c0:#338ced;--c1:#e76624;--c2:#00a888;--c3:#d28e05;--c4:#e24d8b;--c5:#0aac23;--note:#332b12;--noteline:#6b5a1f;--head1:#1c3452;--head2:#4a2529;color-scheme:dark;";
 
         private const string Style = ":root{" + Light + "}"
-            + "@media screen{:root{" + Dark + "}:root[data-theme=light]{" + Light + "}}" + Rules;
+            + "@media screen{:root{" + Dark + "}:root[data-theme=light]{" + Light + "}}" + Rules + ModelRules;
 
         private const string Rules = @"
 *{box-sizing:border-box}
@@ -69,6 +69,7 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:16p
 h1{font-size:22px;font-weight:600;margin:0}
 h2{font-size:13px;font-weight:600;margin:0 0 10px}
 .muted{color:var(--muted);margin:2px 0 0}
+.tools{display:flex;gap:8px;white-space:nowrap}
 main{padding:8px 24px 32px}
 .note{background:var(--note);border:1px solid var(--noteline);border-radius:8px;padding:8px 12px;margin:0 0 8px}
 .btn{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:5px 12px;cursor:pointer}
@@ -989,10 +990,10 @@ var columns = [
   { h: 'Clash name', key: function (r) { return r.n; } },
   { h: 'Status', key: function (r) { return statusAt.has(r.s) ? statusAt.get(r.s) : data.statuses.length; } },
   { h: 'Priority', key: function (r) { return priorityAt.has(r.p) ? priorityAt.get(r.p) : null; } },
-  { h: 'Grid location', key: place },
+  { h: 'Grid location', key: place, cls: 'room' },
   { h: 'Date found', key: function (r) { return r.df; }, cls: 'wide-only' },
-  { h: 'Assigned', key: function (r) { return r.a; } },
-  { h: 'Latest comment', key: function (r) { var c = last(r); return c && c.w ? Date.parse(c.w.replace(' ', 'T')) : null; } },
+  { h: 'Assigned', key: function (r) { return r.a; }, cls: 'room' },
+  { h: 'Latest comment', key: function (r) { var c = last(r); return c && c.w ? Date.parse(c.w.replace(' ', 'T')) : null; }, cls: 'room' },
   { h: 'Item 1', key: function (r) { return r.i1; }, cls: 'i1', mark: '#e0322f', note: 'red in the picture' },
   { h: 'Item 2', key: function (r) { return r.i2; }, cls: 'i2', mark: '#17a53a', note: 'green in the picture' }
 ];
@@ -1136,6 +1137,15 @@ function rowOf(r) {
     more.textContent = 'Hide details';
   });
   name.appendChild(more);
+  tr.setAttribute('data-i', r.i);
+  if (in3d(r)) {
+    var three = el('button', 'Show in 3D', 'more');
+    three.type = 'button';
+    three.addEventListener('click', function () { show3d(r, three); });
+    name.appendChild(three);
+    // With the 3D panel open, the whole row is the button.
+    tr.addEventListener('click', function (e) { if (!$('m3').hidden && !e.target.closest('button,a')) { show3d(r); } });
+  }
   var pill = el('span', null, 'pill'), dot = el('span', null, 'dot');
   dot.style.background = statusColor(r.s);
   pill.appendChild(dot);
@@ -1149,10 +1159,10 @@ function rowOf(r) {
     mark.appendChild(el('span', r.p));
     priority.appendChild(mark);
   }
-  cell().textContent = place(r);
+  cell('room').textContent = place(r);
   cell('wide-only date').textContent = r.df ? r.df.slice(0, 10) : '';
-  cell().textContent = r.a || '';
-  var action = cell('act'), note = last(r);
+  cell('room').textContent = r.a || '';
+  var action = cell('act room'), note = last(r);
   if (note) {
     action.appendChild(el('div', note.b, 'text'));
     action.appendChild(el('div', [note.a, note.w].filter(Boolean).join(', '), 'small'));
@@ -1259,6 +1269,7 @@ function draw(all) {
   $('flat').setAttribute('aria-pressed', grouped ? 'false' : 'true');
   $('fold').hidden = !grouped || !tests.length;
   $('fold').textContent = folded.size >= tests.length ? 'Expand all' : 'Collapse all';
+  mark3d();
 }
 
 function apply() {
@@ -1325,7 +1336,7 @@ document.addEventListener('keydown', function (e) {
   e.preventDefault();
 });
 
-// ---- start
+" + ModelScript + @"// ---- start
 
 // Dark unless this viewer chose light before. A browser may refuse the store: the switch then lasts until the page is closed.
 var KEPT = 'bimradar-report-theme';
@@ -1334,6 +1345,7 @@ try { dark = window.localStorage.getItem(KEPT) !== 'light'; } catch (e) { }
 function theme() {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
   $('theme').textContent = dark ? 'Light' : 'Dark';
+  if (scene) { scene.paint(); }
 }
 $('theme').addEventListener('click', function () {
   dark = !dark;
@@ -1346,7 +1358,7 @@ $('title').textContent = data.title;
 var ch = data.changes;
 $('created').textContent = 'Created ' + data.created + '.'
   + (ch ? (ch.since ? ' Compared with ' + ch.since + '.' : ' ' + ch.note) : '')
-  + (data.pictureNote ? ' ' + data.pictureNote : '');
+  + (data.pictureNote ? ' ' + data.pictureNote : '') + (data.modelNote ? ' ' + data.modelNote : '');
 [data.truncation].concat(data.notes).filter(Boolean).forEach(function (n) { $('notes').appendChild(el('div', n, 'note')); });
 $('scope').textContent = 'The tiles, the weeks and the test table count every clash of the tests in this report. The other charts and the list hold the '
   + num(rows.length) + ' listed, and follow the filters. Click a number, a slice or a bar to filter.';

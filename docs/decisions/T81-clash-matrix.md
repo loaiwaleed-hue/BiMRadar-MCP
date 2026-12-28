@@ -35,5 +35,17 @@ written into the Revit models first.
 - One Ctrl+Z for the parameter and all values.
 
 ## Not verified yet
-- Nothing of this has run in Revit or Navisworks yet; the reader and the test creation are covered by unit tests only.
-- Whether one undo in Navisworks takes back sets and tests together.
+Shown live (M1, #93, 2026-12-28; Navisworks Manage 2024 and Revit 2022, on copies):
+- Status, comments and assignments are kept after changing a test's tolerance, and after replacing a search set of the
+  test and running it again. The test follows the replaced set.
+- A set and a test whose search finds nothing can be created.
+- Element / Category equals, OR groups and Item / Source File contains work.
+- An NWC loaded in Navisworks can be exported over only with "Close NWC/NWD files on load" on before it was loaded;
+  Refresh then reads the new file and keeps the review work.
+
+Not shown:
+- Whether one undo in Navisworks takes back sets and tests together (Undo was not tried at all).
+- A renamed test, a changed type or changed sides, and what happens to clash groups.
+- A search limited to one model.
+- The matrix windows, the revision comparison and `update_nwc` in a live host; Navisworks years other than 2024. The
+  reader, the test creation and the comparison are covered by unit tests only.

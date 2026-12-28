@@ -83,8 +83,20 @@ namespace BIMRadar.Mcp.Navisworks.Clash
                     Status = status.ToString(),
                     GroupId = groupId,
                     GroupName = groupName,
+                    Created = CreatedOf(result),
                     Handle = new Position { Result = result, Path = where, Fallback = here }
                 };
+            }
+        }
+
+        /// <summary>For the report's weeks. A date that cannot be read must not stop the list.</summary>
+        private static DateTime? CreatedOf(ClashResult result)
+        {
+            try { return Optional(() => ReadCreated(result)); }
+            catch (Exception ex)
+            {
+                LogOnce("Result.CreatedTime", "Clash date not available: " + ex.Message);
+                return null;
             }
         }
 

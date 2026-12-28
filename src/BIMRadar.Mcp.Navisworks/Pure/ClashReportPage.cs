@@ -65,6 +65,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 int test = report.Tests.FindIndex(t => t.Id == r.TestId);
                 if (test >= 0) { row["ti"] = test; }
                 if (r.Found != null) { row["df"] = r.Found; }
+                DateTime found;
+                if (DateTime.TryParseExact(r.Found, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out found))
+                {
+                    row["wk"] = ReportWeeks.Key(found);
+                }
                 if (r.Path1 != null) { row["k1"] = r.Path1; }
                 if (r.Path2 != null) { row["k2"] = r.Path2; }
                 if (r.Deleted1) { row["g1"] = true; }
@@ -76,7 +81,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 { "title", report.Title }, { "created", report.Created }, { "truncation", report.Truncation },
                 { "notes", new List<object>(report.Notes.ToArray()) }, { "statuses", new List<object>(ClashStatus.All) },
-                { "priorities", priorities }, { "pictureNote", report.PictureNote }, { "tests", Tests(report) }, { "rows", rows }
+                { "priorities", priorities }, { "pictureNote", report.PictureNote }, { "tests", Tests(report) }, { "weeks", Weeks(report) },
+                { "undated", report.Undated }, { "rows", rows }
             };
             if (report.State != null) { data["totals"] = Totals(report.State); }
             if (report.Changes != null) { data["changes"] = Changes(report.Changes); }
@@ -99,6 +105,19 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return tests;
         }
 
+        private static object Weeks(Report report)
+        {
+            var weeks = new List<object>();
+            foreach (ReportWeek w in ReportWeeks.List(report))
+            {
+                weeks.Add(new Dictionary<string, object>
+                {
+                    { "k", ReportWeeks.Key(w.Monday) }, { "l", ReportWeeks.Label(w.Monday) }, { "f", w.Found }, { "o", w.Open }
+                });
+            }
+            return weeks;
+        }
+
         private static object Totals(HistoryState state)
         {
             int total = 0, open = 0;
@@ -112,15 +131,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         private static object Changes(ReportChanges c)
         {
-            var trend = new List<object>();
-            foreach (TrendPoint p in c.Trend)
-            {
-                trend.Add(new List<object> { Day(p.Time), p.Open, p.Closed });
-            }
             return new Dictionary<string, object>
             {
                 { "since", c.Since.HasValue ? Day(c.Since.Value) + ", " + c.Since.Value.ToString("HH:mm", CultureInfo.InvariantCulture) : null },
-                { "note", c.Note }, { "new", c.New }, { "solved", c.Solved }, { "reopened", c.Reopened }, { "gone", c.Gone }, { "trend", trend }
+                { "note", c.Note }, { "new", c.New }, { "solved", c.Solved }, { "reopened", c.Reopened }, { "gone", c.Gone }
             };
         }
 

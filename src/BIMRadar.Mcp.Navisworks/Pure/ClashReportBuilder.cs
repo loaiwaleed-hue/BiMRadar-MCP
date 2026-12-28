@@ -66,6 +66,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 Report.State.Add(test, results);
                 foreach (ClashResultEntry r in results)
                 {
+                    Report.AddFound(r.Created);
                     if (filter.Matches(r)) { part.Entries.Add(r); }
                 }
                 Total += part.Entries.Count;

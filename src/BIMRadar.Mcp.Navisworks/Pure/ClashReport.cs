@@ -63,6 +63,20 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string PictureNote;
         /// <summary>All clashes of the tests in the report, whatever the filter; null when not counted.</summary>
         public HistoryState State;
+        /// <summary>Every clash of the tests in the report, listed or not, by the Monday of the week it was found.</summary>
+        public readonly Dictionary<DateTime, int> FoundByWeek = new Dictionary<DateTime, int>();
+        /// <summary>Clashes without a date found.</summary>
+        public int Undated;
+
+        public void AddFound(DateTime? found)
+        {
+            if (!found.HasValue) { Undated++; return; }
+            DateTime monday = ReportWeeks.Monday(found.Value);
+            int n;
+            FoundByWeek.TryGetValue(monday, out n);
+            FoundByWeek[monday] = n + 1;
+        }
+
         /// <summary>Null when there is no history.</summary>
         public ReportChanges Changes;
         /// <summary>In the order of the rules, the most important first.</summary>

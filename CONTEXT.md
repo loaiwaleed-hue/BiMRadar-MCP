@@ -18,12 +18,13 @@ BIMRadar tools into one external add-in; keep the code modular so that merge is 
    version-specific API calls instead of assuming one version.
 4. **All model changes run inside Revit transactions** on Revit's API thread; never call the Revit API
    from a background/network thread.
-5. **Ctrl+Z must always work.** Every model-changing tool call, batch, `run_code` and routine run is
-   wrapped in one named `TransactionGroup` (assimilated), so it appears as a single entry in Revit's
-   Undo list (e.g. "BIMRadar: Set parameters") and one Ctrl+Z reverts it completely. No tool may
-   silently clear Revit's undo history; an operation that can't be undone (e.g. sync with central,
-   save-as, reload/unload links, export that overwrites files) must say so and ask for confirmation
-   before running. Failed calls roll back fully, leaving nothing half-done.
+5. **Ctrl+Z, and a question only when something can be lost.** Every model-changing tool call, batch, `run_code` and
+   routine run is wrapped in one named `TransactionGroup` (assimilated), so it appears as a single entry in Revit's
+   Undo list (e.g. "BIMRadar: Set parameters") and one Ctrl+Z reverts it completely. No tool may silently clear Revit's
+   undo history, and an operation that can't be undone must say so. Failed calls roll back fully, leaving nothing
+   half-done. A confirmation is asked only when something can really be lost: replacing an existing file, deleting,
+   opening over loaded content, refresh (owner's decision, 2026-12-28, #108). The permission switches, `dry_run` and
+   the audit log apply to everything.
 6. **License:** MIT. Public repo.
 
 ## Revit API reference (mandatory check)

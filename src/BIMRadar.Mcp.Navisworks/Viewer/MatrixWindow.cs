@@ -59,6 +59,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private Action _probed;
         private int _probing;
         private bool _filling;
+        /// <summary>The categories of the models, read when first asked for; null again after they are looked at.</summary>
+        private MatrixCategories _categories;
 
         /// <summary>True after sets and tests were created, or tests deleted.</summary>
         internal bool Made { get; private set; }
@@ -293,6 +295,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             {
                 _lookup = lookup;
                 _models = models;
+                _categories = null;
                 then();
             };
             _broken = false;
@@ -411,21 +414,61 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             return rows;
         }
 
+        /// <summary>The 'Choose category' window, for one line or the same choice for several.</summary>
         private void Edit()
         {
             if (!Ready()) { return; }
             List<int> rows = Selected();
-            if (rows.Count != 1) { Tell("Select one element of the table first."); return; }
-            int i = rows[0];
-            string parameter = _finds[i].Parameter ?? MatrixSuggestions.ParameterOf(_matrix, _models);
-            using (var dialog = new FindDialog(_scale, _matrix.Elements[i], _finds[i], parameter, SelectedProperties()))
+            if (rows.Count == 0) { Tell("Select an element of the table first."); return; }
+            MatrixFind first = _finds[rows[0]];
+            // Offered only when a model has it or the user chose it.
+            string parameter = first.Parameter ?? MatrixSuggestions.ParameterOf(_matrix, _models) ?? _memory.Parameter;
+            string title = rows.Count == 1 ? _matrix.Elements[rows[0]].Label : rows.Count.ToString(CultureInfo.InvariantCulture) + " elements";
+            DialogResult answer;
+            var next = new MatrixFind[rows.Count];
+            using (var dialog = new CategoryDialog(_scale, title, first, parameter, Categories(), _models, rows.Count == 1))
             {
-                if (dialog.ShowDialog() != DialogResult.OK) { return; }
-                _finds[i] = dialog.Result;
+                answer = dialog.ShowDialog();
+                if (answer == DialogResult.OK)
+                {
+                    for (int n = 0; n < rows.Count; n++)
+                    {
+                        MatrixFind before = _finds[rows[n]];
+                        next[n] = MatrixFind.Chosen(before, dialog.Categories, dialog.Files, parameter == null ? null : before.Parameter ?? parameter, dialog.UseCode);
+                        if (next[n] == null) { Tell("Tick at least one category."); return; }
+                    }
+                }
             }
-            _finds[i].Code = _matrix.Elements[i].Value;
-            _finds[i].Models = _models;
+            if (answer == DialogResult.Retry)
+            {
+                using (var dialog = new FindDialog(_scale, _matrix.Elements[rows[0]], first, parameter, SelectedProperties()))
+                {
+                    if (dialog.ShowDialog() != DialogResult.OK) { return; }
+                    next[0] = dialog.Result;
+                }
+            }
+            else if (answer != DialogResult.OK) { return; }
+            for (int n = 0; n < rows.Count; n++)
+            {
+                next[n].Code = _matrix.Elements[rows[n]].Value;
+                next[n].Models = _models;
+                _finds[rows[n]] = next[n];
+            }
             Changed(rows);
+        }
+
+        private MatrixCategories Categories()
+        {
+            if (_categories != null) { return _categories; }
+            Cursor = Cursors.WaitCursor;
+            try { _categories = MatrixCategories.Read<ModelItem>(_model, _lookup.FileRoots); }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Matrix: reading the categories: " + ex);
+                return MatrixCategories.Fallback();
+            }
+            finally { Cursor = Cursors.Default; }
+            return _categories;
         }
 
         /// <summary>The properties of what is selected in Navisworks, up to the element, for picking instead of typing.</summary>
@@ -490,7 +533,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 if (!found)
                 {
                     Tell("No model here has a property '" + name + "'."
-                        + (rows.Any(i => _finds[i].Waits) ? " Lines that find nothing now wait for the code in it." : "") + "\n\nFill it in Revit (BIMRadar > Clashes > Clash matrix), export the NWC again and press Refresh in Navisworks."
+                        + (rows.Any(i => _finds[i].Waits) ? " Lines without a category are now searched by the code in it; double-click a line to choose a category instead." : "") + "\n\nTo use it, fill it in Revit (BIMRadar > Clashes > Clash matrix), export the NWC again and press Refresh in Navisworks."
                         + "\nIf it is on a tab of its own, select an item that has it and try again.");
                 }
             });
@@ -510,6 +553,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 MatrixFind copy = _finds[i].Copy();
                 copy.Files = FindDialog.Parts(text);
                 copy.CodeFiles = FindDialog.Parts(text);
+                copy.WholeNames = false; // typed: parts of names
                 _finds[i] = copy;
             }
             Changed(rows);
@@ -544,7 +588,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             int sets = tests.SelectMany(t => new[] { t.A, t.B }).Distinct().Count(), none = Enumerable.Range(0, _finds.Count).Count(i => _counts[i] == 0);
             int waiting = _finds.Count(f => f.Waits);
             _summary.Text = tests.Count.ToString("N0", CultureInfo.CurrentCulture) + " of " + _matrix.Tests.Count.ToString("N0", CultureInfo.CurrentCulture) + " tests, " + sets + " search sets."
-                + (none == 0 ? "" : "  " + none + " element(s) find nothing.") + (waiting == 0 ? "" : "  " + waiting + " wait for the code.");
+                + (none == 0 ? "" : "  " + none + " element(s) find nothing.") + (waiting == 0 ? "" : "  " + waiting + " need a category (double-click).");
             List<string> unset = MatrixSuggestions.WithoutModel(_matrix, _models);
             if (unset.Count > 0) { _summary.Text += "\nNo model yet for " + string.Join(", ", unset.ToArray()) + ": set it in Disciplines."; }
             if (_store == null) { return; }
@@ -790,6 +834,129 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         // ------------------------------------------------------------------ one element
 
         /// <summary>
+        /// A tick list of the categories and one of the model files. Closes with Retry for 'Other rule'. What is made of
+        /// the ticks is <see cref="MatrixFind.Chosen"/>.
+        /// </summary>
+        private sealed class CategoryDialog : Form
+        {
+            private readonly TextBox _filter = new TextBox { MaxLength = 200 };
+            private readonly CheckedListBox _list = new CheckedListBox { CheckOnClick = true, IntegralHeight = false };
+            private readonly CheckedListBox _files = new CheckedListBox { CheckOnClick = true, IntegralHeight = false, HorizontalScrollbar = true };
+            private readonly CheckBox _code = new CheckBox();
+            private readonly List<string> _names = new List<string>();
+            private readonly HashSet<string> _ticked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            private readonly List<string> _before;
+            private bool _filling;
+
+            internal List<string> Categories { get { return _names.Where(_ticked.Contains).ToList(); } }
+            internal bool UseCode { get { return _code.Checked; } }
+
+            /// <summary>The ticked files; null when the ticks are as the window opened.</summary>
+            internal List<string> Files
+            {
+                get
+                {
+                    List<string> now = _files.CheckedItems.Cast<string>().ToList();
+                    return now.Count == _before.Count && now.All(n => _before.Contains(n, StringComparer.OrdinalIgnoreCase)) ? null : now;
+                }
+            }
+
+            internal CategoryDialog(float scale, string title, MatrixFind find, string parameter, MatrixCategories categories, IList<MatrixModel> models, bool one)
+            {
+                Func<int, int> px = v => (int)Math.Round(v * scale);
+                Text = "Choose category - " + title;
+                Font = PanelTheme.Body;
+                FormBorderStyle = FormBorderStyle.FixedDialog;
+                StartPosition = FormStartPosition.CenterScreen;
+                MinimizeBox = false;
+                MaximizeBox = false;
+                ClientSize = new Size(px(460), px(560));
+
+                string hint = categories.Known ? "No categories could be read from the models: these are the usual Revit names."
+                    : categories.Partial ? "The models are very big: the usual Revit names are listed too." : "Tick one or more categories.";
+                if (find.RuleUsable && !find.ByCategory) { hint += " This element has another rule; a ticked category replaces it."; }
+                var label = new Label { Text = hint };
+                label.SetBounds(px(12), px(8), px(436), px(36));
+                var find1 = new Label { Text = "Find" };
+                find1.SetBounds(px(12), px(50), px(40), px(20));
+                _filter.SetBounds(px(56), px(46), px(392), px(26));
+                _list.SetBounds(px(12), px(78), px(436), px(264));
+                var only = new Label { Text = "Only in model files (none ticked = all)" };
+                only.SetBounds(px(12), px(350), px(436), px(20));
+                _files.SetBounds(px(12), px(372), px(436), px(110));
+                Controls.AddRange(new Control[] { label, find1, _filter, _list, only, _files });
+
+                if (find.ByCategory)
+                {
+                    foreach (string value in find.Values) { _ticked.Add(value); }
+                }
+                _names.AddRange(categories.Names);
+                // What is chosen stays listed, also when no model has it now.
+                _names.AddRange(_ticked.Where(t => !_names.Contains(t, StringComparer.OrdinalIgnoreCase)).ToList());
+                _names.Sort(StringComparer.OrdinalIgnoreCase);
+                Fill();
+                _filter.TextChanged += (s, e) => Fill();
+                _list.ItemCheck += (s, e) =>
+                {
+                    if (_filling) { return; }
+                    string name = (string)_list.Items[e.Index];
+                    if (e.NewValue == CheckState.Checked) { _ticked.Add(name); } else { _ticked.Remove(name); }
+                };
+
+                _before = find.FilesAmong(models);
+                foreach (string name in models.Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    _files.Items.Add(name, _before.Contains(name, StringComparer.OrdinalIgnoreCase));
+                }
+
+                if (parameter != null)
+                {
+                    _code.Text = "Use the code (" + parameter + ") where a model has it";
+                    _code.Checked = !find.RuleOnly && find.Parameter != null;
+                    _code.SetBounds(px(12), px(488), px(436), px(24));
+                    Controls.Add(_code);
+                }
+
+                var other = new Button { Text = "Other rule\u2026", DialogResult = DialogResult.Retry, Visible = one };
+                other.SetBounds(px(12), px(520), px(110), px(28));
+                var ok = new Button { Text = "OK" };
+                ok.SetBounds(px(278), px(520), px(80), px(28));
+                // Checked here, so that the ticks and the filter stay when something is missing.
+                ok.Click += (s, e) =>
+                {
+                    if (MatrixFind.Chosen(find, Categories, Files, parameter, UseCode) == null) { Tell("Tick at least one category."); return; }
+                    DialogResult = DialogResult.OK;
+                };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+                cancel.SetBounds(px(368), px(520), px(80), px(28));
+                Controls.AddRange(new Control[] { other, ok, cancel });
+                AcceptButton = ok;
+                CancelButton = cancel;
+            }
+
+            /// <summary>The names that fit the filter, with their ticks.</summary>
+            private void Fill()
+            {
+                string text = _filter.Text.Trim();
+                _filling = true;
+                _list.BeginUpdate();
+                try
+                {
+                    _list.Items.Clear();
+                    foreach (string name in _names.Where(n => n.IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0))
+                    {
+                        _list.Items.Add(name, _ticked.Contains(name));
+                    }
+                }
+                finally
+                {
+                    _list.EndUpdate();
+                    _filling = false;
+                }
+            }
+        }
+
+        /// <summary>
         /// Tab, property, condition, values and files of one element's rule, and whether the code goes first. The lists
         /// hold what the selected item has.
         /// </summary>
@@ -865,6 +1032,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                     next.Parameter = _code.Checked ? parameter : null;
                     next.RuleOnly = parameter != null && !_code.Checked;
                     next.CodeFiles = find.CodeFiles.ToList();
+                    next.WholeNames = find.WholeNames && next.Files.SequenceEqual(find.Files, StringComparer.OrdinalIgnoreCase);
                     bool codeAlone = _code.Checked && next.Values.Count == 0;
                     if (!codeAlone && !next.RuleUsable) { Tell("Fill in the tab, the property and at least one value."); return; }
                     Result = next;

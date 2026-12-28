@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (bring an NWC up to date, #99; not yet run live)
+- New Navisworks tool `update_nwc`: refreshes the NWC when it is loaded, else appends it (opens it when nothing is open), never twice. Refused while an NWD is open.
+
 ### Changed (clash matrix, #95; not yet run live)
 - All tests of the matrix are created by default; an element that cannot be found yet gets a set that waits for its code. **Not found** lists what finds nothing, why, and which tests it affects, and saves it to Excel.
 

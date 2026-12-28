@@ -116,9 +116,85 @@ namespace BIMRadar.Mcp.Navisworks
             catch (MissingMethodException) { return !Equals(LooseCall.Invoke(doc, "SaveFile", path), false); }
         }
 
-        public bool TryRefresh() { return !Equals(LooseCall.Invoke(Application.ActiveDocument, "UpdateFiles"), false); }
+        public bool TryRefresh() { return Update(); }
+
+        internal static bool Update() { return !Equals(LooseCall.Invoke(Application.ActiveDocument, "UpdateFiles"), false); }
 
         public IList<string> ModelFiles() { return FileTool.LoadedModels(); }
+    }
+
+    /// <summary>update_nwc: the Revit-free logic is FileOps.Update in Pure/FileOps.cs.</summary>
+    internal sealed class NwcTool : INavisTool, INavisToolTraits, ILongRunningNavisTool, INwcStore
+    {
+        public string Name { get { return FileOps.UpdateName; } }
+        public string Description { get { return FileOps.UpdateDescription; } }
+        public Dictionary<string, object> InputSchema { get { return FileOps.UpdateSchema(); } }
+        public PermissionLevel Level { get { return PermissionLevel.Write; } }
+        public bool Irreversible { get { return true; } }
+        public int TimeoutMs { get { return 0; } }
+        public int RunTimeoutSeconds { get { return 600; } }
+
+        public object Run(Dictionary<string, object> arguments)
+        {
+            if (Application.ActiveDocument == null) { throw new RpcException(ErrorCodes.NoDocument, "Navisworks has no document window to load into."); }
+            var settings = new SettingsStore(SettingsStore.DefaultPath());
+            var ops = new FileOps(settings.Load, new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()), new NavisWrites.DialogConfirm(), () => Environment.UserName);
+            return ops.Update(this, arguments);
+        }
+
+        // Read the document each time: loading a file may replace it.
+        public bool HasContent { get { return !Application.ActiveDocument.IsClear; } }
+        public string Title { get { return Application.ActiveDocument.Title; } }
+        public string DocumentFile { get { return Application.ActiveDocument.FileName; } }
+        public bool TryOpen(string path) { return Application.ActiveDocument.TryOpenFile(path); }
+        public bool TryAppend(string path) { return Application.ActiveDocument.TryAppendFile(path); }
+        public bool TryRefresh() { return SaveTool.Update(); }
+        public IList<string> ModelFiles() { return FileTool.LoadedModels(); }
+
+        public IList<LoadedFile> LoadedFiles()
+        {
+            Document doc = Application.ActiveDocument;
+            var read = new NavisModel(doc);
+            var files = new List<LoadedFile>();
+            foreach (ModelEntry<ModelItem> model in read.Models)
+            {
+                string nwd = IsNwd(model.FileName) ? model.FileName : null;
+                files.Add(new LoadedFile { FileName = model.FileName, SourceFileName = model.SourceFileName });
+                Inside(read, model.Root, nwd, files, 0);
+            }
+            return files;
+        }
+
+        /// <summary>The file nodes below a model (an appended NWF or NWD holds further files). Only they are entered.</summary>
+        private static void Inside(NavisModel read, ModelItem item, string nwd, List<LoadedFile> files, int depth)
+        {
+            foreach (ModelItem child in read.Children(item))
+            {
+                string name = child.DisplayName ?? "";
+                bool isNwd = IsNwd(name);
+                if (!isNwd && !name.EndsWith(".nwc", StringComparison.OrdinalIgnoreCase)
+                    && !name.EndsWith(".nwf", StringComparison.OrdinalIgnoreCase)) { continue; }
+                string source = null;
+                foreach (PropertyRow row in read.Properties(child))
+                {
+                    if (row.Category == "Item" && row.Name == "Source File") { source = row.Value; }
+                }
+                files.Add(new LoadedFile { FileName = name, SourceFileName = source, InNwd = nwd });
+                if (depth < 4) { Inside(read, child, nwd ?? (isNwd ? name : null), files, depth + 1); }
+            }
+        }
+
+        private static bool IsNwd(string name) { return name != null && name.EndsWith(".nwd", StringComparison.OrdinalIgnoreCase); }
+
+        public string ShareOf(string drive)
+        {
+            var remote = new System.Text.StringBuilder(1024);
+            int length = remote.Capacity;
+            return WNetGetConnection(drive, remote, ref length) == 0 ? remote.ToString() : null;
+        }
+
+        [System.Runtime.InteropServices.DllImport("mpr.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int WNetGetConnection(string localName, System.Text.StringBuilder remoteName, ref int length);
     }
 
     /// <summary>The viewpoint tools: document check, then the Revit-free logic in Pure/ViewpointOps.cs.</summary>
@@ -411,6 +487,7 @@ namespace BIMRadar.Mcp.Navisworks
             list.AddRange(FileTool.Create());
             list.AddRange(RulesTool.Create());
             list.AddRange(SaveTool.Create());
+            list.Add(new NwcTool());
             list.AddRange(ViewpointTool.Create());
             list.AddRange(ClashLoader.Load());
             return list.ToArray();
@@ -440,7 +517,7 @@ namespace BIMRadar.Mcp.Navisworks
                     { "name", t.Name },
                     // The file tools word their permission themselves: the shared text promises an undo step.
                     // save_file and refresh_files the same. The rules tools too: their file is not part of the document's Undo.
-                    { "description", t is FileTool || t is SaveTool || t is RulesTool ? t.Description : ToolDescriptions.Decorate(t.Description, t.Level, false) },
+                    { "description", t is FileTool || t is SaveTool || t is NwcTool || t is RulesTool ? t.Description : ToolDescriptions.Decorate(t.Description, t.Level, false) },
                     { "inputSchema", t.InputSchema },
                     { "readOnly", t.Level == PermissionLevel.Read },
                     { "permission", PermissionGate.Label(t.Level) },

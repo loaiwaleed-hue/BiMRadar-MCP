@@ -22,6 +22,30 @@ namespace BIMRadar.Mcp.Shared.Tests
             private bool Refused(string path) { return Refuse.Contains(Path.GetFileName(path)); }
         }
 
+        private sealed class FakeNwc : INwcStore
+        {
+            internal readonly List<LoadedFile> Loaded = new List<LoadedFile>();
+            internal readonly Dictionary<string, string> Shares = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            internal readonly List<string> Done = new List<string>();
+            internal string Document = "";
+            internal bool Open = true, Succeeds = true;
+            public bool HasContent { get { return Open; } }
+            public string Title { get { return "t"; } }
+            public string DocumentFile { get { return Document; } }
+            public bool TryOpen(string path) { Done.Add("open"); return Succeeds; }
+            public bool TryAppend(string path) { Done.Add("append"); return Succeeds; }
+            public bool TryRefresh() { Done.Add("refresh"); return Succeeds; }
+            public IList<string> ModelFiles() { return Loaded.Select(f => f.FileName).ToList(); }
+            public IList<LoadedFile> LoadedFiles() { return Loaded.ToList(); }
+            public string ShareOf(string drive) { string s; return Shares.TryGetValue(drive, out s) ? s : null; }
+        }
+
+        private static Dictionary<string, object> Update(FakeNwc store, CountingConfirm confirm, string path, bool apply = true, McpSettings settings = null)
+        {
+            var args = apply ? A("path", path, "dry_run", false) : A("path", path);
+            return new FileOps(() => settings ?? McpSettings.AllOn(null), new NoAudit(), confirm, () => "u").Update(store, args);
+        }
+
         private sealed class CountingConfirm : IConfirm
         {
             internal bool Yes = true;
@@ -43,6 +67,111 @@ namespace BIMRadar.Mcp.Shared.Tests
 
         private static void RegisterNavisworksFiles()
         {
+            Add("update_nwc: nothing open opens without asking; not loaded appends and loaded refreshes, both after a Yes", () =>
+            {
+                string a = NewFile(TempDir(), "a.nwc");
+                var confirm = new CountingConfirm();
+                var empty = new FakeNwc { Open = false };
+                Equal("opened", Update(empty, confirm, a)["action"], "open");
+                Equal(0, confirm.Asked, "empty document");
+                var other = new FakeNwc { Document = "C:\\p\\all.nwf" };
+                Equal("appended", Update(other, confirm, a)["action"], "append");
+                var loaded = new FakeNwc();
+                loaded.Loaded.Add(new LoadedFile { FileName = a, SourceFileName = "C:\\p\\a.rvt" });
+                var r = Update(loaded, confirm, a);
+                Equal("refreshed", r["action"], "refresh");
+                Equal(a, r["file"], "file");
+                True(((string)r["note"]).Contains("cannot check"), "claims no more than it knows");
+                Equal("open,append,refresh", string.Join(",", empty.Done.Concat(other.Done).Concat(loaded.Done)), "one call each");
+                Equal(2, confirm.Asked, "asked for append and refresh");
+                confirm.Yes = false;
+                Throws<RpcException>(() => Update(loaded, confirm, a));
+                Equal(1, loaded.Done.Count, "No does nothing");
+            });
+
+            Add("update_nwc: preview by default, the write switch, a failed refresh", () =>
+            {
+                string a = NewFile(TempDir(), "a.nwc");
+                var store = new FakeNwc();
+                store.Loaded.Add(new LoadedFile { FileName = a });
+                var confirm = new CountingConfirm();
+                var preview = Update(store, confirm, a, false, McpSettings.Closed(null, null));
+                Equal("refresh", preview["action"], "what it would do");
+                Equal(false, preview["applyEnabled"], "switch off");
+                Equal(ErrorCodes.Disabled, Throws<RpcException>(() => Update(store, confirm, a, true, McpSettings.Closed(null, null))).Code, "refused");
+                Equal(0, store.Done.Count + confirm.Asked, "nothing done");
+                store.Succeeds = false;
+                True(Throws<RpcException>(() => Update(store, confirm, a)).Message.StartsWith("Could not refresh", StringComparison.Ordinal), "failure");
+            });
+
+            Add("update_nwc: the same file written differently is refreshed, never appended", () =>
+            {
+                string dir = TempDir();
+                string a = NewFile(dir, "a.nwc");
+                string sep = Path.DirectorySeparatorChar.ToString();
+                foreach (LoadedFile f in new[]
+                {
+                    new LoadedFile { FileName = a.ToUpperInvariant().Replace(".NWC", ".nwc") },
+                    new LoadedFile { FileName = dir + sep + "x" + sep + ".." + sep + "." + sep + "a.nwc" },
+                    new LoadedFile { FileName = "C:\\cache\\a.rvt", SourceFileName = a }
+                })
+                {
+                    var store = new FakeNwc();
+                    store.Loaded.Add(f);
+                    Equal("refresh", Update(store, new CountingConfirm(), a, false)["action"], f.FileName);
+                }
+                var opened = new FakeNwc { Document = a }; // the NWC itself was opened
+                Equal("refresh", Update(opened, new CountingConfirm(), a, false)["action"], "document file");
+                Func<string, string> share = d => d.ToUpperInvariant() == "Z:" ? "\\\\server\\jobs" : null;
+                Equal(SamePath.Normal("\\\\server\\jobs\\m\\a.nwc", null), SamePath.Normal("Z:/m/a.nwc", share), "mapped drive");
+                Equal("\\\\server\\jobs\\a.nwc", SamePath.Normal("\\\\?\\UNC\\server\\jobs\\..\\a.nwc", null), "long form, '..' stays in the share");
+                Equal("C:\\a.nwc", SamePath.Normal("C:\\x\\..\\..\\a.nwc", null), "drive stays");
+            });
+
+            Add("update_nwc: the same name from elsewhere, or a name alone, is refused with what the files show", () =>
+            {
+                string dir = TempDir();
+                string a = NewFile(dir, "a.nwc");
+                string twin = NewFile(TempDir(), "a.nwc"), older = NewFile(TempDir(), "A.nwc");
+                File.SetLastWriteTimeUtc(twin, File.GetLastWriteTimeUtc(a));
+                File.WriteAllText(older, "1");
+                var cases = new[]
+                {
+                    new[] { twin, "may be this file" },
+                    new[] { older, "looks like another file" },
+                    new[] { "\\\\other\\share\\a.nwc", "cannot tell" },
+                    new[] { "a.nwc", "cannot tell" }
+                };
+                foreach (string[] c in cases)
+                {
+                    var store = new FakeNwc();
+                    store.Loaded.Add(new LoadedFile { FileName = c[0] });
+                    RpcException ex = Throws<RpcException>(() => Update(store, new CountingConfirm(), a));
+                    True(ex.Message.Contains(c[1]), ex.Message);
+                    Equal(0, store.Done.Count, "nothing loaded");
+                }
+                var both = new FakeNwc();
+                both.Loaded.Add(new LoadedFile { FileName = twin });
+                both.Loaded.Add(new LoadedFile { FileName = a });
+                Equal("refresh", Update(both, new CountingConfirm(), a, false)["action"], "the exact path wins");
+            });
+
+            Add("update_nwc: an open NWD, a file packed in an NWD and a missing or wrong file are refused", () =>
+            {
+                string dir = TempDir();
+                string a = NewFile(dir, "a.nwc"), nwd = NewFile(dir, "a.nwd");
+                var open = new FakeNwc { Document = "C:\\p\\All.NWD" };
+                True(Throws<RpcException>(() => Update(open, new CountingConfirm(), a, false)).Message.Contains("Open the NWF"), "NWD");
+                var packed = new FakeNwc { Document = "C:\\p\\all.nwf" };
+                packed.Loaded.Add(new LoadedFile { FileName = "a.nwc", InNwd = "C:\\p\\pack.nwd" });
+                True(Throws<RpcException>(() => Update(packed, new CountingConfirm(), a)).Message.Contains("pack.nwd"), "packed");
+                var store = new FakeNwc();
+                True(Throws<RpcException>(() => Update(store, new CountingConfirm(), Path.Combine(dir, "gone.nwc"))).Message.Contains("not on disk"), "missing");
+                Throws<RpcException>(() => Update(store, new CountingConfirm(), nwd));
+                Throws<RpcException>(() => Update(store, new CountingConfirm(), "a.nwc"));
+                Equal(0, open.Done.Count + packed.Done.Count + store.Done.Count, "nothing loaded");
+            });
+
             Add("files: a preview lists sizes and loads nothing, even with writes off", () =>
             {
                 string dir = TempDir();

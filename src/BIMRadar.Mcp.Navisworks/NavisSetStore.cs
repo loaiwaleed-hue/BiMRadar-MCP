@@ -12,7 +12,7 @@ namespace BIMRadar.Mcp.Navisworks
     /// The only code that touches the Sets API (assumptions: docs/verification/N2.md). Edits go through
     /// DocumentSelectionSets; items are looked up again by position after an edit. Main thread only.
     /// </summary>
-    internal sealed class NavisSetStore : ISetStore<ModelItem>, ISetContents<ModelItem>
+    internal sealed class NavisSetStore : ISetStore<ModelItem>, ISetContents<ModelItem>, ISetSearches
     {
         private readonly Document _doc;
 
@@ -93,6 +93,62 @@ namespace BIMRadar.Mcp.Navisworks
         {
             var item = (SelectionSet)Item(set);
             return item.HasSearch ? item.Search.FindAll(_doc, false) : item.ExplicitModelItems;
+        }
+
+        /// <summary>
+        /// The conditions of a stored search set (docs/verification/M4.md). Read by name: none of it has run live, and
+        /// anything unexpected gives null, which counts as changed.
+        /// </summary>
+        public SearchSpec SearchOf(SetNode node)
+        {
+            try
+            {
+                var set = Item(node) as SelectionSet;
+                if (set == null || !set.HasSearch) { return null; }
+                Search search = set.Search;
+                if (Read(search, "Locations").ToString() != "DescendantsAndSelf" || !true.Equals(Read(Read(search, "Selection"), "HasSelectAll"))) { return null; }
+                var spec = new SearchSpec();
+                List<ConditionSpec> group = null;
+                foreach (object condition in (IEnumerable)Read(search, "SearchConditions"))
+                {
+                    string[] options = Read(condition, "Options").ToString().Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    // Anything but the start of a group (a negation, ignored case or names) is not what BIMRadar writes.
+                    foreach (string option in options)
+                    {
+                        if (option != "None" && option != "StartGroup") { return null; }
+                    }
+                    if (group == null || Array.IndexOf(options, "StartGroup") >= 0) { spec.Groups.Add(group = new List<ConditionSpec>()); }
+                    string comparison = Read(condition, "Comparison").ToString();
+                    ConditionOp op;
+                    if (comparison == "Equal") { op = ConditionOp.EqualTo; }
+                    else if (comparison == "DisplayStringContains") { op = ConditionOp.Contains; }
+                    else { return null; }
+                    var value = Read(condition, "Value") as VariantData;
+                    // BIMRadar's matrix searches compare text only.
+                    if (value == null || !value.IsDisplayString) { return null; }
+                    group.Add(new ConditionSpec
+                    {
+                        Category = (string)Read(Read(condition, "CategoryCombinedName"), "DisplayName"),
+                        Property = (string)Read(Read(condition, "PropertyCombinedName"), "DisplayName"),
+                        Op = op,
+                        Value = value.ToDisplayString()
+                    });
+                }
+                return spec.Groups.Count == 0 ? null : spec;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "The search of the set '" + node.Path + "' cannot be read: " + ex.Message);
+                return null;
+            }
+        }
+
+        private static object Read(object target, string name)
+        {
+            object value;
+            string problem;
+            if (!LooseMember.TryRead(target, name, out value, out problem) || value == null) { throw new InvalidOperationException(problem ?? name + " is empty"); }
+            return value;
         }
 
         public void SaveSearchSet(IList<string> folder, string name, SearchSpec spec)

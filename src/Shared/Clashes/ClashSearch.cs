@@ -37,17 +37,18 @@ namespace BIMRadar.Mcp.Shared.Clashes
         }
 
         /// <summary>The matching cards of a test; all of them when only the test's name matches.</summary>
-        public static List<ModelCard> Cards(ModelTest test, SearchText search)
+        public static List<ModelCard> Cards(ModelTest test, SearchText search, bool closed = false)
         {
-            if (search.Empty) { return test.Cards; }
-            List<ModelCard> found = test.Cards.Where(c => Matches(c, search)).ToList();
-            return found.Count == 0 && !search.Id.HasValue && search.Has(test.Name) ? test.Cards : found;
+            List<ModelCard> all = closed ? test.Closed : test.Cards;
+            if (search.Empty) { return all; }
+            List<ModelCard> found = all.Where(c => Matches(c, search)).ToList();
+            return found.Count == 0 && !search.Id.HasValue && search.Has(test.Name) ? all : found;
         }
 
         /// <summary>The tests the search leaves, those with most open clashes first. The selected one is always listed.</summary>
         public static List<ModelTest> Tests(IList<ModelTest> tests, SearchText search, string selectedKey)
         {
-            return tests.Where(t => t.Key == selectedKey || Cards(t, search).Count > 0).OrderByDescending(t => t.OpenClashes).ToList();
+            return tests.Where(t => t.Key == selectedKey || Cards(t, search).Count + Cards(t, search, true).Count > 0).OrderByDescending(t => t.OpenClashes).ToList();
         }
     }
 

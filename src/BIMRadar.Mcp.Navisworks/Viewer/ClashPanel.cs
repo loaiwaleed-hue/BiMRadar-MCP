@@ -37,7 +37,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Button _refresh;
         private readonly Button _matrix;
         private readonly Button _run;
-        private readonly Button _showAll;
+        private readonly Button _showAll, _reset;
         private readonly Button _cancel;
         private readonly Button _previous;
         private readonly Button _next;
@@ -128,6 +128,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _matrix = Flat("Matrix");
             _run = Flat("Run again");
             _showAll = Flat("Show all");
+            _reset = Flat("Reset view");
             _cancel = Flat("Cancel");
             _previous = Flat("\u2039 Previous");
             _next = Flat("Next \u203A");
@@ -157,7 +158,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _pickLine.AutoEllipsis = true;
 
             Controls.AddRange(new Control[] { _heading, _matrix, _refresh, _overviewTab, _cardsTab, _tests, _pickLine, _pickClear, _summary, _detail,
-                _rulesLine, _rules, _cancel, _run, _showAll, _cards, _previous, _next, _overview,
+                _rulesLine, _rules, _cancel, _run, _showAll, _reset, _cards, _previous, _next, _overview,
                 _runAll, _runLine, _stop, _searchLabel, _search, _searchClear, _testsLine, _showEmpty, _report });
 
             _tests.SelectedIndexChanged += (s, e) => { if (!_filling) { Safe(TestPicked); } };
@@ -177,12 +178,19 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _refresh.Click += (s, e) => Safe(() => { _runLine.Visible = false; Reload(); Arrange(); SaveForRevit(true); });
             _matrix.Click += (s, e) => Safe(OpenMatrix);
             _run.Click += (s, e) => Safe(RunAgain);
-            _showAll.Click += (s, e) => Safe(ShowAll);
+            _showAll.Click += (s, e) => Safe(ShowAllClashes);
+            _reset.Click += (s, e) => Safe(() =>
+            {
+                ResetView();
+                Document doc = Current();
+                string problem = doc == null ? null : _focus.WholeModel(doc);
+                if (problem != null) { _detail.Text = "The view could not be reset: " + problem; }
+            });
             _cancel.Click += (s, e) => Safe(CancelReading);
             _previous.Click += (s, e) => Safe(() => Step(-1));
             _next.Click += (s, e) => Safe(() => Step(1));
             _cards.StepRequested += d => Safe(() => Step(d));
-            _cards.ShowAllRequested += () => Safe(ShowAll);
+            _cards.ShowAllRequested += () => Safe(ResetView);
             _rules.Click += (s, e) => Safe(EditRules);
             _cards.CardClicked += g => Safe(() => ToggleCard(g));
             _cards.ActionClicked += (a, p) => Safe(() => Act(a, p));
@@ -289,8 +297,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _rulesLine.SetBounds(pad, y, width - px(72), button + px(4));
             _rules.SetBounds(pad + width - px(64), y, px(64), button);
             y += button + px(4) + pad;
-            _run.SetBounds(pad, y, half, button);
-            _showAll.SetBounds(pad + half + pad, y, half, button);
+            int third = (width - 2 * pad) / 3;
+            _run.SetBounds(pad, y, third, button);
+            _showAll.SetBounds(pad + third + pad, y, third, button);
+            _reset.SetBounds(pad + 2 * (third + pad), y, width - 2 * (third + pad), button);
             y += button + pad;
             int footer = Height - button - pad;
             _cards.SetBounds(0, y, Width, Math.Max(0, footer - y - pad));
@@ -326,7 +336,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             FeedWatch.PanelShown = PaneShown();
             if (!FeedWatch.PanelShown)
             {
-                if (_focus.Active) { ShowAll(); }
+                if (_focus.Active) { ResetView(); }
                 return;
             }
             if (!_busy && Key(Current()) != _documentKey) { Reload(); return; }
@@ -630,7 +640,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (_onOverview)
             {
                 _load.Stop();
-                if (_focus.Active) { ShowAll(); }
+                if (_focus.Active) { ResetView(); }
                 Document doc = Current();
                 string key = _documentKey;
                 if (doc != null) { _overview.Open(doc, () => Key(Current()) == key); }
@@ -643,7 +653,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         private Control[] CardControls()
         {
-            return new Control[] { _searchLabel, _search, _searchClear, _testsLine, _tests, _summary, _detail, _rulesLine, _rules, _run, _showAll, _cards, _previous, _next };
+            return new Control[] { _searchLabel, _search, _searchClear, _testsLine, _tests, _summary, _detail, _rulesLine, _rules, _run, _showAll, _reset, _cards, _previous, _next };
         }
 
         /// <summary>A test clicked in the Overview, with its discipline filter.</summary>
@@ -696,7 +706,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 using (var window = new ReportWindow(doc, SelectedEntry(), () => Key(Current()) == _documentKey))
                 {
                     window.ShowDialog();
-                    if (window.TookPictures && _focus.Active) { ShowAll(); } // the pictures took the card's colours off
+                    if (window.TookPictures && _focus.Active) { ResetView(); } // the pictures took the card's colours off
                 }
             }
             finally { _busy = false; }
@@ -741,7 +751,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _onOverview = false;
             _hasSwitch = false;
             _pick = null;
-            foreach (Control c in new Control[] { _tests, _run, _showAll, _previous, _next, _overviewTab, _cardsTab, _overview, _pickLine, _pickClear,
+            foreach (Control c in new Control[] { _tests, _run, _showAll, _reset, _previous, _next, _overviewTab, _cardsTab, _overview, _pickLine, _pickClear,
                 _runAll, _searchLabel, _search, _searchClear, _testsLine, _showEmpty, _report })
             {
                 c.Visible = false;
@@ -774,7 +784,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _cardsStale = false;
             IClashStore<ModelItem> store = ClashLoader.Store(doc);
             _reader = new PanelReader<ModelItem>(store, new NavisModel(doc), ClashArgs.FindTest(store.Tests(), id));
-            foreach (Control c in new Control[] { _tests, _refresh, _run, _showAll, _previous, _next, _rules }) { c.Visible = true; }
+            foreach (Control c in new Control[] { _tests, _refresh, _run, _showAll, _reset, _previous, _next, _rules }) { c.Visible = true; }
             _pickLine.Visible = _pickClear.Visible = _pick != null;
             _list.Set(new List<PanelGroup<ModelItem>>());
             Note(null, null);
@@ -853,7 +863,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (entry != null)
             {
                 // Revit gets the whole test, not the part a click in the Overview left over.
-                _saver.Save(doc, entry, _pick == null || problem != null ? groups : rules.Build(_reader.Clashes));
+                _saver.Save(doc, entry, _pick == null || problem != null ? groups : rules.Build(_reader.Clashes),
+                    problem != null ? PanelGrouping.Build(_reader.Clashes, null, true) : rules.Build(_reader.Clashes, true));
             }
             int open = 0;
             foreach (PanelClash<ModelItem> c in clashes) { if (c.Open) { open++; } }
@@ -958,7 +969,32 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             return items;
         }
 
-        private void ShowAll()
+        private const int MostItems = 2000;
+
+        /// <summary>All clashes of the test at once, as the search and the Overview filter leave them.</summary>
+        private void ShowAllClashes()
+        {
+            Document doc = Current();
+            if (doc == null || _groups.Count == 0) { return; }
+            if (Key(doc) != _documentKey) { Reload(); return; }
+            _list.Close();
+            _cards.Rebuild();
+            var red = new List<ModelItem>();
+            var green = new List<ModelItem>();
+            int cards = 0;
+            foreach (PanelGroup<ModelItem> g in _groups)
+            {
+                if (red.Count + green.Count >= MostItems) { break; }
+                red.AddRange(Items(g, true));
+                green.AddRange(Items(g, false));
+                cards++;
+            }
+            string problem = _focus.Show(doc, red, green);
+            _detail.Text = problem ?? (cards < _groups.Count ? "Showing the first " + cards + " of " + _groups.Count + " groups." : "Showing all " + cards + (cards == 1 ? " group." : " groups."))
+                + " Reset view takes the colours off.";
+        }
+
+        private void ResetView()
         {
             _focus.Clear();
             _list.Close();
@@ -1154,7 +1190,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _count.Stop();
             _scan = null;
             _overview.Discard();
-            ShowAll();
+            ResetView();
             _list.Clear();
             _groups = new List<PanelGroup<ModelItem>>();
             _summary.Text = "";
@@ -1230,7 +1266,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void Lock(bool locked)
         {
             foreach (Control c in new Control[] { _runAll, _matrix, _refresh, _overviewTab, _cardsTab, _search, _searchClear, _tests, _showEmpty, _pickClear,
-                _rules, _cancel, _run, _showAll, _cards, _previous, _next, _overview, _report })
+                _rules, _cancel, _run, _showAll, _reset, _cards, _previous, _next, _overview, _report })
             {
                 c.Enabled = !locked;
             }
@@ -1247,7 +1283,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _busy = true;
             try
             {
-                ShowAll();
+                ResetView();
                 _summary.Text = "Running the test\u2026";
                 _detail.Text = "";
                 Refresh();

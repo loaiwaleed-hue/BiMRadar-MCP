@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -21,7 +22,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         internal double[] MinMm, MaxMm;
         /// <summary>Cut around all elements, not where the two sides meet.</summary>
         internal bool Everything;
-        internal bool Rebar;
+        /// <summary>How clear the rest is, in percent.</summary>
+        internal int Surroundings;
         /// <summary>A sentence to say when it is shown.</summary>
         internal string Said;
     }
@@ -34,7 +36,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
     {
         private const int CardsPerPage = 200;
         private static readonly Brush Back = Solid("#203040"), CardBack = Solid("#283A4E"), Line = Solid("#607080"), Ink = Solid("#F0F4F8"),
-            Muted = Solid("#B0BCCA"), Accent = Solid("#3080F0"), Red = Solid("#E1233C"), Green = Solid("#28C846");
+            Muted = Solid("#B0BCCA"), Warning = Solid("#F5B840"), Accent = Solid("#3080F0"), Red = Solid("#E1233C"), Green = Solid("#28C846");
 
         private readonly ClashFeedStore _store = new ClashFeedStore(ClashFeedStore.DefaultRoot());
         private readonly Action<ClashShow> _show;
@@ -46,12 +48,24 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private readonly TextBlock _note = Text("", 12, Muted, false);
         private readonly StackPanel _cards = new StackPanel();
         private readonly ScrollViewer _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        private readonly CheckBox _rebar = new CheckBox { Content = "Show rebar", Foreground = Ink, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
-        private readonly Button _previous, _next;
+        private readonly Button _previous, _next, _undo, _overviewTab, _cardsTab, _openCards, _closedCards;
+        private readonly Action<ModelCard, bool> _select;
+        private readonly Action<List<ModelTest>> _check;
+        private readonly Grid _steps = new Grid { Margin = new Thickness(0, 8, 0, 0) }, _tabs = Halves(), _states = Halves();
+        private readonly StackPanel _cardTools = new StackPanel();
+        /// <summary>The first page: all tests of this model. Closed: the approved and resolved cards.</summary>
+        private bool _onOverview = true, _closed;
         private readonly TextBox _search = new TextBox { Padding = new Thickness(4, 3, 4, 3) };
         private readonly Button _showAll, _showMore, _report;
         private SearchText _words = new SearchText("");
         private ClashShow _last;
+        private readonly WrapPanel _actions;
+        private readonly DockPanel _fadeRow;
+        /// <summary>Left: hardly there; right: solid.</summary>
+        private readonly Slider _fade = new Slider { Minimum = 100 - ShowClashView.MaxGhost, Maximum = 98, SmallChange = 2, LargeChange = 10 };
+        private readonly DispatcherTimer _fadeWait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        /// <summary>Cards with an element that is not in the model any more, and which item it is.</summary>
+        private Dictionary<string, string> _gone = new Dictionary<string, string>(StringComparer.Ordinal);
 
         private List<ClashFeed> _feeds = new List<ClashFeed>();
         /// <summary>The tests of this model, and those the search leaves.</summary>
@@ -62,14 +76,19 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private int _pages = 1;
         private bool _loading, _filling;
 
-        /// <param name="show">Asks Revit to show a card, with or without the reinforcement around it.</param>
+        /// <param name="show">Asks Revit to show a card.</param>
+        /// <param name="select">Asks Revit to select item 1 (true) or item 2 of a card.</param>
         /// <param name="matrix">Asks Revit to open the clash matrix window.</param>
         /// <param name="update">Asks Revit to export the NWC again and update Navisworks.</param>
         /// <param name="run">Asks Revit to run clash tests in Navisworks; the test in the list, or null.</param>
+        /// <param name="check">Asks Revit which elements of the cards were deleted.</param>
         /// <param name="change">Asks Revit to choose another NWC file or view.</param>
-        internal ClashesPane(Action<ClashShow> show, Action matrix, Action update, Action change, Action<ModelTest> run)
+        internal ClashesPane(Action<ClashShow> show, Action<ModelCard, bool> select, Action matrix, Action update, Action change, Action<ModelTest> run,
+            Action<List<ModelTest>> check)
         {
             _show = show;
+            _select = select;
+            _check = check;
             Background = Back;
             Foreground = Ink;
             FontFamily = new FontFamily("Segoe UI");
@@ -77,13 +96,22 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
             _previous = MakeButton("\u2039 Previous", () => Step(-1));
             _next = MakeButton("Next \u203A", () => Step(1));
-            var steps = new Grid { Margin = new Thickness(0, 8, 0, 0) };
-            steps.ColumnDefinitions.Add(new ColumnDefinition());
-            steps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            steps.ColumnDefinitions.Add(new ColumnDefinition());
+            Split(_steps);
             Grid.SetColumn(_next, 2);
-            steps.Children.Add(_previous);
-            steps.Children.Add(_next);
+            _steps.Children.Add(_previous);
+            _steps.Children.Add(_next);
+            _undo = MakeButton("Undo", UndoAnswer);
+            _undo.Visibility = Visibility.Collapsed;
+            _undo.HorizontalAlignment = HorizontalAlignment.Left;
+            _undo.Margin = new Thickness(0, 4, 0, 0);
+            _undo.Padding = new Thickness(12, 3, 12, 3);
+            _overviewTab = MakeButton("Overview", () => Go(true));
+            _cardsTab = MakeButton("Cards", () => Go(false));
+            _openCards = MakeButton("Open", () => ShowState(false));
+            _closedCards = MakeButton("Closed", () => ShowState(true));
+            _closedCards.ToolTip = "Approved and resolved. Set the status back to Active to open one again.";
+            Pair(_tabs, _overviewTab, _cardsTab);
+            Pair(_states, _openCards, _closedCards);
 
             var top = new StackPanel();
             Button codes = MakeButton("Clash matrix\u2026", matrix);
@@ -125,14 +153,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             find.Children.Add(label);
             find.Children.Add(clear);
             find.Children.Add(_search);
+            top.Children.Add(_tabs);
             top.Children.Add(find);
-            top.Children.Add(_tests);
+            _cardTools.Children.Add(_tests);
+            _cardTools.Children.Add(_states);
+            top.Children.Add(_cardTools);
             _summary.Margin = new Thickness(0, 8, 0, 0);
             top.Children.Add(_summary);
             top.Children.Add(_detail);
-            _rebar.ToolTip = "Also show the rebar that is not part of the clash";
-            _rebar.VerticalAlignment = VerticalAlignment.Center;
-            _rebar.Margin = new Thickness(8, 0, 0, 0);
             _showAll = MakeButton("Show all", () => ShowAll(false));
             _showAll.ToolTip = "All clashes of this test in one view (those the search leaves): item 1 red, item 2 green";
             _showAll.Padding = new Thickness(10, 3, 10, 3);
@@ -151,11 +179,20 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             actions.Children.Add(_showAll);
             actions.Children.Add(_showMore);
             actions.Children.Add(_report);
-            actions.Children.Add(_rebar);
+            _actions = actions;
             top.Children.Add(actions);
+            _fadeRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0), ToolTip = "How strongly everything around the clash is shown" };
+            TextBlock fade = Text("Surroundings", 12, Muted, false);
+            fade.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(fade, Dock.Left);
+            _fadeRow.Children.Add(fade);
+            _fade.Value = 100 - LoadFade();
+            _fadeRow.Children.Add(_fade);
+            top.Children.Add(_fadeRow);
             var bottom = new StackPanel();
             bottom.Children.Add(_note);
-            bottom.Children.Add(steps);
+            bottom.Children.Add(_undo);
+            bottom.Children.Add(_steps);
 
             _scroll.Content = _cards;
             _scroll.Margin = new Thickness(0, 8, 0, 8);
@@ -168,7 +205,17 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Content = all;
 
             _tests.SelectionChanged += (s, e) => { if (!_filling) { Safe(TestChosen); } };
-            _rebar.Click += (s, e) => Safe(ShowAgain);
+            _fade.ValueChanged += (s, e) =>
+            {
+                _fadeWait.Stop(); // once, when the slider rests
+                _fadeWait.Start();
+            };
+            _fadeWait.Tick += (s, e) => Safe(() =>
+            {
+                _fadeWait.Stop();
+                SaveFade();
+                if (_last != null) { Show(_last); }
+            });
             _search.TextChanged += (s, e) => Safe(() =>
             {
                 _pages = 1;
@@ -196,6 +243,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _cardKey = null;
             _last = null;
             _note.Text = "";
+            _gone = new Dictionary<string, string>(StringComparer.Ordinal);
             Match();
         }
 
@@ -236,6 +284,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         {
             _sent.ApplyTo(_feeds);
             _all = _title == null ? new List<ModelTest>() : ClashesForModel.Find(_feeds, _title, _path, Environment.UserName);
+            _check(_all);
             if (_all.All(t => t.Key != _testKey))
             {
                 _testKey = null;
@@ -254,7 +303,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             try
             {
                 _tests.Items.Clear();
-                foreach (ModelTest t in _found) { _tests.Items.Add(t.Name + "  (" + t.Clashes.ToString("N0", CultureInfo.CurrentCulture) + ")"); }
+                foreach (ModelTest t in _found) { _tests.Items.Add(t.Name + "  (" + (_closed ? t.ClosedClashes : t.Clashes).ToString("N0", CultureInfo.CurrentCulture) + ")"); }
                 _tests.SelectedIndex = _found.FindIndex(t => t.Key == _testKey);
             }
             finally { _filling = false; }
@@ -263,7 +312,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         private ModelTest Current { get { return _found.FirstOrDefault(t => t.Key == _testKey); } }
 
-        private List<ModelCard> Shown { get { ModelTest test = Current; return test == null ? new List<ModelCard>() : ClashSearch.Cards(test, _words); } }
+        private List<ModelCard> Shown { get { ModelTest test = Current; return test == null ? new List<ModelCard>() : ClashSearch.Cards(test, _words, _closed); } }
 
         private void TestChosen()
         {
@@ -277,6 +326,35 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _scroll.ScrollToTop();
         }
 
+        private void Go(bool overview)
+        {
+            _onOverview = overview;
+            _check(_all); // something may have been deleted meanwhile
+            Rebuild();
+            _scroll.ScrollToTop();
+        }
+
+        private void ShowState(bool closed)
+        {
+            _closed = closed;
+            _cardKey = null;
+            _pages = 1;
+            Filter();
+            _scroll.ScrollToTop();
+        }
+
+        internal static string GoneKey(ModelTest test, ModelCard card) { return test.Key + "\n" + card.Card.Key; }
+
+        /// <summary>What Revit found out: cards with a deleted element.</summary>
+        internal void SetGone(Dictionary<string, string> gone)
+        {
+            if (gone.Count == _gone.Count && gone.All(g => _gone.ContainsKey(g.Key) && _gone[g.Key] == g.Value)) { return; }
+            _gone = gone;
+            if (_answerBox == null || !_answerBox.IsKeyboardFocusWithin) { Rebuild(); }
+        }
+
+        internal void Tell(string text) { _note.Text = text; }
+
         // ------------------------------------------------------------------ cards
 
         private void Rebuild()
@@ -286,7 +364,13 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _cards.Children.Clear();
             _borders.Clear();
             _answerBox = null;
-            _tests.Visibility = _found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _cardTools.Visibility = _actions.Visibility = _fadeRow.Visibility = _steps.Visibility = !_onOverview && _found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _overviewTab.Background = _onOverview ? Accent : CardBack;
+            _cardsTab.Background = _onOverview ? CardBack : Accent;
+            _openCards.Background = _closed ? CardBack : Accent;
+            _closedCards.Background = _closed ? Accent : CardBack;
+            _openCards.Content = "Open (" + (test == null ? 0 : test.Cards.Count) + ")";
+            _closedCards.Content = "Closed (" + (test == null ? 0 : test.Closed.Count) + ")";
             _previous.IsEnabled = _next.IsEnabled = _showAll.IsEnabled = shown.Count > 0;
             _showMore.IsEnabled = _all.Count > 0;
             _report.IsEnabled = test != null && !_reporting;
@@ -302,8 +386,10 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     13, Muted, false));
                 return;
             }
-            _summary.Text = _words.Empty ? Count(test.Cards.Count, "card") + ", " + Count(test.Clashes, "clash", "clashes")
-                : shown.Count.ToString("N0", CultureInfo.CurrentCulture) + " of " + Count(test.Cards.Count, "card") + " match";
+            if (_onOverview) { ShowOverview(); return; }
+            int cards = _closed ? test.Closed.Count : test.Cards.Count;
+            _summary.Text = _words.Empty ? Count(cards, _closed ? "closed card" : "card") + ", " + Count(_closed ? test.ClosedClashes : test.Clashes, "clash", "clashes")
+                : shown.Count.ToString("N0", CultureInfo.CurrentCulture) + " of " + Count(cards, "card") + " match";
             _detail.Text = ClashesForModel.LastRunText(test);
             if (!_words.Empty && shown.Count == 0) { _cards.Children.Add(Text("No card of this test matches the search. Pick a test in the list.", 13, Muted, false)); }
             foreach (ModelCard card in shown.Take(_pages * CardsPerPage))
@@ -333,11 +419,16 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             }
             body.Children.Add(Text(c.Title, 13, Ink, true));
             body.Children.Add(Text(c.Subtitle, 12, Muted, false));
+            string gone;
+            if (_gone.TryGetValue(GoneKey(Current, card), out gone))
+            {
+                body.Children.Add(Text("\u26A0 Element deleted: " + gone + (card.Card.Items.Any(i => CardText.IsOpen(i.Status)) ? ". Run the clashes again." : ". Solved by deleting, not by moving."), 12, Warning, true));
+            }
             if (open)
             {
                 var more = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-                more.Children.Add(Side(Red, c.FirstNames));
-                more.Children.Add(Side(Green, c.SecondNames));
+                more.Children.Add(Side(card, true));
+                more.Children.Add(Side(card, false));
                 more.Children.Add(Text("Deepest overlap: " + c.Depth, 12, Muted, false));
                 more.Children.Add(Text("Status: " + c.Status, 12, Muted, false));
                 more.Children.Add(Text("Assigned to: " + c.Assigned, 12, Muted, false));
@@ -355,9 +446,19 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             return border;
         }
 
-        private static UIElement Side(Brush color, string names)
+        /// <summary>One item; a click selects it in the model.</summary>
+        private UIElement Side(ModelCard card, bool first)
         {
-            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            Brush color = first ? Red : Green;
+            string names = first ? card.Card.FirstNames : card.Card.SecondNames;
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4), Background = CardBack, ToolTip = "Click to select it in the model" };
+            row.MouseEnter += (s, e) => row.Background = Line;
+            row.MouseLeave += (s, e) => row.Background = CardBack;
+            row.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true; // not a click on the card
+                Safe(() => _select(card, first));
+            };
             var mark = new Border { Width = 10, Height = 10, Background = color, Margin = new Thickness(0, 4, 8, 0), VerticalAlignment = VerticalAlignment.Top };
             DockPanel.SetDock(mark, Dock.Left);
             row.Children.Add(mark);
@@ -376,16 +477,10 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         private void Show(ClashShow show)
         {
-            show.Rebar = _rebar.IsChecked == true;
+            show.Surroundings = Fade;
             _last = show;
             _note.Text = "Opening\u2026";
             _show(show);
-        }
-
-        /// <summary>The rebar box was clicked: what is on screen follows at once.</summary>
-        private void ShowAgain()
-        {
-            if (_last != null) { Show(_last); }
         }
 
         private void ShowAll(bool allTests)
@@ -393,7 +488,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             List<ModelTest> tests = allTests ? ClashSearch.Tests(_all, _words, null) : new List<ModelTest>();
             ModelTest current = Current;
             if (!allTests && current != null) { tests.Add(current); }
-            ShowAllElements all = ShowAllElements.Of(tests.SelectMany(t => ClashSearch.Cards(t, _words)), ShowClashView.MaxElements);
+            ShowAllElements all = ShowAllElements.Of(tests.SelectMany(t => ClashSearch.Cards(t, _words, _closed)), ShowClashView.MaxElements);
             if (all.Shown == 0) { _note.Text = "There is nothing to show."; return; }
             _cardKey = null;
             Rebuild();
@@ -432,6 +527,54 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 Logger.Error(Host.LastRoute, "Clashes panel: " + ex);
                 _note.Text = "Something went wrong: " + ex.Message;
             }
+        }
+
+        private int Fade { get { return Math.Max(2, Math.Min(ShowClashView.MaxGhost, 100 - (int)Math.Round(_fade.Value))); } }
+
+        private static string FadeFile
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BIMRadar", "Mcp", "clash-view.txt"); }
+        }
+
+        private static int LoadFade()
+        {
+            try
+            {
+                int v;
+                if (File.Exists(FadeFile) && int.TryParse(File.ReadAllText(FadeFile).Trim(), out v) && v >= 2 && v <= ShowClashView.MaxGhost) { return v; }
+            }
+            catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not read: " + ex.Message); }
+            return ShowClashView.GhostTransparency;
+        }
+
+        private void SaveFade()
+        {
+            try { File.WriteAllText(FadeFile, Fade.ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not saved: " + ex.Message); }
+        }
+
+        private static Grid Halves()
+        {
+            var g = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            Split(g);
+            return g;
+        }
+
+        private static void Split(Grid g)
+        {
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+        }
+
+        private static void Pair(Grid g, Button left, Button right)
+        {
+            foreach (Button b in new[] { left, right })
+            {
+                b.Padding = new Thickness(6, 3, 6, 3);
+                g.Children.Add(b);
+            }
+            Grid.SetColumn(right, 2);
         }
 
         private Button MakeButton(string text, Action click)

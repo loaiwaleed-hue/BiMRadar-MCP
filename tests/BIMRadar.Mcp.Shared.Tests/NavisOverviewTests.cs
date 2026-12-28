@@ -136,7 +136,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Clash(store, t, items[1][0], null);
                 OverviewView v = View(ReadOverview(store, model));
                 Equal(3, v.Columns.Count, "two files and Unknown");
-                Equal("Unknown", v.Columns[2].Label, "last");
+                Equal("Missing", v.Columns[2].Label, "last");
                 True(v.Columns[0].Label != v.Columns[1].Label, v.Columns[0].Label + " / " + v.Columns[1].Label);
                 Equal(1, v.Matrix[0, 2], "counted");
                 Equal(2, v.All.Total, "in the totals");

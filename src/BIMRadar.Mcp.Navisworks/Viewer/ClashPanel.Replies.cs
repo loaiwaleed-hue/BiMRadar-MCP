@@ -20,6 +20,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private List<ClashAnswer> _waiting = new List<ClashAnswer>();
         private string _answersStamp, _answersDocument;
         private int _editsSeen;
+        private readonly Label _saveLine = new Label { Visible = false, Text = "Not saved as an NWF: tests, statuses and comments are lost when this file is closed. Use File > Save As > NWF." };
 
         private void BuildReplies()
         {
@@ -29,7 +30,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _answersLine.ForeColor = PanelTheme.Warning;
             _answersLine.AutoEllipsis = true;
             _answersLine.Visible = _apply.Visible = _look.Visible = false;
-            Controls.AddRange(new Control[] { _answersLine, _apply, _look });
+            _saveLine.ForeColor = PanelTheme.Warning;
+            Controls.AddRange(new Control[] { _answersLine, _apply, _look, _saveLine });
             _apply.Click += (s, e) => Safe(() => ApplyAnswers(false));
             _look.Click += (s, e) => Safe(() => ApplyAnswers(true));
         }
@@ -37,6 +39,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         /// <returns>Where the next line starts.</returns>
         private int ArrangeReplies(int pad, int y, int width, Func<int, int> px)
         {
+            if (_saveLine.Visible)
+            {
+                _saveLine.SetBounds(pad, y, width, px(36));
+                y += px(40);
+            }
             if (_waiting.Count == 0) { return y; }
             _answersLine.SetBounds(pad, y + px(6), width - px(140), px(20));
             _apply.SetBounds(pad + width - px(136), y, px(66), px(30));
@@ -51,6 +58,14 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (_editsSeen != ClashEdits.Changes) { Edited(); }
             Document doc = Current();
             string name = doc == null || !NavisworksProduct.IsManage ? null : FeedSaver.Name(doc);
+            // An opened NWC keeps no tests: they are gone when it is closed.
+            bool unsaved = doc != null && _entries.Count > 0 && !(doc.FileName ?? "").EndsWith(".nwf", StringComparison.OrdinalIgnoreCase)
+                && !(doc.FileName ?? "").EndsWith(".nwd", StringComparison.OrdinalIgnoreCase);
+            if (unsaved != _saveLine.Visible)
+            {
+                _saveLine.Visible = unsaved;
+                Arrange();
+            }
             string stamp = _answers.Stamp();
             if (name == _answersDocument && stamp == _answersStamp) { return; }
             _answersDocument = name;

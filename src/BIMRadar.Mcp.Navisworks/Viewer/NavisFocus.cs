@@ -28,11 +28,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 var roots = Collection(model.Roots);
                 var first = Collection(red);
                 var second = Collection(green);
-                Active = true; // set first: a failure half way must still be cleared by "Show all"
+                Active = true; // set first: a failure half way must still be cleared by "Reset view"
                 Grey(doc, roots);
                 Highlight(doc, first, second);
                 Zoom(doc, model, red, green);
-                return null;
+                return Hidden(red, green);
             }
             catch (Exception ex)
             {
@@ -73,7 +73,59 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         internal static void Focus(Document doc, NavisModel model, IList<ModelItem> items)
         {
             model.Select(items);
-            LooseCall.Invoke(LooseCall.Get(doc, "ActiveView"), "FocusOnCurrentSelection");
+            try { ZoomBox(doc, Collection(items)); }
+            catch (Exception ex)
+            {
+                // Seen live: FocusOnCurrentSelection can leave the camera far away, so it is only the second choice.
+                Logger.Error("nw", "Zooming to the box failed: " + ex.Message);
+                LooseCall.Invoke(LooseCall.Get(doc, "ActiveView"), "FocusOnCurrentSelection");
+            }
+        }
+
+        /// <summary>Moves the camera so that the items fill about half of the view; the direction of looking stays.</summary>
+        private static void ZoomBox(Document doc, ModelItemCollection items)
+        {
+            object box = LooseCall.Invoke(items, "BoundingBox");
+            var min = (Point3D)LooseCall.Get(box, "Min");
+            var max = (Point3D)LooseCall.Get(box, "Max");
+            double x = (max.X - min.X) / 2, y = (max.Y - min.Y) / 2, z = (max.Z - min.Z) / 2, more = Math.Max(x, Math.Max(y, z)) * 0.5;
+            if (!(more > 0)) { throw new InvalidOperationException("the items have no size."); }
+            object larger = Activator.CreateInstance(box.GetType(), Point(min.X - more, min.Y - more, min.Z - more), Point(max.X + more, max.Y + more, max.Z + more));
+            object current = LooseCall.Get(doc, "CurrentViewpoint");
+            object view = LooseCall.Invoke(current, "CreateCopy");
+            LooseCall.Invoke(view, "ZoomBox", larger);
+            LooseCall.Invoke(current, "CopyFrom", view);
+        }
+
+        private static object Point(double x, double y, double z) { return Activator.CreateInstance(typeof(Point3D), x, y, z); }
+
+        /// <summary>The whole model in view, without our colours.</summary>
+        internal string WholeModel(Document doc)
+        {
+            string problem = Clear();
+            try { ZoomBox(doc, Collection(new NavisModel(doc).Roots)); }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Showing the whole model failed: " + ex.Message);
+                problem = problem ?? ex.Message;
+            }
+            return problem;
+        }
+
+        /// <summary>A sentence when elements of the clash are hidden in Navisworks, else null.</summary>
+        private static string Hidden(IList<ModelItem> red, IList<ModelItem> green)
+        {
+            int hidden = 0;
+            foreach (IList<ModelItem> side in new[] { red, green })
+            {
+                foreach (ModelItem item in side)
+                {
+                    object value;
+                    string problem;
+                    if (LooseMember.TryRead(item, "IsHidden", out value, out problem) && true.Equals(value)) { hidden++; }
+                }
+            }
+            return hidden == 0 ? null : (hidden == 1 ? "1 element of this clash is" : hidden + " elements of this clash are") + " hidden in Navisworks. Use Home > Unhide All, or turn off Hide Other in Clash Detective.";
         }
 
         private static void Paint(Document doc, ModelItemCollection items, double r, double g, double b, double transparency)

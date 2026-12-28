@@ -24,6 +24,8 @@ namespace BIMRadar.Mcp.Shared.Matrix
         public string NwcViewName;
         /// <summary>The file the user allowed to be replaced.</summary>
         public string NwcConfirmed;
+        /// <summary>Linked Revit models go into the NWC too.</summary>
+        public bool NwcLinks;
 
         private const int MaxModels = 200;
 
@@ -56,6 +58,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
             r.NwcView = get("nwcView") as string;
             r.NwcViewName = get("nwcViewName") as string;
             r.NwcConfirmed = get("nwcConfirmed") as string;
+            r.NwcLinks = true.Equals(get("nwcLinks"));
             return r;
         }
 
@@ -74,7 +77,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
         {
             Write(path, model, new Dictionary<string, object>
             {
-                { "nwc", NwcFile }, { "nwcView", NwcView }, { "nwcViewName", NwcViewName }, { "nwcConfirmed", NwcConfirmed }
+                { "nwc", NwcFile }, { "nwcView", NwcView }, { "nwcViewName", NwcViewName }, { "nwcConfirmed", NwcConfirmed }, { "nwcLinks", NwcLinks }
             });
         }
 

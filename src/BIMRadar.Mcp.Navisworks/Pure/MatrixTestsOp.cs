@@ -428,12 +428,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             Made = Records(c, there);
             var result = new Dictionary<string, object> { { "sets", saved }, { "testsCreated", created }, { "testsChanged", changed } };
             // Last, because Undo does not reach this file.
-            string problem = SavePriorities(c);
+            string problem = SavePriorities(c, there);
             if (problem != null) { result["prioritiesProblem"] = problem; }
             return result;
         }
 
-        private string SavePriorities(MatrixChanges c)
+        private string SavePriorities(MatrixChanges c, IList<ClashTestEntry> there)
         {
             if (_rules == null) { return null; }
             List<MatrixTestChange> tests = c.Tests.Where(x => x.New || c.Update).ToList();
@@ -467,6 +467,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     entry.Priority = null;
                     if (entry.Responsible == null) { rules.Tests.Remove(entry); }
                 }
+                if (_request.Matrix.Priorities.Count > 0) { DropOldPriorities(rules, there); }
                 string after = Json.Serialize(rules.ToDictionary());
                 if (after == before) { return null; }
                 // Read it as the next load will: a file over its limits would switch off all rules of the project.
@@ -475,6 +476,19 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 return null;
             }
             catch (ClashRulesException ex) { return ex.Message; }
+        }
+
+        /// <summary>
+        /// The matrix decides the priorities: those of an earlier project go, unless a rule or a test of this document
+        /// still uses them.
+        /// </summary>
+        private void DropOldPriorities(ClashRuleSet rules, IList<ClashTestEntry> there)
+        {
+            var keep = new HashSet<string>(_request.Matrix.Priorities.Select(p => p.Key), StringComparer.OrdinalIgnoreCase);
+            keep.UnionWith(rules.UsedPriorities(there.Select(t => t.Name)));
+            foreach (ClashTestOverride o in rules.Tests) { if (o.Priority != null && !keep.Contains(o.Priority)) { o.Priority = null; } }
+            rules.Tests.RemoveAll(o => o.Priority == null && o.Responsible == null);
+            rules.Priorities.RemoveAll(p => !keep.Contains(p.Name));
         }
 
         private void Set(ClashRuleSet rules, string test, string priority)

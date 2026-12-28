@@ -22,8 +22,9 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
         private const double SidewaysMm = 2000, UpMm = 1500, NearMm = 3000;
         // Every faded thing in front dims the clashing elements, so it is nearly clear; at 92 the building is no longer readable.
         internal const int GhostTransparency = 88, MaxGhost = 98;
-        // 0 means "as the category", which is faded here. 1 is not used by anything else, so it also marks our own colours.
-        private const int SolidTransparency = 1;
+        /// <summary>0 means "as the category", which is faded here, so 1 is as solid as it gets.</summary>
+        internal const int SolidTransparency = 1, MaxItems = 90;
+        private static readonly byte[] Red = { 225, 35, 60 }, Green = { 40, 200, 70 };
 
         private sealed class State
         {
@@ -33,7 +34,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             internal ElementId Solid;
             internal readonly List<ElementId> First = new List<ElementId>();
             internal readonly List<ElementId> Second = new List<ElementId>();
-            internal int Ghost;
+            internal int Ghost, Items;
             internal double[] Box; // feet, internal coordinates, with margin
         }
 
@@ -61,6 +62,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 { "item2", Schema.IdList("Elements shown in green.", MaxElements) },
                 { "min_mm", PointSchema("Lowest corner of the box around the clash points, shared coordinates.") },
                 { "max_mm", PointSchema("Highest corner of the box around the clash points, shared coordinates.") },
+                { "items", new Dictionary<string, object> { { "type", "integer" }, { "minimum", SolidTransparency }, { "maximum", MaxItems }, { "description", "How see-through the clashing elements are, in percent (default 1: solid)." } } },
                 { "surroundings", new Dictionary<string, object> { { "type", "integer" }, { "minimum", 2 }, { "maximum", MaxGhost }, { "description", "How clear everything around the clash is, in percent (default " + GhostTransparency + ")." } } },
                 { "whole_box", Schema.Bool("true: the section box goes around all listed elements (several clashes), not only where item1 and item2 meet.", false) }
             };
@@ -77,10 +79,10 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
         public override Plan BuildPlan(UIApplication app, Dictionary<string, object> args)
         {
             Document doc = RequireDocument(app);
-            Arg.Only(args, new[] { "item1", "item2", "min_mm", "max_mm", "whole_box", "surroundings" });
+            Arg.Only(args, new[] { "item1", "item2", "min_mm", "max_mm", "whole_box", "surroundings", "items" });
             if (doc.IsFamilyDocument) { throw new RpcException(ErrorCodes.ToolFailed, "This works in projects, not in the family editor."); }
 
-            var state = new State { Ghost = Surroundings(args) };
+            var state = new State { Ghost = Percent(args, "surroundings", GhostTransparency, 2, MaxGhost), Items = Percent(args, "items", SolidTransparency, SolidTransparency, MaxItems) };
             var plan = new Plan { State = state };
             List<double[]> points = ClashElements.Points(doc, Point(args, "min_mm"), Point(args, "max_mm"));
             List<double[]> first = Collect(doc, args, "item1", state.First, plan, points), second = Collect(doc, args, "item2", state.Second, plan, points);
@@ -126,14 +128,22 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             return boxes;
         }
 
-        private static int Surroundings(Dictionary<string, object> args)
+        private static int Percent(Dictionary<string, object> args, string key, int normal, int min, int max)
         {
-            object v = Arg.Get(args, "surroundings");
-            if (v == null) { return GhostTransparency; }
-            // 0 means "not set" in Revit and 1 marks our own colours.
-            if (!(v is long) || (long)v < 2 || (long)v > MaxGhost) { throw new RpcException(ErrorCodes.InvalidParams, "'surroundings' must be a whole number from 2 to " + MaxGhost + "."); }
+            object v = Arg.Get(args, key);
+            if (v == null) { return normal; }
+            if (!(v is long) || (long)v < min || (long)v > max) { throw new RpcException(ErrorCodes.InvalidParams, "'" + key + "' must be a whole number from " + min + " to " + max + "."); }
             return (int)(long)v;
         }
+
+        /// <summary>Coloured by this tool for an earlier clash.</summary>
+        private static bool IsOurs(OverrideGraphicSettings o)
+        {
+            Color c = o.SurfaceForegroundPatternColor;
+            return c != null && c.IsValid && (Is(c, Red) || Is(c, Green));
+        }
+
+        private static bool Is(Color c, byte[] rgb) { return c.Red == rgb[0] && c.Green == rgb[1] && c.Blue == rgb[2]; }
 
         private static double[] Point(Dictionary<string, object> args, string key)
         {
@@ -183,7 +193,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             {
                 foreach (ElementId id in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().ToElementIds())
                 {
-                    if (view.GetElementOverrides(id).Transparency == SolidTransparency) { view.SetElementOverrides(id, new OverrideGraphicSettings()); }
+                    if (IsOurs(view.GetElementOverrides(id))) { view.SetElementOverrides(id, new OverrideGraphicSettings()); }
                 }
             }
 
@@ -192,8 +202,8 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             if (created) { Dress(doc, view, s.Solid, s.Ghost); }
             else if (view.GetCategoryOverrides(new ElementId(BuiltInCategory.OST_Walls)).Transparency != s.Ghost) { Fade(doc, view, s.Solid, s.Ghost); }
 
-            OverrideGraphicSettings red = Paint(s.Solid, new Color(225, 35, 60), new Color(120, 10, 25), SolidTransparency);
-            OverrideGraphicSettings green = Paint(s.Solid, new Color(40, 200, 70), new Color(10, 95, 30), SolidTransparency);
+            OverrideGraphicSettings red = Paint(s.Solid, new Color(Red[0], Red[1], Red[2]), new Color(120, 10, 25), s.Items);
+            OverrideGraphicSettings green = Paint(s.Solid, new Color(Green[0], Green[1], Green[2]), new Color(10, 95, 30), s.Items);
             foreach (ElementId id in s.Second) { view.SetElementOverrides(id, green); }
             foreach (ElementId id in s.First) { view.SetElementOverrides(id, red); }
             Reinforcement(doc, view, s.First.Concat(s.Second));

@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Fixed after the first live use (3D view)
 - Navisworks: a clicked card is zoomed to by its box; before, the camera could stay far away and the view was empty. Hidden elements are said.
 - Navisworks: **Show all** shows all clashes of the test in red and green; **Reset view** takes the colours off and shows the whole model.
-- Revit: a slider for how faint everything around the clash is; it is remembered.
+- Revit: two sliders, for how solid the clash elements are and how faint everything around them is; both are remembered.
 
 ### Changed (clash report, #127; not yet run live)
 - The HTML report follows the Navisworks report in a modern form: a heading per test with tolerance, type, counts and status (collapsible, or one list), a picture per clash (item 1 red, item 2 green) that opens large, grid location, date found, latest comment, element ids, **Element deleted** where a side is gone, filters, light and dark, and a clean print.

@@ -20,6 +20,7 @@ using TaskDialog = Autodesk.Revit.UI.TaskDialog;
 using TaskDialogCommonButtons = Autodesk.Revit.UI.TaskDialogCommonButtons;
 using TaskDialogResult = Autodesk.Revit.UI.TaskDialogResult;
 using UIApplication = Autodesk.Revit.UI.UIApplication;
+using Visibility = System.Windows.Visibility;
 
 namespace BIMRadar.Mcp.Revit.ClashUi
 {

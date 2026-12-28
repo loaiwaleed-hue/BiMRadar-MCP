@@ -73,7 +73,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             string folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 "Documents", "BIMRadar", "Exports");
             Dictionary<string, object> result = ClashExport<ModelItem>.Run(new NavisClashStore(doc), new NavisModel(doc),
-                ReadToolList.Paths, args, ScanBudget.Default(), settings, folder, now, doc.Title);
+                ReadToolList.Paths, args, ScanBudget.Default(), settings, folder, now, doc.Title, NavisRules.ReportSourcesFor(doc));
             object written;
             if (result.TryGetValue("written", out written))
             {

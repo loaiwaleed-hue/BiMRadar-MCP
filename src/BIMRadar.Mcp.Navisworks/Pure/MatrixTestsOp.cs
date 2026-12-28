@@ -512,6 +512,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public bool UpdateExisting = true;
         /// <summary>The tests BIMRadar made from the matrix.</summary>
         public List<MatrixMade> Made = new List<MatrixMade>();
+        /// <summary>The disciplines of the matrix, offered when a clash is assigned.</summary>
+        public List<string> Disciplines = new List<string>();
         /// <summary>The code parameter the user chose for the whole matrix, or null.</summary>
         public string Parameter;
         /// <summary>By element label; see <see cref="Key"/>.</summary>
@@ -551,6 +553,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 m.OnlyFilled = true.Equals(get("only_filled"));
                 m.Parameter = get("parameter") as string;
                 m.UpdateExisting = !false.Equals(get("update_tests"));
+                foreach (object o in get("disciplines") as List<object> ?? new List<object>())
+                {
+                    if (o is string) { m.Disciplines.Add((string)o); }
+                }
                 foreach (object o in get("tests") as List<object> ?? new List<object>())
                 {
                     var t = o as Dictionary<string, object>;
@@ -579,7 +585,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 {
                     { "version", 1 }, { "file", File }, { "sheet", Sheet }, { "grid", IsGrid }, { "folder", Folder }, { "hard_mm", HardMm }, { "clearance_mm", ClearanceMm },
                     { "priority_in_name", PriorityInName }, { "only_filled", OnlyFilled }, { "parameter", Parameter }, { "elements", finds },
-                    { "update_tests", UpdateExisting },
+                    { "update_tests", UpdateExisting }, { "disciplines", Disciplines.Cast<object>().ToList() },
                     { "tests", Made.Select(t => (object)new Dictionary<string, object> { { "id", t.Id }, { "name", t.Name }, { "a", t.A }, { "b", t.B }, { "priority", t.Priority } }).ToList() }
                 });
                 string before = at.Exists ? System.IO.File.ReadAllText(at.Path, System.Text.Encoding.UTF8) : null;

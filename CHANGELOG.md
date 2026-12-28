@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (answer clashes from Revit, #116; not yet run live)
+- On the open card of the Revit Clashes pane: **Status**, **Assign** and **Comment** for all clashes of the card. With the same file open in Navisworks they are written there at once; else they wait, and the Navisworks Clashes panel shows **N answers from Revit** with **Apply** and **Look**. A clash changed or deleted in Navisworks meanwhile is never overwritten without your choice.
+- **Report** in the Revit pane makes the HTML report of the test in the open Navisworks and opens it.
+- The Navisworks panel follows changes made by the clash tools.
+
+### Added (show all and search in Revit, #115; not yet run live)
+- **Show all** (and **Show all tests** under the arrow): the clashes of the test in one view, item 1 red and item 2 green, up to 2,000 elements; one Ctrl+Z.
+- A search box: test, clash or element name, category, or a Revit element id.
+- `show_clash_view` takes up to 2,000 elements per side (was 200) and has `whole_box`.
+
+### Added (clash report to sort and filter, #117; not yet run live)
+- **Report** button in the Clashes panel in Navisworks: this test or all, open clashes or all, written as one HTML file that works offline, with Open and Show in folder.
+- The HTML format of `export_clash_report` is now that page: sorting, filters, search, summary by status and person, the latest comment as **Action**, priority, disciplines, level, Revit ids and printing. XML gained priority, disciplines and level.
+
+### Added (assign list, #119; not yet run live)
+- **Assign** offers a list: the project's disciplines, then names used before. A new name is remembered for the project and can be removed from the list; an empty box clears.
+
 ### Fixed (clash view in Revit)
 - Reinforcement is hidden in the clash view unless one of the clashing elements is reinforcement. "Show rebar" in the Clashes pane brings it back.
 

@@ -126,6 +126,16 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (problems.Count > 0) { MessageBox.Show("Not everything was done; what failed stays in the list.\n\n" + string.Join("\n", problems.Take(10)), RepliesCaption); }
         }
 
+        /// <summary>A name assigned over the pipe is kept for the project like a typed one; offered names are ignored there.</summary>
+        private static void RememberAssignees(Document doc, IEnumerable<IDictionary<string, ClashNow>> tests)
+        {
+            foreach (string name in tests.SelectMany(t => t.Values).Select(c => c.Assigned).Where(n => !string.IsNullOrEmpty(n)).Distinct().ToList())
+            {
+                string problem = NavisRules.RememberName(doc, name);
+                if (problem != null) { Logger.Error("nw", "Name not remembered: " + problem); }
+            }
+        }
+
         /// <summary>Clashes were changed by a tool or by an answer: the cards, the counts and the list for Revit follow.</summary>
         private void Edited()
         {
@@ -134,23 +144,26 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Document doc = Current();
             IClashStore<ModelItem> store = doc == null || Key(doc) != _documentKey || !NavisworksProduct.IsManage ? null : ClashLoader.Store(doc);
             if (store == null) { return; }
+            // Before the list for Revit is saved: it carries the names to assign to.
+            var now = new Dictionary<string, IDictionary<string, ClashNow>>(StringComparer.Ordinal);
+            foreach (var test in changed) { now[test.Key] = AnswerApply.Read(store, test.Key, test.Value); }
+            RememberAssignees(doc, now.Values);
             _overview.Discard();
             if (_scan != null) { StartCounting(_scan.WithIds); }
             else if (_info != null) { StartCounting(_infoHasIds); }
 
             var others = new List<string>(changed.Keys);
             string selected = SelectedTest();
-            ICollection<string> ids;
-            if (selected != null && changed.TryGetValue(selected, out ids))
+            IDictionary<string, ClashNow> read;
+            if (selected != null && now.TryGetValue(selected, out read))
             {
                 if (_reader != null && _reader.Finished && !_cardsStale)
                 {
                     // Only what changed is read again, so that the open card and its colours stay.
-                    IDictionary<string, ClashNow> now = AnswerApply.Read(store, selected, ids);
                     foreach (PanelClash<ModelItem> c in _reader.Clashes)
                     {
                         ClashNow value;
-                        if (!now.TryGetValue(c.Id, out value)) { continue; }
+                        if (!read.TryGetValue(c.Id, out value)) { continue; }
                         c.Status = value.Status;
                         c.AssignedTo = value.Assigned;
                     }

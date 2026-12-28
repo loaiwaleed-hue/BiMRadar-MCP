@@ -58,7 +58,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _model.Select(new List<ModelItem>()); // the selection colour would hide the red and green
 
             Type type = typeof(Application).Assembly.GetType("Autodesk.Navisworks.Api.ImageGenerationStyle", true);
-            object image = LooseCall.Invoke(LooseCall.Get(_doc, "ActiveView"), "GenerateImage", Enum.Parse(type, "Scene"), Width, Height);
+            // The API asks for a yes/no after the size and does not say what it is; Autodesk's own answers pass true.
+            object image = LooseCall.Invoke(LooseCall.Get(_doc, "ActiveView"), "GenerateImage", Enum.Parse(type, "Scene"), Width, Height, true);
             var bitmap = image as Image;
             if (bitmap == null) { throw new InvalidOperationException("GenerateImage gave no picture."); }
             using (bitmap) { return Jpeg(bitmap); }

@@ -171,7 +171,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             string problem = new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()).Write(ReportChoice.Audit(_doc.Title, Environment.UserName,
                 _one.Checked ? _selected.Name : null, _open.Checked, report.Rows.Count, _path));
             if (problem != null) { Logger.Error("nw", "Clash report: " + problem); }
-            _status.Text = (limit ?? report.Rows.Count + (report.Rows.Count == 1 ? " clash" : " clashes") + " written.") + "\n" + _path;
+            _status.Text = (limit ?? report.Rows.Count + (report.Rows.Count == 1 ? " clash" : " clashes") + " written.")
+                + (report.Pictures.Count == 0 && report.PictureNote != null && report.Rows.Count > 0 ? "\n" + report.PictureNote : "") + "\n" + _path;
+            if (report.Pictures.Count == 0 && report.PictureNote != null) { Logger.Error("nw", "Clash report: " + report.PictureNote); }
             _write.Visible = false;
             _openFile.Visible = _folder.Visible = true;
             _close.Text = "Close";

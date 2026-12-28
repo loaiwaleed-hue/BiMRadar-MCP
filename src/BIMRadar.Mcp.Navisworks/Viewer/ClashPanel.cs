@@ -54,6 +54,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Button _pickClear;
         private readonly Timer _load = new Timer { Interval = 15 };
         private readonly Timer _watch = new Timer { Interval = 1000 };
+        private readonly Timer _follow = new Timer { Interval = 400 };
+        private readonly HostSelection _host = new HostSelection();
         private readonly Button _runAll;
         private readonly Button _stop;
         private readonly Label _runLine = new Label();
@@ -197,6 +199,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _load.Tick += (s, e) => Safe(ReadSome);
             _watch.Tick += (s, e) => Safe(Watch);
             _watch.Start();
+            _follow.Tick += (s, e) => Safe(Follow);
+            _follow.Start();
         }
 
         private static Button Flat(string text)
@@ -394,6 +398,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             catch (Exception ex) { Logger.Error("nw", "Clashes panel: " + ex); }
             _running = null;
             _watch.Stop();
+            _follow.Stop();
             _load.Stop();
             _saver.Stop();
             _reader = null;
@@ -407,6 +412,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             {
                 Shutdown();
                 _watch.Dispose();
+                _follow.Dispose();
                 _load.Dispose();
                 _runner.Dispose();
                 _count.Dispose();
@@ -979,13 +985,76 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             try
             {
                 var select = ClashLoader.Store(doc) as IClashSelect;
-                return select == null ? null : select.SelectInHost(test.Id, group.Clashes[0].Id);
+                if (select == null) { return null; }
+                string said = select.SelectInHost(test.Id, group.Clashes[0].Id);
+                _host.Own(select.SelectedInHost());
+                _wanted = null;
+                return said;
             }
             catch (Exception ex)
             {
                 Logger.Error("nw", "Selecting in Clash Detective: " + ex);
                 return null;
             }
+        }
+
+        /// <summary>The clash the user clicked in Clash Detective and that is not shown yet, or null.</summary>
+        private string _wanted;
+        private bool _wantedTest;
+
+        /// <summary>
+        /// A clash clicked in Clash Detective, which shows it with its own colours and camera: its test and card open here
+        /// and our view comes back.
+        /// </summary>
+        private void Follow()
+        {
+            if (_busy || _running != null || !PaneShown()) { return; }
+            Document doc = Current();
+            if (doc == null || Key(doc) != _documentKey) { return; }
+            var select = ClashLoader.Store(doc) as IClashSelect;
+            string clicked = select == null ? null : _host.See(select.SelectedInHost());
+            if (clicked != null) { _wanted = clicked; _wantedTest = false; }
+            if (_wanted == null || !_onOverview && (_reader == null || !_reader.Finished)) { return; }
+            if (!_onOverview && ShowWanted(doc)) { return; }
+            string test = null;
+            if (!_wantedTest) { test = TestOf(ClashLoader.Store(doc)); }
+            if (test == null || test == _selectedId && !_onOverview)
+            {
+                // A group of one clash of this test is found by the clash.
+                if (test == null || !ShowWanted(doc)) { _detail.Text = "The clash you clicked in Clash Detective is not in this list: a search or filter hides it, or the test was run again."; }
+                _wanted = null;
+                return;
+            }
+            _wantedTest = true;
+            OpenTest(test);
+        }
+
+        /// <summary>The test of the clicked clash; for a group its first clash is wanted from then on.</summary>
+        private string TestOf(IClashStore<ModelItem> store)
+        {
+            foreach (ClashTestEntry t in store.Tests())
+            {
+                foreach (ClashResultEntry r in store.Results(t))
+                {
+                    if (!string.Equals(r.Id, _wanted, StringComparison.OrdinalIgnoreCase) && !string.Equals(r.GroupId, _wanted, StringComparison.OrdinalIgnoreCase)) { continue; }
+                    _wanted = r.Id;
+                    return t.Id;
+                }
+            }
+            return null;
+        }
+
+        private bool ShowWanted(Document doc)
+        {
+            PanelGroup<ModelItem> group = _groups.FirstOrDefault(g => g.Clashes.Any(c => string.Equals(c.Id, _wanted, StringComparison.OrdinalIgnoreCase)));
+            if (group == null) { return false; }
+            _wanted = null;
+            _list.Select(group.Key);
+            _cards.Rebuild();
+            _cards.ShowOpenCard();
+            string problem = _focus.Show(doc, Items(group, true), Items(group, false));
+            if (problem != null) { _detail.Text = problem; }
+            return true;
         }
 
         private const int MostItems = 2000;

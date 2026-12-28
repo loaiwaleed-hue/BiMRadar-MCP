@@ -234,6 +234,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Task.Run(() =>
             {
                 string message;
+                bool made = false;
                 try
                 {
                     string why;
@@ -243,6 +244,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     else
                     {
                         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                        made = true;
                         message = "Report: " + path + (why == null ? "" : "\n" + why);
                     }
                 }
@@ -256,6 +258,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     _reporting = false;
                     _report.IsEnabled = Current != null;
                     _note.Text = message;
+                    // The line below the cards is easily missed, and a button that seems to do nothing is worse.
+                    if (!made) { MessageBox.Show(message, "Clash report", MessageBoxButton.OK, MessageBoxImage.Information); }
                 })));
             });
         }

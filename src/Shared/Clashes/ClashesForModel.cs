@@ -86,12 +86,10 @@ namespace BIMRadar.Mcp.Shared.Clashes
                 }
                 if (about) { tests.Add(test); }
             }
-            // The same test name in two Navisworks files: say which is which.
-            foreach (var same in tests.GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
-            {
-                foreach (ModelTest t in same) { t.Name = t.Name + " (" + DocumentNames.FileName(t.Key.Substring(0, t.Key.LastIndexOf('|'))) + ")"; }
-            }
-            return tests;
+            // The same test in several Navisworks files is one job saved under other names (an unsaved file, the NWC, then
+            // the NWF): the one saved last counts. The others would only send answers to a file that is not open.
+            return tests.GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                .SelectMany(g => g.Where(t => string.Equals(t.Document, g.First().Document, StringComparison.OrdinalIgnoreCase))).ToList();
         }
 
         public static string LastRunText(ModelTest test)

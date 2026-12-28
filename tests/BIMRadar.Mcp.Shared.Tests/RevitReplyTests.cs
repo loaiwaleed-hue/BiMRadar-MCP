@@ -146,6 +146,33 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("0.5,0,0,1,1,1", string.Join(",", ClashBox.Choose(new double[0][], new[] { left }, new[] { right }, 1)), "one clash as before");
             });
 
+            Add("priority colours: most important first, each element once, item 2 lighter, nothing without priorities", () =>
+            {
+                ModelCard a = Card("a", "x", new[] { Here(true, 1), Here(false, 2) }, Single("1"));
+                ModelCard b = Card("b", "y", new[] { Here(true, 2), Here(false, 3) }, Single("2"));
+                ModelCard c = Card("c", "z", new[] { Here(true, 4) }, Single("3"));
+                Equal(0, PriorityColors.Of(new[] { a, b, c }).Count, "no priorities");
+                a.Card.Priority = "B"; a.Card.PriorityColor = "#0000FF";
+                b.Card.Priority = "A"; b.Card.PriorityColor = "#FF0000";
+                Equal("#FF0000=2 #FF7F7F=3 #0000FF=1 #E6E9ED=4", string.Join(" ", PriorityColors.Of(new[] { a, b, c }).Select(g => g.Color + "=" + string.Join(",", g.Ids))), "groups");
+                True(!PriorityColors.IsColor("red") && !PriorityColors.IsColor(null), "not a colour");
+            });
+
+            Add("clash window: only another clash of the user counts, once it is the same twice", () =>
+            {
+                var host = new BIMRadar.Mcp.Navisworks.Pure.HostSelection();
+                Equal(null, host.See("a"), "what was selected before");
+                Equal(null, host.See("b"), "just clicked");
+                Equal("b", host.See("b"), "stays");
+                Equal(null, host.See("b"), "once");
+                host.Own("c");
+                Equal(null, host.See("c"), "ours");
+                Equal(null, host.See(null), "nothing");
+                Equal(null, host.See(null), "nothing, twice");
+                Equal(null, host.See("c"), "back");
+                Equal("c", host.See("c"), "clicked again after nothing");
+            });
+
             Add("answers: one file each, oldest first, unseen by the clash lists, replaced by a newer value, held while applied", () =>
             {
                 string root = TempDir();

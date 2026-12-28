@@ -26,6 +26,11 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         internal int Surroundings;
         /// <summary>How see-through the clashing elements are, in percent.</summary>
         internal int Items;
+        /// <summary>How far the section box reaches around the clash.</summary>
+        internal int AroundMm;
+        /// <summary>The colours by priority, and whether they are wanted.</summary>
+        internal List<ColorGroup> Colors;
+        internal bool ByPriority;
         /// <summary>A sentence to say when it is shown.</summary>
         internal string Said;
     }
@@ -63,9 +68,17 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private ClashShow _last;
         private readonly WrapPanel _actions;
         private readonly StackPanel _fadeRow;
-        /// <summary>Left: hardly there; right: solid.</summary>
+        private readonly TextBlock _itemsState = Text("", 12, Ink, false), _fadeState = Text("", 12, Ink, false);
+        private readonly Button _look;
+        /// <summary>The user opened the view settings.</summary>
+        private bool _lookOpen;
+        /// <summary>Left: hidden or see-through; right: solid.</summary>
         private readonly Slider _fade = new Slider { Minimum = 100 - ShowClashView.MaxGhost, Maximum = 98, SmallChange = 2, LargeChange = 10 };
         private readonly Slider _items = new Slider { Minimum = 100 - ShowClashView.MaxItems, Maximum = 100 - ShowClashView.SolidTransparency, SmallChange = 2, LargeChange = 10 };
+        /// <summary>In half metres.</summary>
+        private readonly Slider _around = new Slider { Minimum = 1, Maximum = 30, SmallChange = 1, LargeChange = 4, IsSnapToTickEnabled = true, TickFrequency = 1 };
+        private readonly TextBlock _aroundState = Text("", 12, Ink, false);
+        private readonly CheckBox _byPriority = new CheckBox { Content = "Colour by priority", Foreground = Ink, Margin = new Thickness(0, 0, 0, 8) };
         private readonly DispatcherTimer _fadeWait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         /// <summary>Cards with an element that is not in the model any more, and which item it is.</summary>
         private Dictionary<string, string> _gone = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -182,15 +195,47 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             actions.Children.Add(_showAll);
             actions.Children.Add(_showMore);
             actions.Children.Add(_report);
+            _look = MakeButton("View settings \u25BE", () =>
+            {
+                _lookOpen = !_lookOpen;
+                ShowLook();
+                SaveLook();
+            });
+            _look.ToolTip = "How solid the clashing elements are, and how much of everything else is visible";
+            _look.Padding = new Thickness(10, 3, 10, 3);
+            _look.Margin = new Thickness(8, 0, 0, 0);
+            actions.Children.Add(_look);
             _actions = actions;
             top.Children.Add(actions);
             _fadeRow = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-            int fade, items;
-            LoadLook(out fade, out items);
+            int fade, items, around;
+            bool byPriority;
+            LoadLook(out fade, out items, out _lookOpen, out around, out byPriority);
+            _around.Value = around;
+            _byPriority.IsChecked = byPriority;
+            _byPriority.ToolTip = "Item 1 in the colour of its priority, item 2 in a lighter one. Off: item 1 red, item 2 green.";
+            _byPriority.Click += (s, e) => Safe(() =>
+            {
+                SaveLook();
+                Rebuild();
+                if (_last != null) { Show(_last); }
+            });
             _fade.Value = 100 - fade;
             _items.Value = 100 - items;
-            _fadeRow.Children.Add(SliderRow("Clash elements", _items, "Left: see-through. Right: solid."));
-            _fadeRow.Children.Add(SliderRow("Surroundings", _fade, "Everything around the clash. Left: hardly there. Right: solid."));
+            _fadeRow.Children.Add(SliderRow("Clashing elements", _itemsState, "See-through", _items, "Solid"));
+            _fadeRow.Children.Add(SliderRow("Everything else", _fadeState, "Hidden", _fade, "Solid"));
+            _fadeRow.Children.Add(SliderRow("Section box around the clash", _aroundState, "Small", _around, "Large"));
+            _fadeRow.Children.Add(_byPriority);
+            Button reset = MakeButton("Reset", () =>
+            {
+                _items.Value = 100 - ShowClashView.SolidTransparency;
+                _fade.Value = 100 - ShowClashView.GhostTransparency;
+                _around.Value = ShowClashView.AroundMm / 500;
+            });
+            reset.ToolTip = "Clashing elements solid, everything else faint, the section box 2 m around";
+            reset.HorizontalAlignment = HorizontalAlignment.Left;
+            _fadeRow.Children.Add(reset);
+            ShowLook();
             top.Children.Add(_fadeRow);
             var bottom = new StackPanel();
             bottom.Children.Add(_note);
@@ -208,10 +253,11 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Content = all;
 
             _tests.SelectionChanged += (s, e) => { if (!_filling) { Safe(TestChosen); } };
-            foreach (Slider slider in new[] { _fade, _items })
+            foreach (Slider slider in new[] { _fade, _items, _around })
             {
                 slider.ValueChanged += (s, e) =>
                 {
+                    ShowLook();
                     _fadeWait.Stop(); // once, when the slider rests
                     _fadeWait.Start();
                 };
@@ -370,7 +416,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             _cards.Children.Clear();
             _borders.Clear();
             _answerBox = null;
-            _cardTools.Visibility = _actions.Visibility = _fadeRow.Visibility = _steps.Visibility = !_onOverview && _found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _cardTools.Visibility = _actions.Visibility = _steps.Visibility = !_onOverview && _found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ShowLook();
             _overviewTab.Background = _onOverview ? Accent : CardBack;
             _cardsTab.Background = _onOverview ? CardBack : Accent;
             _openCards.Background = _closed ? CardBack : Accent;
@@ -456,6 +503,10 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private UIElement Side(ModelCard card, bool first)
         {
             Brush color = first ? Red : Green;
+            if (_byPriority.IsChecked == true && PriorityColors.IsColor(card.Card.PriorityColor))
+            {
+                color = new SolidColorBrush(ColorOf(first ? card.Card.PriorityColor : PriorityColors.Lighter(card.Card.PriorityColor)));
+            }
             string names = first ? card.Card.FirstNames : card.Card.SecondNames;
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4), Background = CardBack, ToolTip = "Click to select it in the model" };
             row.MouseEnter += (s, e) => row.Background = Line;
@@ -478,13 +529,15 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Rebuild();
             Border border;
             if (_borders.TryGetValue(_cardKey, out border)) { border.BringIntoView(); }
-            Show(new ClashShow { Key = _cardKey, First = card.Ids(true), Second = card.Ids(false), MinMm = card.Card.MinMm, MaxMm = card.Card.MaxMm });
+            Show(new ClashShow { Key = _cardKey, First = card.Ids(true), Second = card.Ids(false), MinMm = card.Card.MinMm, MaxMm = card.Card.MaxMm, Colors = PriorityColors.Of(new[] { card }) });
         }
 
         private void Show(ClashShow show)
         {
             show.Surroundings = Fade;
             show.Items = Solidity;
+            show.AroundMm = (int)Math.Round(_around.Value) * 500;
+            show.ByPriority = _byPriority.IsChecked == true;
             _last = show;
             _note.Text = "Opening\u2026";
             _show(show);
@@ -495,13 +548,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             List<ModelTest> tests = allTests ? ClashSearch.Tests(_all, _words, null) : new List<ModelTest>();
             ModelTest current = Current;
             if (!allTests && current != null) { tests.Add(current); }
-            ShowAllElements all = ShowAllElements.Of(tests.SelectMany(t => ClashSearch.Cards(t, _words, _closed)), ShowClashView.MaxElements);
+            List<ModelCard> cards = tests.SelectMany(t => ClashSearch.Cards(t, _words, _closed)).ToList();
+            ShowAllElements all = ShowAllElements.Of(cards, ShowClashView.MaxElements);
             if (all.Shown == 0) { _note.Text = "There is nothing to show."; return; }
             _cardKey = null;
             Rebuild();
             Show(new ClashShow
             {
-                Key = "all", First = all.First, Second = all.Second, Everything = true,
+                Key = "all", First = all.First, Second = all.Second, Everything = true, Colors = PriorityColors.Of(cards),
                 Said = (allTests ? Count(tests.Count, "test") + ". " : "") + all.Text
             });
         }
@@ -543,22 +597,53 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BIMRadar", "Mcp", "clash-view.txt"); }
         }
 
-        private int Solidity { get { return Math.Max(ShowClashView.SolidTransparency, Math.Min(ShowClashView.MaxItems, 100 - (int)Math.Round(_items.Value))); } }
-
-        private static UIElement SliderRow(string name, Slider slider, string tip)
+        /// <summary>Close to the end is the end: Revit draws a few percent as clearly see-through.</summary>
+        private int Solidity
         {
-            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4), ToolTip = tip };
-            TextBlock label = Text(name, 12, Muted, false);
-            label.Width = 92;
-            DockPanel.SetDock(label, Dock.Left);
-            row.Children.Add(label);
-            row.Children.Add(slider);
-            return row;
+            get
+            {
+                int v = Math.Min(ShowClashView.MaxItems, 100 - (int)Math.Round(_items.Value));
+                return v < 5 ? ShowClashView.SolidTransparency : v;
+            }
         }
 
-        /// <summary>The file holds "surroundings items"; an older one only the first.</summary>
-        private static void LoadLook(out int fade, out int items)
+        /// <summary>The name with the present setting in words, and below it the slider between what its ends mean.</summary>
+        private static UIElement SliderRow(string name, TextBlock state, string left, Slider slider, string right)
         {
+            var head = new DockPanel();
+            DockPanel.SetDock(state, Dock.Right);
+            head.Children.Add(state);
+            head.Children.Add(Text(name, 12, Ink, true));
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
+            TextBlock low = Text(left, 11, Muted, false), high = Text(right, 11, Muted, false);
+            low.Width = 68;
+            high.Width = 36;
+            high.Margin = new Thickness(6, 0, 0, 0);
+            DockPanel.SetDock(low, Dock.Left);
+            DockPanel.SetDock(high, Dock.Right);
+            row.Children.Add(low);
+            row.Children.Add(high);
+            row.Children.Add(slider);
+            var all = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+            all.Children.Add(head);
+            all.Children.Add(row);
+            return all;
+        }
+
+        private void ShowLook()
+        {
+            _fadeRow.Visibility = _lookOpen && _actions.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+            _look.Content = _lookOpen ? "View settings \u25B4" : "View settings \u25BE";
+            _itemsState.Text = Solidity == ShowClashView.SolidTransparency ? "Solid" : Solidity.ToString(CultureInfo.InvariantCulture) + " % see-through";
+            _aroundState.Text = (_around.Value / 2).ToString("0.#", CultureInfo.CurrentCulture) + " m";
+            _fadeState.Text = Fade == ShowClashView.MaxGhost ? "Hidden" : Fade <= 2 ? "Solid" : (100 - Fade).ToString(CultureInfo.InvariantCulture) + " % visible";
+        }
+
+        /// <summary>The file holds "surroundings items open box priority"; an older one only the first ones.</summary>
+        private static void LoadLook(out int fade, out int items, out bool open, out int around, out bool byPriority)
+        {
+            open = byPriority = false;
+            around = ShowClashView.AroundMm / 500;
             fade = ShowClashView.GhostTransparency;
             items = ShowClashView.SolidTransparency;
             try
@@ -568,13 +653,17 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 int v;
                 if (int.TryParse(parts[0], out v) && v >= 2 && v <= ShowClashView.MaxGhost) { fade = v; }
                 if (parts.Length > 1 && int.TryParse(parts[1], out v) && v >= ShowClashView.SolidTransparency && v <= ShowClashView.MaxItems) { items = v; }
+                open = parts.Length > 2 && parts[2] == "1";
+                if (parts.Length > 3 && int.TryParse(parts[3], out v) && v >= 1 && v <= 30) { around = v; }
+                byPriority = parts.Length > 4 && parts[4] == "1";
             }
             catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not read: " + ex.Message); }
         }
 
         private void SaveLook()
         {
-            try { File.WriteAllText(FadeFile, Fade.ToString(CultureInfo.InvariantCulture) + " " + Solidity.ToString(CultureInfo.InvariantCulture)); }
+            try { File.WriteAllText(FadeFile, Fade.ToString(CultureInfo.InvariantCulture) + " " + Solidity.ToString(CultureInfo.InvariantCulture) + (_lookOpen ? " 1 " : " 0 ")
+                + ((int)Math.Round(_around.Value)).ToString(CultureInfo.InvariantCulture) + (_byPriority.IsChecked == true ? " 1" : " 0")); }
             catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not saved: " + ex.Message); }
         }
 

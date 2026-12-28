@@ -82,8 +82,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
         }
 
-        /// <summary>Moves the camera so that the items fill about half of the view; the direction of looking stays.</summary>
-        private static void ZoomBox(Document doc, ModelItemCollection items)
+        /// <summary>Moves the camera so that the items fill about half of the view; the direction of looking stays, but upright.</summary>
+        /// <param name="corner">Look from the corner above instead.</param>
+        private static void ZoomBox(Document doc, ModelItemCollection items, bool corner = false)
         {
             object box = LooseCall.Invoke(items, "BoundingBox");
             var min = (Point3D)LooseCall.Get(box, "Min");
@@ -93,8 +94,21 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             object larger = Activator.CreateInstance(box.GetType(), Point(min.X - more, min.Y - more, min.Z - more), Point(max.X + more, max.Y + more, max.Z + more));
             object current = LooseCall.Get(doc, "CurrentViewpoint");
             object view = LooseCall.Invoke(current, "CreateCopy");
+            Level(view, corner);
             LooseCall.Invoke(view, "ZoomBox", larger);
             LooseCall.Invoke(current, "CopyFrom", view);
+        }
+
+        /// <summary>Takes a tilt off the camera, as Clash Detective or an orbit leaves it. A help only: without it the zoom still works.</summary>
+        private static void Level(object view, bool corner)
+        {
+            try
+            {
+                Type vector = typeof(Application).Assembly.GetType("Autodesk.Navisworks.Api.Vector3D", true);
+                if (corner) { LooseCall.Invoke(view, "AlignDirection", Activator.CreateInstance(vector, 1.0, 1.0, -0.9)); }
+                LooseCall.Invoke(view, "AlignUp", Activator.CreateInstance(vector, 0.0, 0.0, 1.0));
+            }
+            catch (Exception ex) { Logger.Error("nw", "Setting the camera upright failed: " + ex.Message); }
         }
 
         private static object Point(double x, double y, double z) { return Activator.CreateInstance(typeof(Point3D), x, y, z); }
@@ -103,7 +117,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         internal string WholeModel(Document doc)
         {
             string problem = Clear();
-            try { ZoomBox(doc, Collection(new NavisModel(doc).Roots)); }
+            try { ZoomBox(doc, Collection(new NavisModel(doc).Roots), true); }
             catch (Exception ex)
             {
                 Logger.Error("nw", "Showing the whole model failed: " + ex.Message);

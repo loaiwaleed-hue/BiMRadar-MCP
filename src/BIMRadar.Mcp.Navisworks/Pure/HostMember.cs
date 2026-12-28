@@ -10,6 +10,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     {
         /// <returns>What to tell the user, or null.</returns>
         string SelectInHost(string testId, string clashId);
+        /// <summary>The clash selected in the host's own window, or null (none, a group, or not known in this version).</summary>
+        string SelectedInHost();
     }
 
     /// <summary>
@@ -79,7 +81,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             catch (ReflectionTypeLoadException ex) { return ex.Types.Where(t => t != null); }
         }
 
-        /// <summary>A static property of a type of any loaded assembly.</summary>
+        /// <summary>A static property of a type of any loaded assembly; null when there is none.</summary>
+        public static PropertyInfo Static(string type, string name)
+        {
+            return AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(type, false)).Where(t => t != null)
+                .Select(t => t.GetProperty(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)).FirstOrDefault(p => p != null);
+        }
+
+        /// <summary>Sets a static property of a type of any loaded assembly.</summary>
         public static void SetStatic(string type, string name, object value)
         {
             foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())

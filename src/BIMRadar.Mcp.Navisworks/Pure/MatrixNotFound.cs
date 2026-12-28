@@ -85,17 +85,18 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             MatrixFind find = r.Finds[element];
             if (Error(r, element) != null) { return "The search failed: " + Error(r, element); }
-            if (find.Waits)
+            if (!find.Usable)
             {
-                if (models.Any(m => m.Tabs.ContainsKey(find.WaitName))) { return "No model in the chosen files has " + find.WaitName + ". It waits for the code."; }
-                return "No model has " + find.WaitName + (find.RuleUsable ? "" : " and no category fits") + ". It waits for the code.";
+                string none = find.RuleUsable ? "The " + find.RuleWords + " has no file to search in." : "No category chosen.";
+                if (!find.Waits || !find.MentionsParameter) { return none; }
+                return none + (models.Any(m => m.Tabs.ContainsKey(find.WaitName)) ? " No model in the chosen files has " : " No model has ") + find.WaitName + ".";
             }
-            if (!find.Usable) { return "There is no way to find it: no code and no category or rule."; }
 
             List<int> asked = Enumerable.Range(0, models.Count).Where(m => find.AsksCodeIn(models[m])).ToList();
             if (asked.Count == 0)
             {
-                string name = find.RuleOnly ? null : find.WaitName;
+                // Named only when the user chose it.
+                string name = find.RuleOnly || string.IsNullOrEmpty(find.Parameter) && !find.WaitChosen ? null : find.WaitName;
                 string no = !string.IsNullOrEmpty(name) && !models.Any(m => m.Tabs.ContainsKey(name)) ? "No model has " + name + ", and the " : "The ";
                 return no + find.RuleWords + " finds nothing.";
             }
@@ -109,6 +110,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             string reason = notFilled.Count == asked.Count
                 ? "Not filled yet: none of the codes looked for is in " + names + "."
                 : find.Parameter + " is in the models, but no element has the code " + find.Code + "." + (notFilled.Count == 0 ? "" : " Not filled yet: " + names + ".");
+            if (!find.RuleUsable) { return "No category chosen. " + reason; }
             return find.RuleAppliesBesideCode ? reason + " In the other models the " + find.RuleWords + " finds nothing." : reason;
         }
 

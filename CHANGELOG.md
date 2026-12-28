@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed (tolerances set by hand are kept, #114; not yet run live)
 - Where the matrix gives no distance, an existing test keeps its tolerance. A change between hard and clearance takes the normal value of the window.
 
+### Changed (clash matrix without a parameter, #112; not yet run live)
+- Double-click or **Edit** on a line of the Matrix window opens **Choose category**: a tick list of the categories in the loaded models, a filter box and the model files; several lines can be set at once. The tab and property window is behind **Other rule**. A line without a category says "choose a category", and the parameter is only named when a model has it or you chose one.
+
 ### Added (Update Navisworks from Revit, #100; not yet run live)
 - **Update Navisworks** in the Clash matrix window and the Clashes pane in Revit: exports the NWC again over the same file and has the open Navisworks load it. No matrix, parameter or AI client needed. The old file stays when the export fails; you are asked once per model before a file is replaced.
 

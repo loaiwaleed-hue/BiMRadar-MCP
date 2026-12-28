@@ -34,7 +34,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private PanelRules<T> _rules;
         private bool _noGrid, _done;
 
+        private readonly List<T> _first = new List<T>(), _second = new List<T>();
+
         public readonly Report Report = new Report();
+        /// <summary>The element of a row, for its picture; null when not known.</summary>
+        public T ItemOf(int row, bool first) { return (first ? _first : _second)[row]; }
         /// <summary>Results that fit the filter, also those beyond the limit.</summary>
         public int Total { get; private set; }
         public int Done { get { return Report.Rows.Count; } }
@@ -51,10 +55,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             _max = maxRows;
             Report.Title = "Clash report: " + documentTitle;
             Report.Created = ClashQueries<T>.Time(now);
+            Report.State = new HistoryState { Time = now };
             foreach (ClashTestEntry test in tests)
             {
                 var part = new Part { Test = test, Entries = new List<ClashResultEntry>() };
-                foreach (ClashResultEntry r in store.Results(test))
+                var results = new List<ClashResultEntry>(store.Results(test));
+                // Every clash, before the filter: changes and totals must not depend on what is listed.
+                Report.State.Add(test, results);
+                foreach (ClashResultEntry r in results)
                 {
                     if (filter.Matches(r)) { part.Entries.Add(r); }
                 }
@@ -120,7 +128,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         {
             var row = new ReportRow
             {
-                Test = test.Name, Group = r.GroupName, Name = r.Name, Status = r.Status, AssignedTo = c.AssignedTo,
+                TestId = test.Id, Id = r.Id, Test = test.Name, Group = r.GroupName, Name = r.Name, Status = r.Status, AssignedTo = c.AssignedTo,
                 Level = (c.First == null ? null : c.First.Level) ?? (c.Second == null ? null : c.Second.Level)
             };
             if (c.DistanceMm.HasValue) { row.DistanceMm = LengthUnits.Text(c.DistanceMm.Value); }
@@ -138,6 +146,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 row.Discipline2 = Discipline(c.SecondItem);
             }
             row.Priority = Priority(c);
+            _first.Add(c.First == null ? null : c.First.Element.Item);
+            _second.Add(c.Second == null ? null : c.Second.Element.Item);
+            row.Key1 = c.First == null ? null : c.First.Element.Key;
+            row.Key2 = c.Second == null ? null : c.Second.Element.Key;
             if (!_noGrid)
             {
                 // Asked once when the host cannot say: the rest of the report does not depend on it.

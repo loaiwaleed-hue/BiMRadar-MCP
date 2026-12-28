@@ -1,0 +1,345 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using BIMRadar.Mcp.Shared;
+
+namespace BIMRadar.Mcp.Navisworks.Pure
+{
+    /// <summary>One test as it is now: how many clashes have each status, and which ids are open and closed.</summary>
+    public sealed class HistoryTest
+    {
+        public string Id, Name;
+        /// <summary>In the order of <see cref="ClashStatus.All"/>; a status nobody knows counts as Active (still open).</summary>
+        public readonly int[] Counts = new int[ClashStatus.All.Length];
+        public readonly HashSet<string> Open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> Closed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public void Add(string id, string status)
+        {
+            int at = Array.FindIndex(ClashStatus.All, s => string.Equals(s, status, StringComparison.OrdinalIgnoreCase));
+            Counts[at < 0 ? 1 : at]++;
+            if (!string.IsNullOrEmpty(id)) { (ClashSplit.IsOpen(status) ? Open : Closed).Add(id); }
+        }
+
+        public int Total { get { int n = 0; foreach (int c in Counts) { n += c; } return n; } }
+        public int OpenCount { get { return Counts[0] + Counts[1] + Counts[2]; } }
+    }
+
+    /// <summary>The tests of a report, or of the whole document, at one time.</summary>
+    public sealed class HistoryState
+    {
+        public DateTime Time;
+        public readonly List<HistoryTest> Tests = new List<HistoryTest>();
+
+        public HistoryTest Add(ClashTestEntry test, IEnumerable<ClashResultEntry> results)
+        {
+            var t = new HistoryTest { Id = test.Id, Name = test.Name };
+            foreach (ClashResultEntry r in results) { t.Add(r.Id, r.Status); }
+            Tests.Add(t);
+            return t;
+        }
+
+        public static HistoryState Read<T>(IClashStore<T> store, DateTime now) where T : class
+        {
+            var state = new HistoryState { Time = now };
+            foreach (ClashTestEntry test in store.Tests()) { state.Add(test, store.Results(test)); }
+            return state;
+        }
+    }
+
+    public sealed class TrendPoint
+    {
+        public DateTime Time;
+        public int Open, Closed;
+    }
+
+    /// <summary>What is different from the last report of all tests. All numbers come from statuses Navisworks set.</summary>
+    public sealed class ReportChanges
+    {
+        /// <summary>When the report compared with was made; null when there is nothing to compare with.</summary>
+        public DateTime? Since;
+        /// <summary>Why there is nothing to compare with.</summary>
+        public string Note;
+        public int New, Solved, Reopened, Gone;
+        /// <summary>By <see cref="Key"/>: "new", "solved" or "reopened".</summary>
+        public readonly Dictionary<string, string> Clashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>One per day, oldest first.</summary>
+        public readonly List<TrendPoint> Trend = new List<TrendPoint>();
+
+        public const string FirstReport = "First report: changes show from the next one on.";
+
+        public static string Key(string testId, string clashId) { return testId + "|" + clashId; }
+
+        /// <summary>Only the tests in <paramref name="now"/> are compared, and with <paramref name="allTests"/> also the
+        /// clashes of tests that are gone.</summary>
+        public static void Compare(HistoryState before, HistoryState now, bool allTests, ReportChanges into)
+        {
+            var used = new HashSet<HistoryTest>();
+            foreach (HistoryTest test in now.Tests)
+            {
+                HistoryTest old = before.Tests.Find(t => t.Id == test.Id && !used.Contains(t))
+                    // A test that was made again has a new id.
+                    ?? before.Tests.Find(t => string.Equals(t.Name, test.Name, StringComparison.Ordinal) && !used.Contains(t)
+                        && !now.Tests.Exists(n => n.Id == t.Id));
+                if (old != null) { used.Add(old); }
+                foreach (string id in test.Open)
+                {
+                    if (old != null && old.Open.Contains(id)) { continue; }
+                    if (old != null && old.Closed.Contains(id)) { into.Reopened++; into.Clashes[Key(test.Id, id)] = "reopened"; }
+                    else { into.New++; into.Clashes[Key(test.Id, id)] = "new"; }
+                }
+                foreach (string id in test.Closed)
+                {
+                    if (old != null && old.Closed.Contains(id)) { continue; }
+                    if (old != null && old.Open.Contains(id)) { into.Solved++; into.Clashes[Key(test.Id, id)] = "solved"; }
+                    else { into.New++; into.Clashes[Key(test.Id, id)] = "new"; }
+                }
+                if (old == null) { continue; }
+                foreach (string id in old.Open) { if (!test.Open.Contains(id) && !test.Closed.Contains(id)) { into.Gone++; } }
+                foreach (string id in old.Closed) { if (!test.Open.Contains(id) && !test.Closed.Contains(id)) { into.Gone++; } }
+            }
+            if (!allTests) { return; }
+            foreach (HistoryTest old in before.Tests)
+            {
+                if (!used.Contains(old)) { into.Gone += old.Open.Count + old.Closed.Count; }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A small history per Navisworks document, in one file: the status counts of each test, one entry per day, and the
+    /// clash ids of the last two reports of all tests. A file that cannot be read is put aside and a new one started:
+    /// it never stops a report.
+    /// </summary>
+    public sealed class ClashHistory
+    {
+        public const int MaxDays = 200;
+        private const int Version = 1;
+        private const long MaxFileBytes = 100L * 1024 * 1024;
+        private const string TimeFormat = "yyyy-MM-ddTHH:mm:ss";
+
+        private sealed class Day
+        {
+            internal DateTime Time;
+            internal readonly Dictionary<string, int[]> Tests = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        }
+
+        private sealed class Data
+        {
+            internal readonly List<Day> Days = new List<Day>();
+            /// <summary>Oldest first, at most two.</summary>
+            internal readonly List<HistoryState> Reports = new List<HistoryState>();
+        }
+
+        private readonly string _root;
+        private readonly Action<string> _log;
+
+        public ClashHistory(string root, Action<string> log = null)
+        {
+            _root = root;
+            _log = log ?? (s => { });
+        }
+
+        public static string DefaultRoot()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BIMRadar", "Mcp", "clash-history");
+        }
+
+        public string PathOf(string document) { return Path.Combine(_root, BIMRadar.Mcp.Shared.Clashes.ClashFeedStore.Hash(document) + ".json"); }
+
+        /// <summary>
+        /// The changes since the last report of all tests, and the trend. A report of all tests
+        /// (<paramref name="allTests"/>) is then remembered; a report of one test changes nothing, so that it cannot
+        /// make the next report count wrongly. How the rows are filtered plays no part.
+        /// </summary>
+        public ReportChanges Report(string document, HistoryState now, bool allTests)
+        {
+            var changes = new ReportChanges();
+            if (string.IsNullOrEmpty(document))
+            {
+                changes.Note = "No changes shown: save the Navisworks file first.";
+                return changes;
+            }
+            Data data = Load(document);
+            HistoryState last = data.Reports.Count == 0 ? null : data.Reports[data.Reports.Count - 1];
+            // The same report written again the same day (say, now with pictures) is compared like the first time.
+            bool again = last != null && last.Time.Date == now.Time.Date && Same(last, now, allTests);
+            HistoryState before = again ? (data.Reports.Count > 1 ? data.Reports[0] : null) : last;
+            if (before == null) { changes.Note = ReportChanges.FirstReport; }
+            else
+            {
+                changes.Since = before.Time;
+                ReportChanges.Compare(before, now, allTests, changes);
+            }
+
+            if (allTests)
+            {
+                if (!again)
+                {
+                    if (last != null && last.Time.Date == now.Time.Date) { data.Reports.RemoveAt(data.Reports.Count - 1); }
+                    data.Reports.Add(now);
+                    while (data.Reports.Count > 2) { data.Reports.RemoveAt(0); }
+                }
+                AddDay(data, now);
+                Save(document, data);
+            }
+            Trend(data, now, allTests, changes);
+            return changes;
+        }
+
+        /// <summary>Counts for the trend only, for example after tests were run.</summary>
+        public void RecordCounts(string document, HistoryState now)
+        {
+            if (string.IsNullOrEmpty(document)) { return; }
+            Data data = Load(document);
+            AddDay(data, now);
+            Save(document, data);
+        }
+
+        private static bool Same(HistoryState last, HistoryState now, bool allTests)
+        {
+            if (allTests && last.Tests.Count != now.Tests.Count) { return false; }
+            foreach (HistoryTest t in now.Tests)
+            {
+                HistoryTest old = last.Tests.Find(o => o.Id == t.Id);
+                if (old == null || !old.Open.SetEquals(t.Open) || !old.Closed.SetEquals(t.Closed)) { return false; }
+            }
+            return true;
+        }
+
+        private static void AddDay(Data data, HistoryState now)
+        {
+            var day = new Day { Time = now.Time };
+            foreach (HistoryTest t in now.Tests) { day.Tests[t.Id] = t.Counts; }
+            data.Days.RemoveAll(d => d.Time.Date == now.Time.Date);
+            data.Days.Add(day);
+            data.Days.Sort((a, b) => a.Time.CompareTo(b.Time));
+            while (data.Days.Count > MaxDays) { data.Days.RemoveAt(0); }
+        }
+
+        private static void Trend(Data data, HistoryState now, bool allTests, ReportChanges into)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (HistoryTest t in now.Tests) { ids.Add(t.Id); }
+            foreach (Day day in data.Days)
+            {
+                if (day.Time.Date >= now.Time.Date) { continue; }
+                var point = new TrendPoint { Time = day.Time };
+                bool any = false;
+                foreach (var test in day.Tests)
+                {
+                    if (!allTests && !ids.Contains(test.Key)) { continue; }
+                    any = true;
+                    int[] c = test.Value;
+                    point.Open += c[0] + c[1] + c[2];
+                    point.Closed += c[3] + c[4];
+                }
+                if (any) { into.Trend.Add(point); }
+            }
+            var today = new TrendPoint { Time = now.Time };
+            foreach (HistoryTest t in now.Tests)
+            {
+                today.Open += t.OpenCount;
+                today.Closed += t.Total - t.OpenCount;
+            }
+            into.Trend.Add(today);
+        }
+
+        private Data Load(string document)
+        {
+            string path = PathOf(document);
+            var data = new Data();
+            try
+            {
+                if (!File.Exists(path)) { return data; }
+                if (new FileInfo(path).Length > MaxFileBytes) { throw new InvalidDataException("the file is too large"); }
+                var root = (Dictionary<string, object>)Json.Parse(File.ReadAllText(path, Encoding.UTF8));
+                if ((long)root["version"] != Version) { throw new InvalidDataException("unknown version"); }
+                foreach (Dictionary<string, object> d in (List<object>)root["days"])
+                {
+                    var day = new Day { Time = Time(d["t"]) };
+                    foreach (var test in (Dictionary<string, object>)d["tests"])
+                    {
+                        var list = (List<object>)test.Value;
+                        var counts = new int[ClashStatus.All.Length];
+                        for (int i = 0; i < counts.Length; i++) { counts[i] = checked((int)(long)list[i]); }
+                        day.Tests[test.Key] = counts;
+                    }
+                    data.Days.Add(day);
+                }
+                foreach (Dictionary<string, object> r in (List<object>)root["reports"])
+                {
+                    var state = new HistoryState { Time = Time(r["t"]) };
+                    foreach (Dictionary<string, object> t in (List<object>)r["tests"])
+                    {
+                        var test = new HistoryTest { Id = (string)t["id"], Name = (string)t["name"] };
+                        foreach (string id in (List<object>)t["open"]) { test.Open.Add(id); }
+                        foreach (string id in (List<object>)t["closed"]) { test.Closed.Add(id); }
+                        state.Tests.Add(test);
+                    }
+                    data.Reports.Add(state);
+                }
+                return data;
+            }
+            catch (Exception ex)
+            {
+                _log("Clash history " + path + " cannot be read and is not used: " + ex.Message);
+                try
+                {
+                    File.Delete(path + ".damaged");
+                    File.Move(path, path + ".damaged");
+                }
+                catch (Exception move) { _log("Clash history: " + move.Message); }
+                return new Data();
+            }
+        }
+
+        private static DateTime Time(object text)
+        {
+            return DateTime.ParseExact((string)text, TimeFormat, CultureInfo.InvariantCulture);
+        }
+
+        private static string Time(DateTime time) { return time.ToString(TimeFormat, CultureInfo.InvariantCulture); }
+
+        /// <summary>Written beside the file first, so that it is never half written. A failure is logged only.</summary>
+        private void Save(string document, Data data)
+        {
+            var days = new List<object>();
+            foreach (Day d in data.Days)
+            {
+                var tests = new Dictionary<string, object>();
+                foreach (var t in d.Tests)
+                {
+                    var counts = new List<object>();
+                    foreach (int c in t.Value) { counts.Add(c); }
+                    tests[t.Key] = counts;
+                }
+                days.Add(new Dictionary<string, object> { { "t", Time(d.Time) }, { "tests", tests } });
+            }
+            var reports = new List<object>();
+            foreach (HistoryState r in data.Reports)
+            {
+                var tests = new List<object>();
+                foreach (HistoryTest t in r.Tests)
+                {
+                    var open = new List<object>();
+                    var closed = new List<object>();
+                    foreach (string id in t.Open) { open.Add(id); }
+                    foreach (string id in t.Closed) { closed.Add(id); }
+                    tests.Add(new Dictionary<string, object> { { "id", t.Id }, { "name", t.Name }, { "open", open }, { "closed", closed } });
+                }
+                reports.Add(new Dictionary<string, object> { { "t", Time(r.Time) }, { "tests", tests } });
+            }
+            try
+            {
+                ReportFile.Write(PathOf(document), Json.Serialize(new Dictionary<string, object>
+                {
+                    { "version", (long)Version }, { "document", document }, { "days", days }, { "reports", reports }
+                }), true);
+            }
+            catch (Exception ex) { _log("Clash history could not be saved: " + ex.Message); }
+        }
+    }
+}

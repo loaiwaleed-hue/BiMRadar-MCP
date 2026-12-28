@@ -51,7 +51,8 @@ namespace BIMRadar.Mcp.Shared
 
         /// <summary>The one session with this document open, attached; else null and why.</summary>
         /// <param name="document">Null when it is not known: then only a single window will do.</param>
-        internal HostClient Find(string document, out string why)
+        /// <param name="emptyToo">With no document given: a window with nothing open will do, a file is loaded into it next.</param>
+        internal HostClient Find(string document, out string why, bool emptyToo = false)
         {
             why = null;
             List<SessionInfo> live = SessionSelector.Of(_navisworks.LiveSessions(), _navisworks.App).OrderBy(s => s.Pid).ToList();
@@ -79,6 +80,7 @@ namespace BIMRadar.Mcp.Shared
                 }
                 catch (ServerToolException ex)
                 {
+                    keep = emptyToo && document == null && ex.Kind == CallFailure.NoDocument;
                     // Only a window that shows this file's name can be the one that did not answer.
                     busy |= ex.Kind == CallFailure.Busy
                         && (document == null || string.Equals(DocumentNames.FileName(document), session.ActiveDocTitle, StringComparison.OrdinalIgnoreCase));
@@ -90,7 +92,7 @@ namespace BIMRadar.Mcp.Shared
             foreach (HostClient c in found) { c.Close(); }
             why = found.Count > 1 ? "This file is open in " + found.Count + " Navisworks windows."
                 : busy ? "Navisworks is busy or a dialog is open there."
-                : document == null ? "No model is open in Navisworks." : "No Navisworks with BIMRadar has this file open.";
+                : document == null ? "No model is open in Navisworks." : "No Navisworks with BIMRadar has '" + DocumentNames.FileName(document) + "' open.";
             return null;
         }
 

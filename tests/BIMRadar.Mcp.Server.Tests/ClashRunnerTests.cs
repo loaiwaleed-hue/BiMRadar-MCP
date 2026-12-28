@@ -76,7 +76,7 @@ namespace BIMRadar.Mcp.Server.Tests
                 Equal("No test is new or changed. Nothing was run.", n.Run(new ClashRunChoice { OnlyChanged = true }), "none");
                 True(n.Run(new ClashRunChoice { TestId = "gone" }).Contains("no longer"), "gone");
                 n.Status.Clear();
-                True(n.Run(new ClashRunChoice()).StartsWith("There are no clash tests", StringComparison.Ordinal), "no tests");
+                True(n.Run(new ClashRunChoice()).StartsWith("Navisworks has no clash tests", StringComparison.Ordinal), "no tests");
                 Equal(0, n.Ran.Count, "nothing ran");
             });
 
@@ -121,6 +121,13 @@ namespace BIMRadar.Mcp.Server.Tests
                 string why;
                 var finder = new AnswerSender(h.Navisworks, () => false);
                 True(finder.Find(null, out why) == null && why == "Navisworks is not open.", why);
+                var empty = new Harness();
+                empty.AddNavisworks(5, "").Handler = (tool, args) => { throw new RpcException(ErrorCodes.NoDocument, "No model is open."); };
+                finder = new AnswerSender(empty.Navisworks, () => true);
+                True(finder.Find(null, out why) == null && why == "No model is open in Navisworks.", why);
+                Equal(5, finder.Find(null, out why, true).Attached.Pid, "an empty window can get the model");
+                True(finder.Find("C:\\j\\all.nwf", out why, true) == null && why.Contains("'all.nwf'"), why);
+                finder = new AnswerSender(h.Navisworks, () => false);
                 foreach (int pid in new[] { 7, 9 })
                 {
                     int p = pid;

@@ -60,7 +60,7 @@ namespace BIMRadar.Mcp.Shared
                 before = List();
                 queue = before.Where(t => choice.TestId != null ? string.Equals(t.Id, choice.TestId, StringComparison.OrdinalIgnoreCase)
                     : !choice.OnlyChanged || Same(t.Status, "New") || Same(t.Status, "Old")).ToList();
-                if (before.Count == 0) { return "There are no clash tests in Navisworks yet. Create them there first (Clashes > Matrix)."; }
+                if (before.Count == 0) { return "Navisworks has no clash tests yet, so nothing was run. Create them there with Clashes > Matrix, then run again."; }
                 if (queue.Count == 0)
                 {
                     return choice.TestId != null ? "This test is no longer in Navisworks. Nothing was run." : "No test is new or changed. Nothing was run.";

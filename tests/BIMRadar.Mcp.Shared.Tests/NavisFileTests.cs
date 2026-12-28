@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using BIMRadar.Mcp.Navisworks.Pure;
 using BIMRadar.Mcp.Shared.Recipes;
 
@@ -235,6 +236,33 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(1, ((List<object>)r["failed"]).Count, "one failed");
                 Equal(1, r["modelCount"], "one loaded");
                 Throws<RpcException>(() => Files(store, true, new CountingConfirm(), A("paths", L(b), "dry_run", false)));
+            });
+
+            Add("confirmation: while the question is open, both errors say BIMRadar waits for Yes or No", () =>
+            {
+                bool asking = false;
+                using (var queued = new ManualResetEventSlim(false))
+                using (var shown = new ManualResetEventSlim(false))
+                using (var answer = new ManualResetEventSlim(false))
+                {
+                    var host = new SerialQueue<object>(() => { queued.Set(); return RaiseResult.Accepted; }, null, "Navisworks") { AwaitingClick = () => asking };
+                    RpcException first = null;
+                    var caller = new Thread(() =>
+                    {
+                        try { host.Submit("delete", c => { asking = true; shown.Set(); answer.Wait(); return null; }, 2000); }
+                        catch (RpcException ex) { first = ex; }
+                    });
+                    var worker = new Thread(() => { queued.Wait(5000); host.Drain(null); });
+                    caller.Start();
+                    worker.Start();
+                    True(shown.Wait(5000), "question shown");
+                    RpcException second = Throws<RpcException>(() => host.Submit("read", c => null, 50));
+                    caller.Join(5000);
+                    answer.Set();
+                    worker.Join(5000);
+                    True(first.Code == ErrorCodes.Timeout && first.Message.Contains("click on Yes or No"), first.Message);
+                    True(second.Code == ErrorCodes.Busy && second.Message.Contains("click on Yes or No"), second.Message);
+                }
             });
 
             Add("recipe: the documented export_nwc then append_files example is valid and passes the path on", () =>

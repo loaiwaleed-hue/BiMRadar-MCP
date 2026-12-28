@@ -26,6 +26,7 @@ namespace BIMRadar.Mcp.Navisworks
             IntPtr created = _control.Handle; // the handle binds the control to this thread
             Logger.Info("nw", "Dispatcher control created (handle " + created + ").");
             _queue = new SerialQueue<object>(Raise, msg => Logger.Error("nw", msg), "Navisworks");
+            _queue.AwaitingClick = () => NavisWrites.DialogConfirm.Open;
         }
 
         internal long RequestsServed { get { return _queue.Served; } }
@@ -36,7 +37,9 @@ namespace BIMRadar.Mcp.Navisworks
             {
                 if (MainWindowBlocked())
                 {
-                    throw new RpcException(ErrorCodes.Busy, "Navisworks is busy (a dialog is open); close it, then retry.");
+                    throw new RpcException(ErrorCodes.Busy, NavisWrites.DialogConfirm.Open
+                        ? SerialQueue<object>.ClickNeeded("Navisworks") + " Click Yes or No, then retry."
+                        : "Navisworks is busy (a dialog is open); close it, then retry.");
                 }
                 return work();
             }, timeoutMs, runTimeoutMs);

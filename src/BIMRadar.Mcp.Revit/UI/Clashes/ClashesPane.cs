@@ -44,7 +44,9 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         /// <param name="show">Asks Revit to show a card.</param>
         /// <param name="matrix">Asks Revit to open the clash matrix window.</param>
-        internal ClashesPane(Action<ModelCard> show, Action matrix)
+        /// <param name="update">Asks Revit to export the NWC again and update Navisworks.</param>
+        /// <param name="change">Asks Revit to choose another NWC file or view.</param>
+        internal ClashesPane(Action<ModelCard> show, Action matrix, Action update, Action change)
         {
             _show = show;
             Background = Back;
@@ -71,6 +73,17 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             heading.Children.Add(codes);
             heading.Children.Add(Text("Clashes", 16, Ink, true));
             top.Children.Add(heading);
+            Button send = MakeButton("Update Navisworks", update);
+            send.Padding = new Thickness(10, 3, 10, 3);
+            send.ToolTip = "Export the NWC again over the same file and load it in the open Navisworks";
+            Button other = MakeButton("NWC file\u2026", change);
+            other.Padding = new Thickness(10, 3, 10, 3);
+            other.Margin = new Thickness(8, 0, 0, 0);
+            other.ToolTip = "Choose another NWC file or 3D view";
+            var navisworks = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            navisworks.Children.Add(send);
+            navisworks.Children.Add(other);
+            top.Children.Add(navisworks);
             top.Children.Add(_tests);
             _summary.Margin = new Thickness(0, 8, 0, 0);
             top.Children.Add(_summary);

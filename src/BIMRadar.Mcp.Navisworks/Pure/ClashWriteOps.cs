@@ -59,6 +59,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             IList<ClashTestEntry> tests = store.Tests();
             string only = ReadArgs.Text(arguments, "test", false);
             if (only != null) { tests = new[] { ClashArgs.FindTest(tests, only) }; }
+            var changed = new List<KeyValuePair<string, string>>();
+            plan.State = changed;
             foreach (var hit in ClashArgs.FindResults(store, tests, ids))
             {
                 string before = Before(store, hit.Value);
@@ -71,6 +73,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     Unchanged = IsSame(before, value),
                     State = hit.Value
                 });
+                if (!IsSame(before, value)) { changed.Add(new KeyValuePair<string, string>(hit.Key.Id, hit.Value.Id)); }
             }
         }
 
@@ -88,6 +91,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 Edit(store, (ClashResultEntry)item.State, (string)item.After);
                 changed++;
             }
+            ClashEdits.Raise((List<KeyValuePair<string, string>>)plan.State);
             return new Dictionary<string, object> { { "changed", changed } };
         }
     }

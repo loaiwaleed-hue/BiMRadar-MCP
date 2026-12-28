@@ -21,6 +21,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Timer _timer = new Timer { Interval = 120 };
         private readonly Queue<ClashTestEntry> _queue = new Queue<ClashTestEntry>();
         private readonly Func<bool> _pause;
+        /// <summary>Tests whose clashes were changed and that are not saved since.</summary>
+        private readonly HashSet<string> _changed = new HashSet<string>(StringComparer.Ordinal);
         private Document _doc;
         private Func<bool> _sameDocument;
         private ClashTestEntry _test;
@@ -34,7 +36,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         }
 
         /// <summary>The name the lists of a document are kept under; null for one that was never saved and has no title.</summary>
-        private static string Name(Document doc)
+        internal static string Name(Document doc)
         {
             return !string.IsNullOrEmpty(doc.FileName) ? doc.FileName : string.IsNullOrEmpty(doc.Title) ? null : doc.Title;
         }
@@ -54,9 +56,27 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 {
                     ids.Add(t.Id);
                     bool neverRun = !t.LastRun.HasValue && string.Equals(t.Status, "New", StringComparison.OrdinalIgnoreCase);
-                    if (!neverRun && (all || !_store.Has(name, t.Id, t.LastRun))) { _queue.Enqueue(t); }
+                    if (!neverRun && (all || _changed.Contains(t.Id) || !_store.Has(name, t.Id, t.LastRun))) { _queue.Enqueue(t); }
                 }
                 _store.Prune(name, ids);
+                if (_queue.Count > 0) { _timer.Start(); }
+            });
+        }
+
+        /// <summary>Saves these tests again after their clashes were changed; what is queued stays.</summary>
+        internal void Add(Document doc, IList<ClashTestEntry> tests, ICollection<string> ids, Func<bool> sameDocument)
+        {
+            Safe(() =>
+            {
+                if (Name(doc) == null) { return; }
+                _doc = doc;
+                _sameDocument = sameDocument;
+                foreach (ClashTestEntry t in tests)
+                {
+                    if (!ids.Contains(t.Id)) { continue; }
+                    _changed.Add(t.Id);
+                    _queue.Enqueue(t);
+                }
                 if (_queue.Count > 0) { _timer.Start(); }
             });
         }
@@ -79,6 +99,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 ClashFeed feed = ClashFeedBuilder.Build(name, test, cards, new NavisModel(doc), DateTime.UtcNow);
                 feed.Names.AddRange(NavisRules.AssignNames(doc));
                 _store.Save(feed);
+                _changed.Remove(test.Id);
             });
         }
 

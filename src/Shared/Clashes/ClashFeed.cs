@@ -189,7 +189,7 @@ namespace BIMRadar.Mcp.Shared.Clashes
         }
 
         /// <summary>A short name that is the same in every process (string.GetHashCode is not).</summary>
-        private static string Hash(string text)
+        internal static string Hash(string text)
         {
             ulong h = 14695981039346656037UL;
             foreach (byte b in Encoding.UTF8.GetBytes((text ?? "").ToUpperInvariant())) { h = unchecked((h ^ b) * 1099511628211UL); }

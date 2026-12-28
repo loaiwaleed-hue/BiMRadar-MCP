@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using BIMRadar.Mcp.Shared.Clashes;
 
 namespace BIMRadar.Mcp.Navisworks.Pure
 {
@@ -38,37 +39,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         /// <summary>"12 New, 3 Active".</summary>
-        public string StatusText
-        {
-            get
-            {
-                var parts = new List<string>();
-                foreach (string status in ClashStatus.All)
-                {
-                    int n = 0;
-                    foreach (PanelClash<T> c in Clashes) { if (string.Equals(c.Status, status, StringComparison.OrdinalIgnoreCase)) { n++; } }
-                    if (n > 0) { parts.Add(n + " " + status); }
-                }
-                return parts.Count == 0 ? "not known" : string.Join(", ", parts);
-            }
-        }
+        public string StatusText { get { return CardText.Status(Clashes.ConvertAll(c => c.Status)); } }
 
-        public string AssignedText
-        {
-            get
-            {
-                var names = new List<string>();
-                int nobody = 0;
-                foreach (PanelClash<T> c in Clashes)
-                {
-                    if (string.IsNullOrEmpty(c.AssignedTo)) { nobody++; }
-                    else if (!names.Contains(c.AssignedTo)) { names.Add(c.AssignedTo); }
-                }
-                if (names.Count == 0) { return "nobody"; }
-                string text = string.Join(", ", names.GetRange(0, Math.Min(3, names.Count))) + (names.Count > 3 ? " and others" : "");
-                return nobody > 0 ? text + " (" + nobody + " not assigned)" : text;
-            }
-        }
+        public string AssignedText { get { return CardText.Assigned(Clashes.ConvertAll(c => c.AssignedTo)); } }
 
         public IList<string> Ids
         {

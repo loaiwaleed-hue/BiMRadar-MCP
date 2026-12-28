@@ -8,7 +8,9 @@ namespace BIMRadar.Mcp.Shared.Matrix
     public static class MatrixParameter
     {
         /// <summary>Used when neither the matrix nor the user names one.</summary>
-        public const string DefaultName = "BIMRadar_Clash_Code";
+        public const string DefaultName = "Clash_Code";
+        /// <summary>The name used before; models filled with it are still found.</summary>
+        public const string OldName = "BIMRadar_Clash_Code";
 
         // Never change this value: it decides which GUID a parameter name gets, in every model already filled.
         private static readonly Guid Namespace = new Guid("6d2f7a54-0b1e-4c1c-9a7d-3f6f0f6f2c81");

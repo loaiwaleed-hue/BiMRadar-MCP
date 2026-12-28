@@ -369,24 +369,19 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// <summary>Model number, tab, property: the items of that model that have it.</summary>
         private readonly Func<int, string, string, IEnumerable<T>> _find;
         private readonly Func<T, IList<PropertyRow>> _properties;
-        private readonly HashSet<string> _codes;
-        /// <summary>Property name to the matrix codes seen in it.</summary>
-        private readonly Dictionary<string, HashSet<string>> _holds = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        private readonly CodeFinder _finder;
         private int _model, _name, _tab = -1;
 
         /// <summary>
         /// The property in which the models hold codes of the matrix, whatever its name; null when none does. Two
         /// different codes at least: one alone can be a coincidence.
         /// </summary>
-        public string Detected
-        {
-            get { return _holds.Where(h => h.Value.Count >= 2).OrderByDescending(h => h.Value.Count).ThenBy(h => h.Key, StringComparer.OrdinalIgnoreCase).Select(h => h.Key).FirstOrDefault(); }
-        }
+        public string Detected { get { return _finder.Best; } }
 
         public MatrixProbe(IList<MatrixModel> models, IEnumerable<string> names, IEnumerable<string> tabs,
             Func<int, string, string, IEnumerable<T>> find, Func<T, IList<PropertyRow>> properties, IEnumerable<string> codes = null)
         {
-            _codes = new HashSet<string>((codes ?? new string[0]).Where(c => !string.IsNullOrWhiteSpace(c)), StringComparer.OrdinalIgnoreCase);
+            _finder = new CodeFinder(codes);
             _models = models;
             _names = names.Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             _tabs = tabs.Where(t => !string.IsNullOrEmpty(t)).Distinct(StringComparer.Ordinal).ToList();
@@ -435,12 +430,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             foreach (PropertyRow row in rows)
             {
                 if (model.SourceFile == null && row.Category == "Item" && row.Name == "Source File" && !string.IsNullOrEmpty(row.Value)) { model.SourceFile = row.Value; }
-                if (row.Value != null && _codes.Contains(row.Value.Trim()))
-                {
-                    HashSet<string> held;
-                    if (!_holds.TryGetValue(row.Name, out held)) { _holds[row.Name] = held = new HashSet<string>(StringComparer.OrdinalIgnoreCase); }
-                    held.Add(row.Value.Trim());
-                }
+                _finder.See(row.Name, row.Value);
                 string name = _names.FirstOrDefault(n => string.Equals(n, row.Name, StringComparison.OrdinalIgnoreCase));
                 if (name != null && !model.Tabs.ContainsKey(name)) { model.Tabs[name] = row.Category; }
             }
@@ -571,7 +561,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         /// <summary>The parameter names a matrix's codes are expected under.</summary>
-        public static IEnumerable<string> Names(ClashMatrix matrix) { return matrix.Parameters.Concat(new[] { MatrixParameter.DefaultName }); }
+        public static IEnumerable<string> Names(ClashMatrix matrix) { return matrix.Parameters.Concat(new[] { MatrixParameter.DefaultName, MatrixParameter.OldName }); }
 
         /// <param name="models">The loaded model files, as <see cref="MatrixProbe{T}"/> found them.</param>
         public static List<MatrixFind> For(ClashMatrix matrix, IList<MatrixModel> models)

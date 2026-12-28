@@ -87,6 +87,34 @@ namespace BIMRadar.Mcp.Revit.Matrix
             return rows.Values.OrderBy(r => r.Category).ThenBy(r => r.Family).ThenBy(r => r.Type).ThenBy(r => r.System).ToList();
         }
 
+        /// <summary>The project parameter that already holds codes of this matrix, whatever its name; null when none does.</summary>
+        internal static string Detect(Document doc, ClashMatrix matrix)
+        {
+            const int most = 4000;
+            var finder = new CodeFinder(matrix.Elements.Select(e => e.Code));
+            if (!finder.HasCodes) { return null; }
+            var names = new List<Definition>();
+            DefinitionBindingMapIterator bindings = doc.ParameterBindings.ForwardIterator();
+            while (bindings.MoveNext())
+            {
+                if (bindings.Key != null && IsText(bindings.Key)) { names.Add(bindings.Key); }
+            }
+            if (names.Count == 0) { return null; }
+            Action<Element> look = e =>
+            {
+                foreach (Definition d in names)
+                {
+                    Parameter p = e.get_Parameter(d);
+                    if (p != null && p.StorageType == StorageType.String) { finder.See(d.Name, p.AsString()); }
+                }
+            };
+            foreach (Element type in new FilteredElementCollector(doc).WhereElementIsElementType()) { if (type.Category != null) { look(type); } }
+            // Instances spread over the model: a big one has too many to read them all.
+            List<Element> all = new FilteredElementCollector(doc).WhereElementIsNotElementType().Where(e => e.Category != null && e.Category.CategoryType == CategoryType.Model).ToList();
+            for (int i = 0; i < all.Count; i += Math.Max(1, all.Count / most)) { look(all[i]); }
+            return finder.Best;
+        }
+
         /// <summary>Whether the model's parameter of this name can hold the codes.</summary>
         internal static CheckParameter State(Document doc, string name)
         {
@@ -396,7 +424,7 @@ namespace BIMRadar.Mcp.Revit.Matrix
                 {
                     GUID = guid, Description = "Code of the clash matrix, used by the search sets in Navisworks."
                 };
-                Definition made = file.Groups.Create("BIMRadar").Definitions.Create(options);
+                Definition made = file.Groups.Create("Clash").Definitions.Create(options);
                 if (!Put(doc, made, fresh)) { throw new InvalidOperationException("Revit did not accept the parameter '" + _parameter + "'."); }
             }
             finally

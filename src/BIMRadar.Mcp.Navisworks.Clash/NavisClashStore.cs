@@ -14,7 +14,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
     /// The only code that touches the Clash API (assumptions: docs/verification/N1c.md). Edits go through
     /// DocumentClashTests and items are looked up again after every edit. Main thread only.
     /// </summary>
-    internal sealed class NavisClashStore : IClashTestStore<ModelItem>, IClashSides<ModelItem>, IClashTestStates, IClashTestRemover
+    internal sealed class NavisClashStore : IClashTestStore<ModelItem>, IClashSides<ModelItem>, IClashTestStates, IClashTestRemover, IClashSelect
     {
         private const string TestPrefix = "test:";
         private const string ResultPrefix = "result:";
@@ -145,6 +145,21 @@ namespace BIMRadar.Mcp.Navisworks.Clash
         {
             int index;
             Data.TestsRunTest(FindTest(test.Id, out index));
+        }
+
+        public string SelectInHost(string testId, string clashId)
+        {
+            foreach (ClashTestEntry t in Tests())
+            {
+                if (!string.Equals(t.Id, testId, StringComparison.OrdinalIgnoreCase)) { continue; }
+                foreach (ClashResultEntry r in Results(t))
+                {
+                    if (!string.Equals(r.Id, clashId, StringComparison.OrdinalIgnoreCase)) { continue; }
+                    int index;
+                    return ClashDetectiveLink.Select(FindTest(t.Id, out index), Read(r));
+                }
+            }
+            return null;
         }
 
         public void SetStatus(ClashResultEntry entry, string status)

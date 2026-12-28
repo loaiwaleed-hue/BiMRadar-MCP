@@ -206,7 +206,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             if (app.ActiveUIDocument == null) { return "No model is open."; }
             Tell(app.ActiveUIDocument.Document);
             List<object> first = show.First, second = show.Second;
-            var args = new Dictionary<string, object> { { "dry_run", false }, { "surroundings", (long)show.Surroundings } };
+            var args = new Dictionary<string, object> { { "dry_run", false }, { "surroundings", (long)show.Surroundings }, { "items", (long)show.Items } };
             if (first.Count > 0) { args["item1"] = first; }
             if (second.Count > 0) { args["item2"] = second; }
             if (show.Everything) { args["whole_box"] = true; }

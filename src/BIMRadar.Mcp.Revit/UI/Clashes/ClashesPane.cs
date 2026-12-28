@@ -24,6 +24,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         internal bool Everything;
         /// <summary>How clear the rest is, in percent.</summary>
         internal int Surroundings;
+        /// <summary>How see-through the clashing elements are, in percent.</summary>
+        internal int Items;
         /// <summary>A sentence to say when it is shown.</summary>
         internal string Said;
     }
@@ -60,9 +62,10 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private SearchText _words = new SearchText("");
         private ClashShow _last;
         private readonly WrapPanel _actions;
-        private readonly DockPanel _fadeRow;
+        private readonly StackPanel _fadeRow;
         /// <summary>Left: hardly there; right: solid.</summary>
         private readonly Slider _fade = new Slider { Minimum = 100 - ShowClashView.MaxGhost, Maximum = 98, SmallChange = 2, LargeChange = 10 };
+        private readonly Slider _items = new Slider { Minimum = 100 - ShowClashView.MaxItems, Maximum = 100 - ShowClashView.SolidTransparency, SmallChange = 2, LargeChange = 10 };
         private readonly DispatcherTimer _fadeWait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         /// <summary>Cards with an element that is not in the model any more, and which item it is.</summary>
         private Dictionary<string, string> _gone = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -181,13 +184,13 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             actions.Children.Add(_report);
             _actions = actions;
             top.Children.Add(actions);
-            _fadeRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0), ToolTip = "How strongly everything around the clash is shown" };
-            TextBlock fade = Text("Surroundings", 12, Muted, false);
-            fade.Margin = new Thickness(0, 0, 8, 0);
-            DockPanel.SetDock(fade, Dock.Left);
-            _fadeRow.Children.Add(fade);
-            _fade.Value = 100 - LoadFade();
-            _fadeRow.Children.Add(_fade);
+            _fadeRow = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            int fade, items;
+            LoadLook(out fade, out items);
+            _fade.Value = 100 - fade;
+            _items.Value = 100 - items;
+            _fadeRow.Children.Add(SliderRow("Clash elements", _items, "Left: see-through. Right: solid."));
+            _fadeRow.Children.Add(SliderRow("Surroundings", _fade, "Everything around the clash. Left: hardly there. Right: solid."));
             top.Children.Add(_fadeRow);
             var bottom = new StackPanel();
             bottom.Children.Add(_note);
@@ -205,15 +208,18 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Content = all;
 
             _tests.SelectionChanged += (s, e) => { if (!_filling) { Safe(TestChosen); } };
-            _fade.ValueChanged += (s, e) =>
+            foreach (Slider slider in new[] { _fade, _items })
             {
-                _fadeWait.Stop(); // once, when the slider rests
-                _fadeWait.Start();
-            };
+                slider.ValueChanged += (s, e) =>
+                {
+                    _fadeWait.Stop(); // once, when the slider rests
+                    _fadeWait.Start();
+                };
+            }
             _fadeWait.Tick += (s, e) => Safe(() =>
             {
                 _fadeWait.Stop();
-                SaveFade();
+                SaveLook();
                 if (_last != null) { Show(_last); }
             });
             _search.TextChanged += (s, e) => Safe(() =>
@@ -478,6 +484,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private void Show(ClashShow show)
         {
             show.Surroundings = Fade;
+            show.Items = Solidity;
             _last = show;
             _note.Text = "Opening\u2026";
             _show(show);
@@ -536,20 +543,38 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BIMRadar", "Mcp", "clash-view.txt"); }
         }
 
-        private static int LoadFade()
+        private int Solidity { get { return Math.Max(ShowClashView.SolidTransparency, Math.Min(ShowClashView.MaxItems, 100 - (int)Math.Round(_items.Value))); } }
+
+        private static UIElement SliderRow(string name, Slider slider, string tip)
         {
-            try
-            {
-                int v;
-                if (File.Exists(FadeFile) && int.TryParse(File.ReadAllText(FadeFile).Trim(), out v) && v >= 2 && v <= ShowClashView.MaxGhost) { return v; }
-            }
-            catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not read: " + ex.Message); }
-            return ShowClashView.GhostTransparency;
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4), ToolTip = tip };
+            TextBlock label = Text(name, 12, Muted, false);
+            label.Width = 92;
+            DockPanel.SetDock(label, Dock.Left);
+            row.Children.Add(label);
+            row.Children.Add(slider);
+            return row;
         }
 
-        private void SaveFade()
+        /// <summary>The file holds "surroundings items"; an older one only the first.</summary>
+        private static void LoadLook(out int fade, out int items)
         {
-            try { File.WriteAllText(FadeFile, Fade.ToString(CultureInfo.InvariantCulture)); }
+            fade = ShowClashView.GhostTransparency;
+            items = ShowClashView.SolidTransparency;
+            try
+            {
+                if (!File.Exists(FadeFile)) { return; }
+                string[] parts = File.ReadAllText(FadeFile).Trim().Split(' ');
+                int v;
+                if (int.TryParse(parts[0], out v) && v >= 2 && v <= ShowClashView.MaxGhost) { fade = v; }
+                if (parts.Length > 1 && int.TryParse(parts[1], out v) && v >= ShowClashView.SolidTransparency && v <= ShowClashView.MaxItems) { items = v; }
+            }
+            catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not read: " + ex.Message); }
+        }
+
+        private void SaveLook()
+        {
+            try { File.WriteAllText(FadeFile, Fade.ToString(CultureInfo.InvariantCulture) + " " + Solidity.ToString(CultureInfo.InvariantCulture)); }
             catch (Exception ex) { Logger.Error(Host.LastRoute, "Clash view setting not saved: " + ex.Message); }
         }
 

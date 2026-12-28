@@ -77,6 +77,43 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("B,A", string.Join(",", o.Tests.Select(t => t.Name)), "tests");
             });
 
+            Add("members of the host's windows: hidden, on an interface, or an extension; a missing one is said", () =>
+            {
+                var w = new HostWindow();
+                HostMember.Set(w, "Current", "a");
+                Equal("a", HostMember.Get(w, "Current"), "explicit interface");
+                Equal("hidden", HostMember.Get(w, "Inner"), "not public");
+                Equal("found x", HostMember.Call(w, "Look", "x"), "method");
+                Equal("ext x", HostMember.Call(w, "LookFrom", "x"), "extension");
+                HostMember.SetStatic("BIMRadar.Mcp.Shared.Tests.HostWindow", "Issue", "i");
+                Equal("i", HostWindow.Issue, "static");
+                Throws<MissingMemberException>(() => HostMember.Get(w, "Nothing"));
+                Throws<MissingMemberException>(() => HostMember.SetStatic("No.Such", "Issue", null));
+            });
+
+            Add("matrix probe: the property that holds the codes is found by its values; one code alone is a coincidence", () =>
+            {
+                Func<string[], string> detected = values =>
+                {
+                    var probe = new MatrixProbe<int>(Loaded("a.nwc"), new[] { "X" }, new[] { "Element" },
+                        (model, tab, property) => property == "Category" ? Enumerable.Range(0, 1000) : new int[0],
+                        i => new List<PropertyRow> { new PropertyRow("Revit Type", "Own Code", i < 900 ? "" : values[i / 3 % values.Length], false), new PropertyRow("Item", "Name", "AA.01", false) },
+                        new[] { "AA.01", "AA.02", null });
+                    while (probe.Step()) { }
+                    return probe.Detected;
+                };
+                Equal("Own Code", detected(new[] { "aa.01", "AA.02 ", "ZZ" }), "found late in the model");
+                Equal(null, detected(new[] { "AA.01" }), "only one code");
+            });
+
+            Add("matrix names written together: split at capitals", () =>
+            {
+                var m = new BIMRadar.Mcp.Shared.Matrix.ClashMatrix();
+                foreach (string n in new[] { "MechanicalEquipment", "PressurizedPipes", "GravityPipes", "SanitaryFittings-Fixtures", "Caseworks-FixedFurniture" }) { m.Elements.Add(new BIMRadar.Mcp.Shared.Matrix.MatrixElement { Label = n, Name = n }); }
+                var matcher = new BIMRadar.Mcp.Shared.Matrix.MatrixMatcher(m);
+                Equal("0,-1,3,4", string.Join(",", new[] { "Mechanical Equipment", "Pipes", "Plumbing Fixtures", "Casework" }.Select(c => matcher.Suggest(c))), "suggested; pipes fit two");
+            });
+
             Add("priorities: used ones are those of a rule or of a test that is there", () =>
             {
                 var r = new ClashRuleSet();
@@ -87,5 +124,20 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal("A,R", string.Join(",", r.UsedPriorities(new[] { "HERE" }).OrderBy(x => x)), "used");
             });
         }
+    }
+
+    internal interface IHostWindow { string Current { get; set; } }
+
+    internal sealed class HostWindow : IHostWindow
+    {
+        string IHostWindow.Current { get; set; }
+        private string Inner { get { return "hidden"; } }
+        internal static string Issue { get; set; }
+        internal string Look(string s) { return "found " + s; }
+    }
+
+    internal static class HostWindowExtensions
+    {
+        internal static string LookFrom(this IHostWindow w, string s) { return "ext " + s; }
     }
 }

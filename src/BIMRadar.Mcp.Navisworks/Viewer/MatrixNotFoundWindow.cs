@@ -20,8 +20,21 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly TextBox _reason = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
         private readonly ListBox _tests = new ListBox { HorizontalScrollbar = true, IntegralHeight = false };
 
-        internal MatrixNotFoundWindow(float scale, MatrixNotFound found, string matrixFile)
+        private readonly ComboBox _category = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems, MaxDropDownItems = 20 };
+        private readonly Button _use = new Button { Text = "Use" };
+        private readonly Timer _wait = new Timer { Interval = 300 };
+        private readonly Action<int, string> _choose;
+        private readonly Func<int, string> _outcome;
+        /// <summary>Lines that got a category and are still being counted.</summary>
+        private readonly System.Collections.Generic.HashSet<int> _counting = new System.Collections.Generic.HashSet<int>();
+
+        /// <param name="choose">Gives a matrix element (by number) this category.</param>
+        /// <param name="outcome">What that element finds now; null while it is counted.</param>
+        internal MatrixNotFoundWindow(float scale, MatrixNotFound found, string matrixFile, System.Collections.Generic.IEnumerable<string> categories,
+            Action<int, string> choose, Func<int, string> outcome)
         {
+            _choose = choose;
+            _outcome = outcome;
             _found = found;
             _matrixFile = matrixFile;
             Func<int, int> px = v => (int)Math.Round(v * scale);
@@ -44,7 +57,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 _list.Items.Add(new ListViewItem(new[] { line.Element, line.Reason, line.Tests.Count.ToString(CultureInfo.InvariantCulture) }) { ToolTipText = line.Reason });
             }
             _reason.SetBounds(px(10), px(328), px(860), px(50));
-            _tests.SetBounds(px(10), px(386), px(860), px(164));
+            var pick = new Label { Text = "Category for the selected element", TextAlign = ContentAlignment.MiddleLeft };
+            pick.SetBounds(px(10), px(386), px(210), px(26));
+            _category.SetBounds(px(224), px(386), px(380), px(26));
+            _category.Items.AddRange(categories.OrderBy(c => c, StringComparer.OrdinalIgnoreCase).Cast<object>().ToArray());
+            _use.SetBounds(px(612), px(385), px(80), px(27));
+            _use.Click += (s, e) => Guard(UseCategory);
+            _category.Enabled = _use.Enabled = false;
+            _wait.Tick += (s, e) => Guard(ShowOutcomes);
+            _tests.SetBounds(px(10), px(420), px(860), px(130));
             _list.SelectedIndexChanged += (s, e) => Guard(ShowSelected);
 
             var save = new Button { Text = "Save to Excel\u2026" };
@@ -53,17 +74,58 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             var close = new Button { Text = "Close", DialogResult = DialogResult.Cancel };
             close.SetBounds(px(775), px(560), px(95), px(30));
             CancelButton = close;
-            Controls.AddRange(new Control[] { totals, _list, _reason, _tests, save, close });
+            Controls.AddRange(new Control[] { totals, _list, _reason, pick, _category, _use, _tests, save, close });
         }
 
         private void ShowSelected()
         {
             _tests.Items.Clear();
             _reason.Text = "";
+            _category.Enabled = _use.Enabled = _list.SelectedIndices.Count > 0;
             if (_list.SelectedIndices.Count == 0) { return; }
             MatrixNotFoundLine line = _found.Lines[_list.SelectedIndices[0]];
-            _reason.Text = line.Reason;
+            _reason.Text = _list.SelectedItems[0].SubItems[1].Text;
             _tests.Items.AddRange(line.Tests.Select(t => (object)t.Name).ToArray());
+        }
+
+        private void UseCategory()
+        {
+            if (_list.SelectedIndices.Count == 0) { return; }
+            string name = _category.Items.Cast<string>().FirstOrDefault(c => string.Equals(c, _category.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (name == null)
+            {
+                MessageBox.Show(this, "Choose a category from the list.", Caption);
+                return;
+            }
+            int row = _list.SelectedIndices[0];
+            _choose(_found.Lines[row].Index, name);
+            _counting.Add(row);
+            Say(row, name + " chosen; counting\u2026");
+            _wait.Start();
+        }
+
+        private void Say(int row, string text)
+        {
+            _list.Items[row].SubItems[1].Text = _list.Items[row].ToolTipText = text;
+            if (_list.SelectedIndices.Count > 0 && _list.SelectedIndices[0] == row) { _reason.Text = text; }
+        }
+
+        private void ShowOutcomes()
+        {
+            foreach (int row in _counting.ToList())
+            {
+                string text = _outcome(_found.Lines[row].Index);
+                if (text == null) { continue; }
+                _counting.Remove(row);
+                Say(row, text);
+            }
+            if (_counting.Count == 0) { _wait.Stop(); }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { _wait.Dispose(); }
+            base.Dispose(disposing);
         }
 
         private void Save()

@@ -5,10 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (clash matrix)
+- The parameter that holds the matrix codes is found by its values, whatever its name.
+- Names written together, such as MechanicalEquipment, get their category suggested.
+- **Not found**: a category can be picked from a list for each element, with the number it finds.
+
+### Added (Clash Detective follows; not yet run live)
+- A click on a card in the Navisworks panel also selects its test and its first clash in Clash Detective, when that window is open and has no filter.
+
 ### Fixed after the first live use (3D view)
 - Navisworks: a clicked card is zoomed to by its box; before, the camera could stay far away and the view was empty. Hidden elements are said.
 - Navisworks: **Show all** shows all clashes of the test in red and green; **Reset view** takes the colours off and shows the whole model.
-- Revit: a slider for how faint everything around the clash is; it is remembered.
+- Revit: two sliders, for how solid the clash elements are and how faint everything around them is; both are remembered.
 
 ### Changed (report dashboard, second round, #130; not yet run live)
 - Clash report: a tile per status; new and open per week with a week filter; clash type (clearance with its distance) by priority; rings for status and discipline pair; a sortable table of all tests with totals, also those without clashes.

@@ -17,6 +17,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     /// <summary>One element that finds nothing.</summary>
     public sealed class MatrixNotFoundLine
     {
+        /// <summary>Its number in the matrix.</summary>
+        public int Index;
         public string Element;
         public string Discipline;
         public string Code;
@@ -61,7 +63,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 if (!empty(i)) { continue; }
                 MatrixElement e = r.Matrix.Elements[i];
-                var line = new MatrixNotFoundLine { Element = e.Label, Discipline = e.Discipline, Code = e.Value, Reason = Reason(r, i, models, unfilled) };
+                var line = new MatrixNotFoundLine { Index = i, Element = e.Label, Discipline = e.Discipline, Code = e.Value, Reason = Reason(r, i, models, unfilled) };
                 foreach (MatrixTest t in r.Matrix.Tests.Where(t => t.A == i || t.B == i))
                 {
                     string side = empty(t.A) && empty(t.B) ? "both" : empty(t.A) ? "A: " + r.Matrix.Elements[t.A].Label : "B: " + r.Matrix.Elements[t.B].Label;

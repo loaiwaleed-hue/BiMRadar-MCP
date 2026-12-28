@@ -30,6 +30,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     if (t.ItemSource != null && !element.Sources.Contains(t.ItemSource)) { element.Sources.Add(t.ItemSource); }
                     card.Elements.Add(element);
                 }
+                foreach (PanelClash<T> c in group.Clashes)
+                {
+                    card.Items.Add(new FeedClash { Id = c.Id, Name = c.Name, Status = c.Status, Assigned = c.AssignedTo ?? "" });
+                }
                 feed.Cards.Add(card);
             }
             return feed;

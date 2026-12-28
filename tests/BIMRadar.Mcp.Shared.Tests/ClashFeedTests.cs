@@ -44,7 +44,12 @@ namespace BIMRadar.Mcp.Shared.Tests
                 var test = new ClashTestEntry { Id = "t1", Name = "Test 1", LastRun = new DateTime(2026, 12, 27, 14, 50, 18) };
 
                 ClashFeed made = ClashFeedBuilder.Build(@"C:\j\all.nwf", test, cards, model, new DateTime(2026, 12, 27, 11, 51, 0));
+                made.Names.Add("Structure");
                 ClashFeed f = ClashFeed.FromJson(made.ToJson());
+                Equal("Structure", string.Join(",", f.Names), "names to assign to");
+                Equal(3, f.Cards[0].Items.Count, "single clashes");
+                Equal(string.Join("|", cards[0].Clashes.Select(x => x.Id + x.Name + x.Status + x.AssignedTo)),
+                    string.Join("|", f.Cards[0].Items.Select(x => x.Id + x.Name + x.Status + x.Assigned)), "what each clash says");
                 Equal(test.LastRun.Value, f.LastRun.Value, "last run");
                 FeedCard c = f.Cards.Single();
                 Equal(3, c.Clashes, "count");

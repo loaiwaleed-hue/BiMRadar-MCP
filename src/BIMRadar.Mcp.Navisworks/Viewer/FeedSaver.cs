@@ -75,7 +75,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Safe(() =>
             {
                 string name = Name(doc);
-                if (name != null) { _store.Save(ClashFeedBuilder.Build(name, test, cards, new NavisModel(doc), DateTime.UtcNow)); }
+                if (name == null) { return; }
+                ClashFeed feed = ClashFeedBuilder.Build(name, test, cards, new NavisModel(doc), DateTime.UtcNow);
+                feed.Names.AddRange(NavisRules.AssignNames(doc));
+                _store.Save(feed);
             });
         }
 

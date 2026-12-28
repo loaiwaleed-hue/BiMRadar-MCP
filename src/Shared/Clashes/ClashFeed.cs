@@ -18,6 +18,17 @@ namespace BIMRadar.Mcp.Shared.Clashes
         public List<string> Sources = new List<string>();
     }
 
+    /// <summary>One clash of a card as it was when the list was saved: enough to answer it from Revit.</summary>
+    public sealed class FeedClash
+    {
+        /// <summary>The id Navisworks keeps for the clash.</summary>
+        public string Id;
+        public string Name;
+        public string Status;
+        /// <summary>"" when nobody.</summary>
+        public string Assigned;
+    }
+
     /// <summary>One card as the Navisworks panel shows it, as plain data.</summary>
     public sealed class FeedCard
     {
@@ -37,6 +48,8 @@ namespace BIMRadar.Mcp.Shared.Clashes
         public double[] MinMm;
         public double[] MaxMm;
         public List<FeedElement> Elements = new List<FeedElement>();
+        /// <summary>The single clashes; empty in a list saved by an older version.</summary>
+        public List<FeedClash> Items = new List<FeedClash>();
     }
 
     /// <summary>The open clashes of one test, saved by the Navisworks panel for the Revit panel.</summary>
@@ -47,6 +60,8 @@ namespace BIMRadar.Mcp.Shared.Clashes
         public string Test;
         public DateTime? LastRun;
         public DateTime SavedUtc;
+        /// <summary>Who a clash can be assigned to: the project's departments and saved names. Empty in an older list.</summary>
+        public List<string> Names = new List<string>();
         public List<FeedCard> Cards = new List<FeedCard>();
 
         private const int Format = 1;
@@ -78,14 +93,20 @@ namespace BIMRadar.Mcp.Shared.Clashes
                 {
                     { "key", c.Key }, { "title", c.Title }, { "subtitle", c.Subtitle }, { "priority", c.Priority }, { "color", c.PriorityColor },
                     { "depth", c.Depth }, { "status", c.Status }, { "assigned", c.Assigned }, { "first", c.FirstNames }, { "second", c.SecondNames },
-                    { "clashes", c.Clashes }, { "min", Numbers(c.MinMm) }, { "max", Numbers(c.MaxMm) }, { "elements", elements }
+                    { "clashes", c.Clashes }, { "min", Numbers(c.MinMm) }, { "max", Numbers(c.MaxMm) }, { "elements", elements },
+                    {
+                        "items", c.Items.Select(i => (object)new Dictionary<string, object>
+                        {
+                            { "id", i.Id }, { "name", i.Name }, { "status", i.Status }, { "assigned", i.Assigned }
+                        }).ToList()
+                    }
                 });
             }
             return Json.Serialize(new Dictionary<string, object>
             {
                 { "format", Format }, { "document", Document }, { "testId", TestId }, { "test", Test },
                 { "lastRun", LastRun.HasValue ? LastRun.Value.ToString("s", CultureInfo.InvariantCulture) : null },
-                { "savedUtc", SavedUtc.ToString("s", CultureInfo.InvariantCulture) }, { "sources", sources }, { "cards", cards }
+                { "savedUtc", SavedUtc.ToString("s", CultureInfo.InvariantCulture) }, { "names", Names.Select(n => (object)n).ToList() }, { "sources", sources }, { "cards", cards }
             });
         }
 
@@ -99,6 +120,7 @@ namespace BIMRadar.Mcp.Shared.Clashes
             var feed = new ClashFeed { Document = Text(d, "document"), TestId = Text(d, "testId"), Test = Text(d, "test") };
             if (DateTime.TryParse(Text(d, "lastRun"), CultureInfo.InvariantCulture, DateTimeStyles.None, out time)) { feed.LastRun = time; }
             if (DateTime.TryParse(Text(d, "savedUtc"), CultureInfo.InvariantCulture, DateTimeStyles.None, out time)) { feed.SavedUtc = time; }
+            feed.Names.AddRange(Items(d, "names").OfType<string>());
             foreach (Dictionary<string, object> c in Items(d, "cards").OfType<Dictionary<string, object>>())
             {
                 var card = new FeedCard
@@ -116,6 +138,10 @@ namespace BIMRadar.Mcp.Shared.Clashes
                         if (i >= 0 && i < names.Count) { element.Sources.Add(names[(int)i] as string); }
                     }
                     card.Elements.Add(element);
+                }
+                foreach (Dictionary<string, object> i in Items(c, "items").OfType<Dictionary<string, object>>())
+                {
+                    card.Items.Add(new FeedClash { Id = Text(i, "id"), Name = Text(i, "name"), Status = Text(i, "status"), Assigned = Text(i, "assigned") });
                 }
                 feed.Cards.Add(card);
             }

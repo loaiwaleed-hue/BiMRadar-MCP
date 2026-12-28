@@ -15,6 +15,9 @@ namespace BIMRadar.Mcp.Navisworks
         /// <summary>The disciplines of the models live in the same places as the rules, in a file of their own.</summary>
         internal static DisciplineStore DisciplinesFor(Document doc) { return new DisciplineStore(Places(doc)); }
 
+        /// <summary>Who a clash can be assigned to: offered in the panel here and, through the clash list, in Revit.</summary>
+        internal static List<string> AssignNames(Document doc) { return DisciplinesFor(doc).Load().Map.Names(); }
+
         internal static ClashRulesPlaces Places(Document doc)
         {
             McpSettings settings = new SettingsStore(SettingsStore.DefaultPath()).Load();

@@ -90,7 +90,7 @@ namespace BIMRadar.Mcp.Revit.Matrix
         /// <summary>The project parameter that already holds codes of this matrix, whatever its name; null when none does.</summary>
         internal static string Detect(Document doc, ClashMatrix matrix)
         {
-            const int most = 4000;
+            const int most = 1500;
             var finder = new CodeFinder(matrix.Elements.Select(e => e.Code));
             if (!finder.HasCodes) { return null; }
             var names = new List<Definition>();
@@ -108,10 +108,15 @@ namespace BIMRadar.Mcp.Revit.Matrix
                     if (p != null && p.StorageType == StorageType.String) { finder.See(d.Name, p.AsString()); }
                 }
             };
-            foreach (Element type in new FilteredElementCollector(doc).WhereElementIsElementType()) { if (type.Category != null) { look(type); } }
-            // Instances spread over the model: a big one has too many to read them all.
             List<Element> all = new FilteredElementCollector(doc).WhereElementIsNotElementType().Where(e => e.Category != null && e.Category.CategoryType == CategoryType.Model).ToList();
-            for (int i = 0; i < all.Count; i += Math.Max(1, all.Count / most)) { look(all[i]); }
+            // Only the types that are used: a model can hold many thousands more.
+            foreach (ElementId id in all.Select(e => e.GetTypeId()).Where(Ids.IsSet).Distinct().Take(most))
+            {
+                Element type = doc.GetElement(id);
+                if (type != null) { look(type); }
+            }
+            // Instances spread over the model: a big one has too many to read them all.
+            for (int i = 0; i < all.Count; i += Math.Max(1, all.Count / 500)) { look(all[i]); }
             return finder.Best;
         }
 

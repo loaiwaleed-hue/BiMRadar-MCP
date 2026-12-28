@@ -11,9 +11,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <button id='m_prev' type='button' class='btn' aria-label='Previous clash'>&#8249;</button><button id='m_next' type='button' class='btn' aria-label='Next clash'>&#8250;</button>
 <button id='m_big' type='button' class='btn'>Full page</button><button id='m_close' type='button' class='btn' aria-label='Close the 3D model'>&#10005;</button></div>
 <div id='m_who'></div>
-<div id='m_stage'><canvas id='m_canvas' tabindex='0' aria-label='3D view: drag to turn, right mouse button or Shift to move, wheel to zoom'></canvas><p id='m_say' role='status'></p></div>
+<div id='m_stage'><canvas id='m_canvas' tabindex='0' aria-label='3D view: drag to turn, right mouse button or Shift to move, wheel to zoom'></canvas><div id='m_zones'></div><div id='m_key' class='heat-key' hidden><span>few</span><i></i><span id='m_most'>many clashes</span></div><p id='m_say' role='status'></p></div>
 <div class='m3-bar m3-low'><label>Everything else <input id='m_rest' type='range' min='0' max='100' value='12' aria-label='Everything else, from hidden to solid'></label>
-<button id='m_all' type='button' class='btn'>Whole model</button><button id='m_back' type='button' class='btn'>Back to the clash</button>
+<button id='m_heat' type='button' class='btn' aria-pressed='false'>Heatmap</button><button id='m_all' type='button' class='btn'>Whole model</button><button id='m_back' type='button' class='btn'>Back to the clash</button>
 <span class='muted'>Drag: turn. Right button or Shift: move. Wheel: zoom.</span></div>
 </aside>
 ";
@@ -32,6 +32,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 #m_stage{position:relative;flex:1;min-height:0;background:var(--page)}
 #m_canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
 #m_canvas:active{cursor:grabbing}
+#m_zones button{position:absolute;transform:translate(-50%,-160%);font:inherit;font-size:12px;font-weight:600;color:#fff;border:1.5px solid rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(0,0,0,.5);text-shadow:0 1px 2px rgba(0,0,0,.6);border-radius:12px;padding:2px 9px;cursor:pointer;white-space:nowrap}
+#m_zones button::after{content:'';position:absolute;left:50%;top:100%;width:1.5px;height:13px;background:rgba(255,255,255,.85)}
+#m_zones button:hover,#m_zones button.on{outline:2px solid var(--accent);outline-offset:1px}
+#m_key{position:absolute;left:14px;bottom:10px;margin:0;pointer-events:none;background:var(--card);padding:4px 10px;border-radius:8px}
 #m_say{position:absolute;left:14px;right:14px;top:12px;margin:0;color:var(--muted);pointer-events:none}
 body.with3d header,body.with3d main{margin-right:44vw}
 body.with3d.big3d #m3{width:100vw}
@@ -92,8 +96,45 @@ function show3d(r, opener) {
   unpack().then(function (glb) {
     scene = viewer3d($('m_canvas'), glb);
     $('m_say').textContent = '';
+    if (heatOn) { refresh3d(); }
     scene.look(seen);
   }).catch(function (e) { $('m_say').textContent = 'The 3D model cannot be shown here: ' + (e && e.message ? e.message : e) + ' Try the newest Edge or Chrome.'; });
+}
+var heatOn = false;
+function heat3d(on, opener) {
+  heatOn = on;
+  $('m_heat').classList.toggle('on', on);
+  $('m_heat').setAttribute('aria-pressed', on ? 'true' : 'false');
+  if (on) { show3d(null, opener); }
+  refresh3d();
+}
+// The heatmap in the building and the counts on its worst zones follow the filters.
+function refresh3d() {
+  if (!scene) { return; }
+  $('m_zones').textContent = '';
+  $('m_key').hidden = !heatOn;
+  if (!heatOn) { scene.heat(null, 0, []); return; }
+  var list = heatRows().filter(function (r) { return r.at; });
+  var worst = worstZones(8), tags = worst.map(function (z) {
+    var placed = z.list.filter(function (r) { return r.at; });
+    if (!placed.length) { return null; }
+    var b = el('button', num(z.list.length));
+    b.type = 'button';
+    b.title = z.label + ': ' + num(z.list.length) + (z.list.length === 1 ? ' clash' : ' clashes');
+    b.setAttribute('aria-label', b.title);
+    b.style.background = heatColor(0.35 + 0.65 * z.list.length / worst[0].list.length);
+    if (z.on()) { b.classList.add('on'); }
+    var at = [0, 1, 2].map(function (k) { return placed.reduce(function (n, r) { return n + r.at[k]; }, 0) / placed.length; });
+    b.addEventListener('click', function () {
+      var on = !z.on();
+      z.pick();
+      if (on) { show3d(null); scene.fly(at, square() * 5 + 6); $('m_name').textContent = z.label; }
+    });
+    $('m_zones').appendChild(b);
+    return { node: b, at: at };
+  }).filter(Boolean);
+  $('m_most').textContent = list.length ? 'many clashes (' + num(list.length) + ' shown' + (heatOpen ? ', open only)' : ')') : 'no clash fits the filters';
+  scene.heat(list.map(function (r) { return r.at; }), Math.max(0.8, square() * 0.8), tags);
 }
 function hide3d() {
   $('m3').hidden = true;
@@ -143,7 +184,7 @@ function viewer3d(canvas, file) {
   // The normal comes from the slope of the surface on the screen: the file needs none.
   var solid = program(
     'in vec3 a; uniform vec3 move, size; uniform mat4 view, lens; out vec3 at, place; void main(){ place = a * size + move; vec4 p = view * vec4(place, 1.0); at = p.xyz; gl_Position = lens * p; }',
-    'in vec3 at, place; uniform vec4 color, near; out vec4 o; void main(){ vec3 n = normalize(cross(dFdx(at), dFdy(at))); float l = 0.45 + 0.55 * abs(dot(n, normalize(vec3(0.25, 0.45, 1.0)))); float far = near.w * smoothstep(5.0, 16.0, distance(place, near.xyz)); o = vec4(color.rgb * l, color.a * (1.0 - 0.8 * far)); }');
+    'in vec3 at, place; uniform vec4 color, near; uniform highp sampler3D heat; uniform vec3 low, wide; uniform vec2 hot; out vec4 o; vec3 ramp(float t){ vec3 a = vec3(0.97, 0.86, 0.48), b = vec3(0.95, 0.64, 0.23), c = vec3(0.89, 0.34, 0.18), d = vec3(0.74, 0.05, 0.16); return t < 0.33 ? mix(a, b, t * 3.0) : t < 0.66 ? mix(b, c, t * 3.0 - 1.0) : mix(c, d, clamp(t * 3.0 - 2.0, 0.0, 1.0)); } void main(){ vec3 n = normalize(cross(dFdx(at), dFdy(at))); float l = 0.45 + 0.55 * abs(dot(n, normalize(vec3(0.25, 0.45, 1.0)))); float far = near.w * smoothstep(5.0, 16.0, distance(place, near.xyz)); o = vec4(color.rgb * l, color.a * (1.0 - 0.8 * far)); if (hot.y > 0.0) { float h = texture(heat, (place - low) / wide).r; if (h < hot.x || h >= hot.y) { discard; } o = vec4(ramp((h - 0.1) / 0.8) * (0.7 + 0.3 * l), smoothstep(0.04, 0.62, h) * 0.9 + 0.02); } }');
   var spot = program(
     'in vec3 a; uniform vec3 move; uniform mat4 view, lens; void main(){ gl_Position = lens * view * vec4(move + a * 0.0, 1.0); gl_PointSize = 26.0; }',
     'out vec4 o; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0 || d < 0.62) { discard; } o = vec4(1.0, 0.78, 0.1, 1.0); }');
@@ -165,6 +206,43 @@ function viewer3d(canvas, file) {
     parts.push({ vao: vao, count: c.count, kind: c.componentType, from: model.bufferViews[c.bufferView].byteOffset, move: n.translation, size: n.scale });
     for (var k = 0; k < 3; k++) { low[k] = Math.min(low[k], n.translation[k] - n.scale[k]); high[k] = Math.max(high[k], n.translation[k] + n.scale[k]); }
   });
+  // How dense the clashes are in space, soft at the edges: the shader colours every surface with it.
+  var cloud = gl.createTexture(), heated = false, tags = [], wide = [1, 1, 1];
+  function field(n, bytes) {
+    gl.bindTexture(gl.TEXTURE_3D, cloud);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, n[0], n[1], n[2], 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
+    [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R].forEach(function (k) { gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE); });
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  }
+  field([1, 1, 1], new Uint8Array(1));
+  function heat(points, soft, labels) {
+    tags = labels;
+    heated = !!points && points.length > 0;
+    if (heated) {
+      wide = [0, 1, 2].map(function (k) { return Math.max(high[k] - low[k], 0.1); });
+      var step = Math.max(Math.max(wide[0], wide[1], wide[2]) / 110, soft / 2.2), n = wide.map(function (v) { return Math.max(2, Math.ceil(v / step)); });
+      var sums = new Float32Array(n[0] * n[1] * n[2]), size = [0, 1, 2].map(function (k) { return wide[k] / n[k]; }), most = 0;
+      var reach = [0, 1, 2].map(function (k) { return Math.ceil(2.6 * Math.max(soft, step) / size[k]); }), fall = 1 / (2 * Math.max(soft, step) * Math.max(soft, step));
+      points.forEach(function (p) {
+        var c = [0, 1, 2].map(function (k) { return (p[k] - low[k]) / size[k] - 0.5; });
+        for (var z = Math.max(0, Math.ceil(c[2] - reach[2])); z <= Math.min(n[2] - 1, c[2] + reach[2]); z++) {
+          for (var y = Math.max(0, Math.ceil(c[1] - reach[1])); y <= Math.min(n[1] - 1, c[1] + reach[1]); y++) {
+            for (var x = Math.max(0, Math.ceil(c[0] - reach[0])); x <= Math.min(n[0] - 1, c[0] + reach[0]); x++) {
+              var dx = (x - c[0]) * size[0], dy = (y - c[1]) * size[1], dz = (z - c[2]) * size[2], i = x + n[0] * (y + n[1] * z);
+              sums[i] += Math.exp(-(dx * dx + dy * dy + dz * dz) * fall);
+              if (sums[i] > most) { most = sums[i]; }
+            }
+          }
+        }
+      });
+      var bytes = new Uint8Array(sums.length);
+      for (var i = 0; i < sums.length; i++) { bytes[i] = Math.round(255 * Math.pow(sums[i] / most, 0.8)); }
+      field(n, bytes);
+    }
+    ask();
+  }
   gl.bindVertexArray(null);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ind);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, body, gl.STATIC_DRAW);
@@ -211,7 +289,7 @@ function viewer3d(canvas, file) {
       if (one) { draw3(one, 0.95, 0.17, 0.26, alpha); }
       if (two && two !== one) { draw3(two, 0.17, 0.82, 0.3, alpha); }
     }
-    var grey = light ? 0.45 : 0.75, others = row ? rest : Math.max(rest, 0.35);
+    var grey = light ? 0.45 : 0.75, others = row || heated ? rest : Math.max(rest, 0.35);
     var clear = others < 0.985;
     gl.disable(gl.BLEND);
     gl.depthMask(true);
@@ -219,11 +297,23 @@ function viewer3d(canvas, file) {
     if (!clear) { pair3(1); }
     if (others > 0.005) {
       // Far from the clash the rest is fainter still.
-      if (point && clear) { gl.uniform4f(solid.near, point[0], point[1], point[2], 1); } else { gl.uniform4f(solid.near, 0, 0, 0, 0); }
+      if (point && clear && !heated) { gl.uniform4f(solid.near, point[0], point[1], point[2], 1); } else { gl.uniform4f(solid.near, 0, 0, 0, 0); }
       if (clear) { gl.enable(gl.BLEND); gl.depthMask(false); }
-      parts.forEach(function (p) { if (p !== one && p !== two) { draw3(p, grey, grey, grey * 1.04, others); } });
+      parts.forEach(function (p) { if (p !== one && p !== two) { draw3(p, grey, grey, grey * 1.04, heated && clear ? others * 0.4 : others); } });
+      if (heated) {
+        // The hotter the later: a bad zone shines through what is in front of it.
+        gl.uniform3fv(solid.low, low);
+        gl.uniform3fv(solid.wide, wide);
+        gl.enable(gl.BLEND);
+        gl.depthMask(false);
+        [[0.08, 0.3], [0.3, 0.5], [0.5, 0.7], [0.7, 1.1]].forEach(function (band) {
+          gl.uniform2f(solid.hot, band[0], band[1]);
+          parts.forEach(function (p) { draw3(p, 1, 1, 1, 1); });
+        });
+      }
     }
     gl.uniform4f(solid.near, 0, 0, 0, 0);
+    gl.uniform2f(solid.hot, 0, 0);
     // After the see-through rest, so that nothing dims the two.
     if (clear) { gl.disable(gl.BLEND); gl.depthMask(true); pair3(1); }
     // What one element hides of the other shines through a little.
@@ -242,6 +332,15 @@ function viewer3d(canvas, file) {
     }
     gl.depthMask(true);
     gl.bindVertexArray(null);
+    // The counts lie over the picture; one that would cover a larger one is left out.
+    var taken = [];
+    tags.forEach(function (t) {
+      var d = [t.at[0] - eye[0], t.at[1] - eye[1], t.at[2] - eye[2]], deep = -dot3(d, a.back);
+      var x = (dot3(d, a.right) * f * h / w / deep + 1) / 2 * canvas.clientWidth, y = (1 - dot3(d, a.up) * f / deep) / 2 * canvas.clientHeight;
+      var free = deep > near && x > 10 && y > 10 && x < canvas.clientWidth - 10 && y < canvas.clientHeight - 10 && taken.every(function (q) { return Math.abs(q[0] - x) > 44 || Math.abs(q[1] - y) > 24; });
+      t.node.hidden = !free;
+      if (free) { taken.push([x, y]); t.node.style.left = x + 'px'; t.node.style.top = y + 'px'; }
+    });
   }
 
   function go(to) {
@@ -304,13 +403,14 @@ function viewer3d(canvas, file) {
   });
   canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); $('m_say').textContent = 'The 3D view stopped (graphics memory). Open the report again.'; });
   new ResizeObserver(ask).observe(canvas);
-  return { look: look, whole: all3, paint: ask, rest: function (v) { rest = v; ask(); }, count: parts.length };
+  return { look: look, whole: all3, heat: heat, fly: function (at, away) { row = null; point = null; go({ x: at[0], y: at[1], z: at[2], away: away, turn: -0.75, tilt: 0.6 }); }, paint: ask, rest: function (v) { rest = v; ask(); }, count: parts.length };
 }
 
 $('model3d').hidden = !has3d;
 $('model3d').addEventListener('click', function () { if ($('m3').hidden) { show3d(seen, $('model3d')); } else { hide3d(); } });
 $('m_close').addEventListener('click', hide3d);
 $('m_all').addEventListener('click', function () { if (scene) { scene.whole(); } });
+$('m_heat').addEventListener('click', function () { if (heatOn) { heat3d(false); } else { heat3d(true); } });
 $('m_back').addEventListener('click', function () { if (scene) { scene.look(seen); } });
 $('m_rest').addEventListener('input', function () { if (scene) { scene.rest(Number($('m_rest').value) / 100); } });
 $('m_big').addEventListener('click', function () {

@@ -34,6 +34,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <select id='f_ch' aria-label='Changes'></select>
 <select id='f_by' aria-label='Last comment by'></select>
 <button id='pair' type='button' class='btn on' hidden></button>
+<button id='zone' type='button' class='btn on' hidden></button>
 <span class='switch'><button id='grouped' type='button' class='btn'>Grouped by test</button><button id='flat' type='button' class='btn'>One list</button></span>
 <button id='fold' type='button' class='btn'>Collapse all</button>
 <button id='clear' type='button' class='btn'>Clear</button>
@@ -59,7 +60,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private const string Dark = "--page:#101215;--card:#191c21;--ink:#eceef1;--muted:#9aa2ad;--line:#2b3037;--axis:#474e58;--other:#6d7682;--accent:#338ced;--wash:#1d2a3b;--s0:#dc3c3d;--s1:#d28e05;--s2:#338ced;--s3:#0aac23;--s4:#9887ef;--c0:#338ced;--c1:#e76624;--c2:#00a888;--c3:#d28e05;--c4:#e24d8b;--c5:#0aac23;--note:#332b12;--noteline:#6b5a1f;--head1:#1c3452;--head2:#4a2529;color-scheme:dark;";
 
         private const string Style = ":root{" + Light + "}"
-            + "@media screen{:root{" + Dark + "}:root[data-theme=light]{" + Light + "}}" + Rules + ModelRules;
+            + "@media screen{:root{" + Dark + "}:root[data-theme=light]{" + Light + "}}" + Rules + ModelRules + HeatRules;
 
         private const string Rules = @"
 *{box-sizing:border-box}
@@ -351,6 +352,7 @@ function fitting(skip) {
   return rows.filter(function (r) {
     if (words && r.text.indexOf(words) < 0) { return false; }
     if (pair !== null && skip !== 'pair' && pairKey(r) !== pair) { return false; }
+    if (zone !== null && skip !== 'zone' && zoneKey(r) !== zone) { return false; }
     if (weeks.size && skip !== 'week' && !weeks.has(r.wk || NONE)) { return false; }
     return picked.every(function (f) { var v = $(f.id).value; return f.get(r).some(function (x) { return (x ? x : NONE) === v; }); });
   });
@@ -954,7 +956,7 @@ function matrixCard(span) {
   if (all.length > shown.length) { c.appendChild(el('p', (all.length - shown.length) + ' smaller disciplines are not in the grid.', 'muted')); }
 }
 
-function charts() {
+" + HeatScript + @"function charts() {
   var at = window.scrollY, box = $('cards'), tbox = box.querySelector('.tbox'), inTable = tbox ? tbox.scrollTop : 0;
   box.style.minHeight = box.offsetHeight + 'px';
   box.textContent = '';
@@ -965,6 +967,7 @@ function charts() {
   pairCard();
   testCard('two');
   bars('By assigned person', top(counts(fitting('f_a'), function (r) { return r.a; }), 'f_a', '(nobody)'));
+  heatCards();
   if (pairs) { matrixCard(levels ? 'two' : 'all'); }
   if (levels) { bars('By level', top(counts(fitting('f_lv'), function (r) { return r.lv; }), 'f_lv', '(no level)'), 0.38, pairs ? '' : 'all'); }
   box.style.minHeight = '';
@@ -1212,7 +1215,7 @@ function heading(index, listed, again) {
 }
 
 function filtering() {
-  return $('search').value.trim() !== '' || pair !== null || weeks.size > 0 || filters.some(function (f) { return $(f.id).value !== ''; });
+  return $('search').value.trim() !== '' || pair !== null || zone !== null || weeks.size > 0 || filters.some(function (f) { return $(f.id).value !== ''; });
 }
 
 // The lines of the table: test headings and clashes, cut into pages of PAGE clashes.
@@ -1278,16 +1281,20 @@ function apply() {
   page = 0;
   $('pair').hidden = pair === null;
   if (pair !== null) { $('pair').textContent = pairName(pair) + ' \u2715'; }
+  $('zone').hidden = zone === null;
+  if (zone !== null) { $('zone').textContent = zoneName() + ' \u2715'; }
   weekName();
   draw();
   tiles();
   charts();
   sticky();
+  refresh3d();
 }
 
 function clear() {
   $('search').value = '';
   pair = null;
+  zone = null;
   weeks.clear();
   filters.forEach(function (f) { $(f.id).value = ''; });
   apply();
@@ -1373,6 +1380,7 @@ var wait;
 $('search').addEventListener('input', function () { clearTimeout(wait); wait = setTimeout(apply, 200); });
 filters.forEach(function (f) { $(f.id).addEventListener('change', apply); });
 $('pair').addEventListener('click', function () { pair = null; apply(); });
+$('zone').addEventListener('click', function () { zone = null; apply(); });
 function show(byTest) { grouped = byTest; page = 0; sort(); draw(); sticky(); }
 $('grouped').addEventListener('click', function () { show(true); });
 $('flat').addEventListener('click', function () { show(false); });

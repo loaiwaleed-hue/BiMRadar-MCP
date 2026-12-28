@@ -38,6 +38,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             internal Document Document;
             internal string Target;
             internal long? ViewId;
+            internal bool Links;
         }
 
         internal sealed class RevitLog : ILog
@@ -103,7 +104,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     recent.NwcConfirmed = target;
                     Save(recent, key);
                 }
-                var job = new Job { Document = doc, Target = target };
+                var job = new Job { Document = doc, Target = target, Links = recent.NwcLinks && LinkCount(doc) > 0 };
                 if (recent.NwcView != null) { job.ViewId = ElementResolver.ValueOf(View(doc, recent.NwcView).Id); }
                 return job;
             }
@@ -135,7 +136,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             {
                 result = NwcReplace.Run(new NwcFiles(), job.Target, folder =>
                 {
-                    var reply = (Dictionary<string, object>)ToolRegistry.Find("export_nwc").Run(app, NwcRules.ExportArguments(folder, job.Target, job.ViewId));
+                    var reply = (Dictionary<string, object>)ToolRegistry.Find("export_nwc").Run(app, NwcRules.ExportArguments(folder, job.Target, job.ViewId, job.Links));
                     return (string)reply["path"];
                 }, Guid.NewGuid().ToString("N").Substring(0, 8));
             }
@@ -146,6 +147,32 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         }
 
         // ------------------------------------------------------------------ choosing
+
+        /// <summary>Linked Revit models that are loaded and placed.</summary>
+        internal static int LinkCount(Document doc)
+        {
+            return new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().Count(l => l.GetLinkDocument() != null);
+        }
+
+        /// <summary>Null when the model has no loaded links.</summary>
+        internal static CheckBox LinksBox(Document doc)
+        {
+            int links = LinkCount(doc);
+            if (links == 0) { return null; }
+            return new CheckBox
+            {
+                Content = "Include linked models (" + links + ")", IsChecked = MatrixRecent.Load(MatrixRecent.DefaultPath(), KeyOf(doc)).NwcLinks,
+                ToolTip = "Leave it off when the linked models are in Navisworks as files of their own: every clash would count twice", Margin = new Thickness(0, 0, 0, 8)
+            };
+        }
+
+        internal static void SaveLinks(Document doc, bool links)
+        {
+            MatrixRecent recent = MatrixRecent.Load(MatrixRecent.DefaultPath(), KeyOf(doc));
+            if (recent.NwcLinks == links) { return; }
+            recent.NwcLinks = links;
+            Save(recent, KeyOf(doc));
+        }
 
         private static Document OpenProject(UIApplication app)
         {
@@ -215,11 +242,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             var all = new StackPanel { Margin = new Thickness(14) };
             all.Children.Add(UiTheme.Label("What to export into " + Path.GetFileName(dialog.FileName)));
             all.Children.Add(list);
+            CheckBox links = LinksBox(doc);
+            if (links != null) { all.Children.Add(links); }
             all.Children.Add(buttons);
             window.Content = all;
             if (window.ShowDialog() != true) { return false; }
 
             View3D view = ((ViewItem)list.SelectedItem).View;
+            if (links != null) { recent.NwcLinks = links.IsChecked == true; }
             recent.NwcFile = Path.GetFullPath(dialog.FileName);
             recent.NwcView = view == null ? null : view.UniqueId;
             recent.NwcViewName = view == null ? null : view.Name;

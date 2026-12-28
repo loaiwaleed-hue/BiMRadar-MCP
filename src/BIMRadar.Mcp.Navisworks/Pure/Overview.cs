@@ -243,7 +243,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             _lookup = new ModelLookup<T>(model);
             Data.Models = _lookup.Files;
             _tests = store.Tests();
-            _ruleSet = rules ?? new ClashRuleSet();
+            _ruleSet = rules == null ? new ClashRuleSet() : rules.Copy();
+            // Priorities nothing here uses are of another project that shares the file.
+            var names = new List<string>();
+            foreach (ClashTestEntry t in _tests) { names.Add(t.Name); }
+            HashSet<string> used = _ruleSet.UsedPriorities(names);
+            _ruleSet.Priorities.RemoveAll(p => !used.Contains(p.Name));
 
             bool ruled = _ruleSet.Rules.Count > 0;
             foreach (ClashTestOverride t in _ruleSet.Tests) { ruled |= t.Priority != null; }

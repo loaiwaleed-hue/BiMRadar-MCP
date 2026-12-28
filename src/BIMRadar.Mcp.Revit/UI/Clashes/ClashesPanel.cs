@@ -9,6 +9,7 @@ using Autodesk.Revit.UI.Events;
 using BIMRadar.Mcp.Revit.Ribbon;
 using BIMRadar.Mcp.Revit.Tools;
 using BIMRadar.Mcp.Revit.Tools.ViewTools;
+using BIMRadar.Mcp.Revit.Tools.Write;
 using BIMRadar.Mcp.Shared;
 using BIMRadar.Mcp.Shared.Clashes;
 
@@ -54,9 +55,9 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             if (_pane != null) { return true; }
             _queue = UiActionQueue.TryCreate(route);
             if (_queue == null) { return false; }
-            _pane = new ClashesPane(Show, () => _queue.Post(MatrixCodesWindow.Open), () => _queue.Post(NavisworksUpdateWindow.Start),
+            _pane = new ClashesPane(Show, SelectSide, () => _queue.Post(MatrixCodesWindow.Open), () => _queue.Post(NavisworksUpdateWindow.Start),
                 () => _queue.Post(app => NavisworksUpdateWindow.Change(app, app.MainWindowHandle)),
-                test => _queue.Post(app => ClashRunWindow.Start(app, test, _queue.Post)));
+                test => _queue.Post(app => ClashRunWindow.Start(app, test, _queue.Post)), CheckDeleted);
             return true;
         }
 
@@ -124,12 +125,88 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             });
         }
 
+        private static List<ModelTest> _toCheck;
+
+        /// <summary>Which elements of the cards are not in the model any more. The elements are of this model by their file.</summary>
+        private static void CheckDeleted(List<ModelTest> tests)
+        {
+            bool posted = _toCheck != null;
+            _toCheck = tests;
+            if (posted || _queue == null) { return; }
+            _queue.Post(app =>
+            {
+                List<ModelTest> all = _toCheck;
+                _toCheck = null;
+                var gone = new Dictionary<string, string>(StringComparer.Ordinal);
+                Document doc = app.ActiveUIDocument == null ? null : app.ActiveUIDocument.Document;
+                if (doc == null || all == null) { return; }
+                var there = new Dictionary<object, bool>();
+                foreach (ModelTest test in all)
+                foreach (ModelCard card in test.Cards.Concat(test.Closed))
+                {
+                    var names = new List<string>();
+                    foreach (bool first in new[] { true, false })
+                    {
+                        bool lost = false;
+                        foreach (object id in card.Ids(first))
+                        {
+                            bool here;
+                            if (!there.TryGetValue(id, out here))
+                            {
+                                ElementId number = id is long ? ElementResolver.MakeId((long)id) : null;
+                                there[id] = here = id is string ? doc.GetElement((string)id) != null : number != null && doc.GetElement(number) != null;
+                            }
+                            lost |= !here;
+                        }
+                        if (lost) { names.Add(first ? card.Card.FirstNames : card.Card.SecondNames); }
+                    }
+                    if (names.Count > 0) { gone[ClashesPane.GoneKey(test, card)] = string.Join(" and ", names); }
+                }
+                _pane.SetGone(gone);
+            });
+        }
+
+        /// <summary>Item 1 or item 2 of a card, selected in the view that is open.</summary>
+        private static void SelectSide(ModelCard card, bool first)
+        {
+            _queue.Post(app =>
+            {
+                string text;
+                try
+                {
+                    UIDocument uidoc = app.ActiveUIDocument;
+                    List<object> ids = card.Ids(first);
+                    string item = first ? "Item 1" : "Item 2";
+                    if (uidoc == null) { text = "No model is open."; }
+                    else if (ids.Count == 0)
+                    {
+                        text = item + " is not in this model" + (card.OtherFiles.Count > 0 ? ", but in " + string.Join(", ", card.OtherFiles.Take(3)) : "") + ".";
+                    }
+                    else
+                    {
+                        int missing;
+                        List<Element> found = ClashElements.Find(uidoc.Document, IdRef.ParseList(ids, ShowClashView.MaxElements),
+                            ClashElements.Points(uidoc.Document, card.Card.MinMm, card.Card.MaxMm), out missing);
+                        uidoc.Selection.SetElementIds(found.Select(e => e.Id).ToList());
+                        text = found.Count == 0 ? item + " was not found; it was deleted or changed since the last run."
+                            : item + " is selected" + (found.Count == 1 ? "." : ": " + found.Count + " elements.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error(Host.LastRoute, "Selecting a clash item: " + ex);
+                    text = "Not selected: " + ex.Message;
+                }
+                _pane.Tell(text);
+            });
+        }
+
         private static string ShowNow(UIApplication app, ClashShow show)
         {
             if (app.ActiveUIDocument == null) { return "No model is open."; }
             Tell(app.ActiveUIDocument.Document);
             List<object> first = show.First, second = show.Second;
-            var args = new Dictionary<string, object> { { "dry_run", false }, { "show_rebar", show.Rebar } };
+            var args = new Dictionary<string, object> { { "dry_run", false } };
             if (first.Count > 0) { args["item1"] = first; }
             if (second.Count > 0) { args["item2"] = second; }
             if (show.Everything) { args["whole_box"] = true; }

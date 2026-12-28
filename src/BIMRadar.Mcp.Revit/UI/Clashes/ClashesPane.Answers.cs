@@ -22,6 +22,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private List<ClashAnswer> _waiting = new List<ClashAnswer>();
         private string _user;
         private bool _sending, _reporting;
+        /// <summary>What the Undo button takes back.</summary>
+        private ClashAnswer _lastAnswer;
 
         /// <summary>The controls of the open card, and what was typed there so far.</summary>
         private FrameworkElement _answerBox;
@@ -84,7 +86,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             }));
 
             box.Children.Add(Text((c.Items.Count == 1 ? "For the clash of this card." : "For all " + c.Items.Count + " clashes of this card.")
-                + " Revit's Ctrl+Z does not take an answer back: answer again.", 11, Muted, false));
+                + " Saved in Navisworks, not in the Revit model.", 11, Muted, false));
             box.IsEnabled = !_sending;
             _answerBox = box;
             return box;
@@ -149,8 +151,26 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             {
                 return;
             }
-            ClashAnswer answer = ClashAnswer.Create(test.Document, test.TestId, test.Name, card.Card, kind, value, _user, DateTime.UtcNow);
+            Send(ClashAnswer.Create(test.Document, test.TestId, test.Name, card.Card, kind, value, _user, DateTime.UtcNow), null);
+        }
+
+        /// <summary>The last status or assignee, taken back in Navisworks (or in the waiting answers).</summary>
+        private void UndoAnswer()
+        {
+            if (_sending || _lastAnswer == null) { return; }
+            List<ClashAnswer> back = _lastAnswer.Undo(_user, DateTime.UtcNow);
+            _lastAnswer = null;
+            _undo.Visibility = Visibility.Collapsed;
+            if (back.Count == 0) { _note.Text = "Nothing to take back."; return; }
+            Send(back[0], new Queue<ClashAnswer>(back.Skip(1)));
+        }
+
+        /// <param name="undo">Null for a new answer; else what is still to be sent of an undo.</param>
+        private void Send(ClashAnswer answer, Queue<ClashAnswer> undo)
+        {
             _sending = true;
+            _lastAnswer = null;
+            _undo.Visibility = Visibility.Collapsed;
             _note.Text = "Sending\u2026";
             Rebuild();
             Task.Run(() =>
@@ -192,6 +212,12 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     _note.Text = message;
                     _answerBox = null;
                     _stamp = null; // the waiting files are read again
+                    if (undo != null && undo.Count > 0) { Send(undo.Dequeue(), undo); return; }
+                    if (undo == null && outcome != null && outcome.Sent.Count + outcome.Keep.Count > 0 && answer.Kind != ClashAnswer.CommentKind)
+                    {
+                        _lastAnswer = answer;
+                        _undo.Visibility = Visibility.Visible;
+                    }
                     Match();
                     Check();
                 })));

@@ -39,11 +39,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public bool Ruled { get { return _rules.AppliesTo(_test); } }
 
         /// <summary>The cards of the test with what the rules say about them.</summary>
-        public List<PanelGroup<T>> Build(IList<PanelClash<T>> clashes)
+        public List<PanelGroup<T>> Build(IList<PanelClash<T>> clashes, bool closed = false)
         {
             // An entry that only names who is responsible still has something to show.
             bool anything = Ruled || _rules.Override(_test) != null;
-            List<PanelGroup<T>> groups = PanelGrouping.Build(clashes, anything ? (Func<PanelClash<T>, RuleHit>)Evaluate : null);
+            List<PanelGroup<T>> groups = PanelGrouping.Build(clashes, anything ? (Func<PanelClash<T>, RuleHit>)Evaluate : null, closed);
             if (!Ruled) { foreach (PanelGroup<T> g in groups) { g.Reason = null; } }
             return groups;
         }

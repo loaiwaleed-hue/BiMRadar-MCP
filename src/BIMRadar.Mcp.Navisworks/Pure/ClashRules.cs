@@ -148,6 +148,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return null;
         }
 
+        /// <summary>The priorities a rule gives, or that are set on one of these tests.</summary>
+        public HashSet<string> UsedPriorities(IEnumerable<string> tests)
+        {
+            var names = new HashSet<string>(tests, StringComparer.OrdinalIgnoreCase);
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ClashRule r in Rules) { if (r.Priority != null) { used.Add(r.Priority); } }
+            foreach (ClashTestOverride t in Tests) { if (t.Priority != null && names.Contains(t.Test)) { used.Add(t.Priority); } }
+            return used;
+        }
+
         /// <summary>True when something here can give a clash of this test a priority.</summary>
         public bool AppliesTo(string test)
         {

@@ -115,16 +115,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         /// <summary>
-        /// Cards of the open clashes. With <paramref name="rules"/> (the outcome of the project's rules for one clash):
+        /// Cards of the open clashes, or of the closed ones. With <paramref name="rules"/> (the outcome of the project's rules for one clash):
         /// in the order of the priorities, cards no rule matches last. Without: by number of clashes, largest first.
         /// </summary>
-        public static List<PanelGroup<T>> Build<T>(IList<PanelClash<T>> clashes, Func<PanelClash<T>, RuleHit> rules = null) where T : class
+        public static List<PanelGroup<T>> Build<T>(IList<PanelClash<T>> clashes, Func<PanelClash<T>, RuleHit> rules = null, bool closed = false) where T : class
         {
             // How many open clashes each run or element is in: breaks the tie when neither side is clearly the run.
             var weight = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (PanelClash<T> c in clashes)
             {
-                if (!c.Open) { continue; }
+                if (c.Open == closed) { continue; }
                 Count(weight, c.First);
                 Count(weight, c.Second);
             }
@@ -132,7 +132,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             var drafts = new Dictionary<string, Draft<T>>(StringComparer.Ordinal);
             foreach (PanelClash<T> c in clashes)
             {
-                if (!c.Open) { continue; }
+                if (c.Open == closed) { continue; }
                 bool firstIsMain = FirstIsMain(c, weight);
                 PanelSide<T> main = firstIsMain ? c.First : c.Second;
                 PanelSide<T> other = firstIsMain ? c.Second : c.First;

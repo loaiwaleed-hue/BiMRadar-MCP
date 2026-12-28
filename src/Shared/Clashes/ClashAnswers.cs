@@ -55,6 +55,26 @@ namespace BIMRadar.Mcp.Shared.Clashes
             return answer;
         }
 
+        /// <summary>What sets the clashes back to how they were seen before this answer; none for a comment, which stays.</summary>
+        public List<ClashAnswer> Undo(string user, DateTime utcNow)
+        {
+            var back = new List<ClashAnswer>();
+            if (Kind == CommentKind) { return back; }
+            bool status = Kind == StatusKind;
+            foreach (var same in Clashes.Where(c => (status ? c.SeenStatus : c.SeenAssigned ?? "") != Value).GroupBy(c => status ? c.SeenStatus : c.SeenAssigned ?? ""))
+            {
+                back.Add(new ClashAnswer
+                {
+                    Document = Document, TestId = TestId, Test = Test, Kind = Kind, Value = same.Key, User = user, TimeUtc = utcNow,
+                    Clashes = same.Select(c => new AnswerClash
+                    {
+                        Id = c.Id, Name = c.Name, SeenStatus = status ? Value : c.SeenStatus, SeenAssigned = status ? c.SeenAssigned : Value
+                    }).ToList()
+                });
+            }
+            return back;
+        }
+
         public ClashAnswer With(IEnumerable<AnswerClash> clashes)
         {
             return new ClashAnswer { Id = Id, Document = Document, TestId = TestId, Test = Test, Kind = Kind, Value = Value, User = User, TimeUtc = TimeUtc, Clashes = clashes.ToList() };
@@ -297,7 +317,7 @@ namespace BIMRadar.Mcp.Shared.Clashes
                     if (a.Kind == ClashAnswer.CommentKind || feed.SavedUtc >= sent.Key || !string.Equals(feed.Document, a.Document, StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(feed.TestId, a.TestId, StringComparison.OrdinalIgnoreCase)) { continue; }
                     var ids = new HashSet<string>(a.Clashes.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
-                    foreach (FeedCard card in feed.Cards)
+                    foreach (FeedCard card in feed.Cards.Concat(feed.Closed))
                     {
                         bool any = false;
                         foreach (FeedClash c in card.Items.Where(c => ids.Contains(c.Id)))

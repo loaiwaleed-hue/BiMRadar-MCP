@@ -248,11 +248,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 byKey[key] = column = discipline != null
                     ? new DisciplineColumn { Key = key, Label = discipline, Full = discipline + ": " + model, Assigned = true }
                     : new DisciplineColumn { Key = key, Label = Shorten(shown[i]), Full = DocumentSummary.FileNameOf(files[i]) };
-                if (key == UnknownKey) { column.Label = "Unknown"; column.Full = "The model of the item is not known"; }
+                if (key == UnknownKey) { column.Label = "Missing"; column.Full = "The element is no longer in the file, usually because it was deleted in the model"; }
             }
             if (unknown && !byKey.ContainsKey(UnknownKey))
             {
-                byKey[UnknownKey] = new DisciplineColumn { Key = UnknownKey, Label = "Unknown", Full = "The model of the item is not known" };
+                byKey[UnknownKey] = new DisciplineColumn { Key = UnknownKey, Label = "Missing", Full = "The element is no longer in the file, usually because it was deleted in the model" };
             }
 
             var list = new List<DisciplineColumn>(byKey.Values);

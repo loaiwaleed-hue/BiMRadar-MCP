@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (assign list, #119; not yet run live)
+- **Assign** offers a list: the project's disciplines, then names used before. A new name is remembered for the project and can be removed from the list; an empty box clears.
+
 ### Fixed (clash view in Revit)
 - Reinforcement is hidden in the clash view unless one of the clashing elements is reinforcement. "Show rebar" in the Clashes pane brings it back.
 

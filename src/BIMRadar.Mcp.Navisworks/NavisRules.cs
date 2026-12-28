@@ -16,7 +16,24 @@ namespace BIMRadar.Mcp.Navisworks
         internal static DisciplineStore DisciplinesFor(Document doc) { return new DisciplineStore(Places(doc)); }
 
         /// <summary>Who a clash can be assigned to: offered in the panel here and, through the clash list, in Revit.</summary>
-        internal static List<string> AssignNames(Document doc) { return DisciplinesFor(doc).Load().Map.Names(); }
+        internal static List<string> AssignNames(Document doc) { return Pure.AssignNames.Offered(Places(doc)); }
+
+        /// <summary>The offered names that can be removed: typed ones, not departments.</summary>
+        internal static List<string> RemovableNames(Document doc) { return Pure.AssignNames.Removable(Places(doc)); }
+
+        /// <summary>Keeps a typed name for the project. Null, or why it could not be kept. Never throws.</summary>
+        internal static string RememberName(Document doc, string name)
+        {
+            try { return Pure.AssignNames.Remember(Places(doc), name); }
+            catch (Exception ex) { return ex.Message; }
+        }
+
+        /// <summary>Takes a name off the list. Null, or why not. Never throws.</summary>
+        internal static string ForgetName(Document doc, string name)
+        {
+            try { return Pure.AssignNames.Forget(Places(doc), name); }
+            catch (Exception ex) { return ex.Message; }
+        }
 
         internal static ClashRulesPlaces Places(Document doc)
         {

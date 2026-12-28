@@ -953,18 +953,33 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 menu.Show(_cards, at);
                 return;
             }
-            bool assign = action == CardAction.Assign;
+            if (action == CardAction.Assign) { Busy(Assign); return; }
             Busy(group =>
             {
                 string count = group.Clashes.Count == 1 ? "1 clash" : group.Clashes.Count + " clashes";
-                string text = TextPrompt.Ask(assign ? "Assign" : "Comment",
-                    assign ? "Assign " + count + " to (leave empty to clear):" : "Comment to add to " + count + ":",
-                    assign ? AssignClashOp<ModelItem>.MaxName : CommentClashOp<ModelItem>.MaxComment);
-                if (text == null || (!assign && text.Trim().Length == 0)) { return; }
-                string value = text.Trim();
-                if (assign) { Change(group, () => new AssignClashOp<ModelItem>(), "assigned_to", value, c => c.AssignedTo = value); }
-                else { Change(group, () => new CommentClashOp<ModelItem>(), "comment", value, null); }
+                string text = TextPrompt.Ask("Comment", "Comment to add to " + count + ":", CommentClashOp<ModelItem>.MaxComment);
+                if (text == null || text.Trim().Length == 0) { return; }
+                Change(group, () => new CommentClashOp<ModelItem>(), "comment", text.Trim(), null);
             });
+        }
+
+        private void Assign(PanelGroup<ModelItem> group)
+        {
+            Document doc = Current();
+            if (doc == null) { return; }
+            // Filled in only when all clashes of the card have the same one.
+            string current = group.Clashes[0].AssignedTo ?? "";
+            if (group.Clashes.Any(c => (c.AssignedTo ?? "") != current)) { current = ""; }
+            var removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string count = group.Clashes.Count == 1 ? "1 clash" : group.Clashes.Count + " clashes";
+            string text = AssignPrompt.Ask("Assign " + count + " to:", current, NavisRules.AssignNames(doc), NavisRules.RemovableNames(doc),
+                name => NavisRules.ForgetName(doc, name), removed);
+            if (text == null) { return; }
+            string value = text.Trim();
+            // Only a name typed now is remembered, after the assignment was saved.
+            bool typed = !removed.Contains(value) && !string.Equals(value, current.Trim(), StringComparison.OrdinalIgnoreCase);
+            Change(group, () => new AssignClashOp<ModelItem>(), "assigned_to", value, c => c.AssignedTo = value,
+                typed ? () => NavisRules.RememberName(doc, value) : (Func<string>)null);
         }
 
         /// <summary>Runs an action on the open card with the watch and the reader held off (dialogs pump messages).</summary>
@@ -979,7 +994,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
         /// <summary>One write through the same path as the tools: settings switches, undo step, audit log.</summary>
         private void Change(PanelGroup<ModelItem> group, Func<IWriteOp<IClashStore<ModelItem>>> op, string argument, string value,
-            Action<PanelClash<ModelItem>> remember)
+            Action<PanelClash<ModelItem>> remember, Func<string> after = null)
         {
             Document doc = Current();
             string test = SelectedTest();
@@ -1006,9 +1021,13 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _overview.Discard(); // its counts have changed
             if (_scan != null) { StartCounting(_scan.WithIds); } // it may hold results from before the edit
             if (remember != null) { foreach (PanelClash<ModelItem> c in group.Clashes) { remember(c); } }
+            // Before the regroup, which saves the list of names for Revit.
+            string problem = after == null ? null : after();
             Regroup();
             if (_list.Open == null) { _focus.Clear(); }
-            _detail.Text = "Saved " + ids.Count + (ids.Count == 1 ? " clash." : " clashes.");
+            _detail.Text = "Saved " + ids.Count + (ids.Count == 1 ? " clash." : " clashes.")
+                + (problem == null ? "" : " Name not remembered: " + problem);
+            _rulesTip.SetToolTip(_detail, _detail.Text);
         }
 
         // ------------------------------------------------------------------ Show in Revit

@@ -763,6 +763,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _memory.OnlyFilled = _filled.Checked;
             _memory.UpdateExisting = _update.Checked;
             _memory.Made = made;
+            _memory.Disciplines = request.Matrix.Elements.Select(e => e.Discipline).Where(d => !string.IsNullOrEmpty(d))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             string notKept = _memory.Save(_places);
             if (notKept != null)
             {

@@ -58,6 +58,29 @@ namespace BIMRadar.Mcp.Shared.Tests
                 Equal(null, builder.Report.Truncation, "all there");
             });
 
+            Add("clash report: test headings, date found, selection-tree paths and deleted elements", () =>
+            {
+                FakeModel m;
+                var store = SampleClashes(out m);
+                store.Clashes["t1"][0].Details.Created = new DateTime(2026, 1, 1, 9, 30, 0);
+                var builder = ReportBuilder(store, m, null, CA(), 100);
+                builder.Read(() => true);
+                Report report = builder.Report;
+                Equal("Walls vs Pipes,Other", string.Join(",", report.Tests.Select(t => t.Name)), "also the test without clashes");
+
+                ReportRow first = report.Rows[0], second = report.Rows[1], third = report.Rows[2];
+                Equal("2026-01-01 09:30", first.Found, "date found");
+                True(first.Path1.Contains(" / ") && !first.Deleted1 && !first.Deleted2, "path");
+                True(!second.Deleted1 && second.Deleted2 && second.Path2 == null, "one side gone");
+                True(third.Deleted1 && third.Deleted2, "both gone");
+
+                var data = (Dictionary<string, object>)Json.Parse(ClashReportPage.Data(report));
+                var heading = (Dictionary<string, object>)((List<object>)data["tests"])[0];
+                Equal("2,0,0,0,1".Length, string.Join(",", (List<object>)heading["c"]).Length, "five counts");
+                var row = (Dictionary<string, object>)((List<object>)data["rows"])[1];
+                True((long)row["ti"] == 0 && row.ContainsKey("g2") && !row.ContainsKey("g1"), "marked in the page");
+            });
+
             Add("clash report: open only and the row limit", () =>
             {
                 FakeModel m;
@@ -236,7 +259,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 // r2 and r4 are one pair; r2 is the deepest open clash.
                 Equal("-1,0,-1,0", string.Join(",", builder.Report.Rows.Select(r => r.Picture)), "shared");
                 Equal("1,1,1", camera.Begun + "," + camera.Taken + "," + camera.Ended, "once each");
-                True(builder.Report.PictureNote.StartsWith("2 of 4 clashes have a picture. Pictures are limited to 1"), builder.Report.PictureNote);
+                True(builder.Report.PictureNote.StartsWith("2 of 4 clashes have a picture. A report holds at most 1 different"), builder.Report.PictureNote);
                 var data = (Dictionary<string, object>)Json.Parse(ClashReportPage.Data(builder.Report));
                 var rows = (List<object>)data["rows"];
                 True(!((Dictionary<string, object>)rows[0]).ContainsKey("pi") && (long)((Dictionary<string, object>)rows[1])["pi"] == 0, "index");

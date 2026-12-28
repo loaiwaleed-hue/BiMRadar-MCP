@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (clash report, #127; not yet run live)
+- The HTML report follows the Navisworks report in a modern form: a heading per test with tolerance, type, counts and status (collapsible, or one list), a picture per clash (item 1 red, item 2 green) that opens large, grid location, date found, latest comment, element ids, **Element deleted** where a side is gone, filters, light and dark, and a clean print.
+- A dashboard on top: totals, charts that filter the table, and what is new, solved and reopened since the last report of all tests, with a trend. The history stays on this PC (`%LOCALAPPDATA%\BIMRadar\Mcp\clash-history`).
+- Pictures are taken in Navisworks (tick box **Pictures**, at most 300; the view is put back). `export_clash_report` takes `pictures` (at most 60); **Report** in Revit asks for them.
+
 ### Fixed (run clashes from Revit)
 - With an empty Navisworks open, **Run clashes** exports the NWC and opens it there instead of stopping. The first time, a 3D view with "navis" in its name is offered.
 

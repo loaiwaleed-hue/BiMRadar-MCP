@@ -19,6 +19,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Change;
         /// <summary>Index in <see cref="Report.Pictures"/>, -1 = none.</summary>
         public int Picture = -1;
+        /// <summary>When the clash was first found ("yyyy-MM-dd HH:mm"), and the selection-tree paths of the items.</summary>
+        public string Found, Path1, Path2;
+        /// <summary>True when that side has no item any more: the element was deleted from the model.</summary>
+        public bool Deleted1, Deleted2;
         /// <summary>Oldest first.</summary>
         public readonly List<ReportComment> Notes = new List<ReportComment>();
     }
@@ -35,8 +39,17 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Name, Color;
     }
 
+    /// <summary>A test of the report, for its heading. The counts come from <see cref="Report.State"/>.</summary>
+    public sealed class ReportTest
+    {
+        /// <summary>Type is the host's name; Status the host's test status. Tolerance can be null.</summary>
+        public string Id, Name, Type, ToleranceMm, Status;
+    }
+
     public sealed class Report
     {
+        /// <summary>Every test asked for, also those without a listed clash, in their order.</summary>
+        public readonly List<ReportTest> Tests = new List<ReportTest>();
         public string Title = "";
         public string Created = "";
         public readonly List<ReportRow> Rows = new List<ReportRow>();
@@ -179,8 +192,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             if (extras != null && format == "html")
             {
                 if (pictures) { TakePictures(builder, extras); }
-                if (extras.History != null) { report.Changes = extras.History.Report(extras.Document, report.State, only == null); }
-                ReportHistory.Mark(report);
+                ReportHistory.Apply(report, extras.History, extras.Document, only == null);
                 if (report.PictureNote != null) { result["pictures"] = report.PictureNote; }
             }
 
@@ -226,10 +238,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
     public static class ReportHistory
     {
-        /// <summary>Puts "new", "solved" or "reopened" on the rows.</summary>
-        public static void Mark(Report report)
+        /// <summary>Adds the changes and the trend, and puts "new", "solved" or "reopened" on the rows.</summary>
+        public static void Apply(Report report, ClashHistory history, string document, bool allTests)
         {
-            if (report.Changes == null) { return; }
+            if (history == null || report.State == null) { return; }
+            report.Changes = history.Report(document, report.State, allTests);
             foreach (ReportRow row in report.Rows)
             {
                 string change;

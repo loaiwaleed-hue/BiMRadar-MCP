@@ -35,6 +35,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private bool _noGrid, _done;
 
         private readonly List<T> _first = new List<T>(), _second = new List<T>();
+        private readonly Dictionary<T, string> _paths = new Dictionary<T, string>();
 
         public readonly Report Report = new Report();
         /// <summary>The element of a row, for its picture; null when not known.</summary>
@@ -59,6 +60,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             foreach (ClashTestEntry test in tests)
             {
                 var part = new Part { Test = test, Entries = new List<ClashResultEntry>() };
+                Report.Tests.Add(Heading(test));
                 var results = new List<ClashResultEntry>(store.Results(test));
                 // Every clash, before the filter: changes and totals must not depend on what is listed.
                 Report.State.Add(test, results);
@@ -79,6 +81,48 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     Report.Priorities.Add(new ReportPriority { Name = p.Name, Color = ClashRuleSet.IsColor(p.Color) ? p.Color : null });
                 }
             }
+        }
+
+        private ReportTest Heading(ClashTestEntry test)
+        {
+            var heading = new ReportTest { Id = test.Id, Name = test.Name, Status = test.Status };
+            try
+            {
+                var tests = _store as IClashTestStore<T>;
+                ClashTestSettings settings = tests == null ? null : tests.Settings(test);
+                if (settings != null)
+                {
+                    heading.Type = settings.Type;
+                    double? mm = LengthUnits.ToMillimetres(_store.Units);
+                    if (mm.HasValue) { heading.ToleranceMm = LengthUnits.Text(settings.Tolerance * mm.Value); }
+                }
+            }
+            catch (Exception ex) { Note("Type and tolerance of some tests could not be read (" + TextLimit.Cap(ex.Message, 200) + ")."); }
+            return heading;
+        }
+
+        /// <summary>The names from the top of the selection tree down to the item.</summary>
+        private string PathOf(T item)
+        {
+            if (item == null) { return null; }
+            string path;
+            if (_paths.TryGetValue(item, out path)) { return path; }
+            try
+            {
+                var names = new List<string>();
+                T current = item;
+                for (int level = 0; current != null && level < ItemId.MaxPathLength; level++)
+                {
+                    string name = _model.DisplayName(current);
+                    names.Add(string.IsNullOrEmpty(name) ? _model.ClassName(current) : name);
+                    current = _model.Parent(current);
+                }
+                names.Reverse();
+                path = TextLimit.Cap(string.Join(" / ", names.ToArray()), 1000);
+            }
+            catch (Exception) { path = null; }
+            _paths[item] = path;
+            return path;
         }
 
         /// <summary>Reads results while <paramref name="keepGoing"/> says so, at least one.</summary>
@@ -156,6 +200,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 try { row.Grid = _store.GridName(r); }
                 catch (Exception) { _noGrid = true; }
             }
+            if (c.Created.HasValue) { row.Found = c.Created.Value.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture); }
+            row.Deleted1 = c.First == null && c.FirstItem == null;
+            row.Deleted2 = c.Second == null && c.SecondItem == null;
+            row.Path1 = PathOf(c.FirstItem);
+            row.Path2 = PathOf(c.SecondItem);
             Comments(r, row);
             return row;
         }

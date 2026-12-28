@@ -25,6 +25,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// <summary>The signed distance Navisworks gives, in mm; null when unknown.</summary>
         public double? DistanceMm;
         public string AssignedTo;
+        /// <summary>When Navisworks first found it; null when unknown.</summary>
+        public DateTime? Created;
         /// <summary>x, y, z of the clash in mm; null when unknown.</summary>
         public double[] PointMm;
         public PanelSide<T> First;
@@ -96,6 +98,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     DepthMm = d.Distance.HasValue ? Math.Max(0, -d.Distance.Value * _mm) : (double?)null,
                     DistanceMm = d.Distance.HasValue ? d.Distance.Value * _mm : (double?)null,
                     AssignedTo = d.AssignedTo,
+                    Created = d.Created,
                     PointMm = d.Center == null ? null : new[] { d.Center[0] * _mm, d.Center[1] * _mm, d.Center[2] * _mm },
                     First = Side(d.Item1),
                     Second = Side(d.Item2),

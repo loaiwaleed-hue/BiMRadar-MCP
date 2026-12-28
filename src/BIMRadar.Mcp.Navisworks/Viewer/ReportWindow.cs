@@ -26,6 +26,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly RadioButton _every = new RadioButton { Text = "All tests" };
         private readonly RadioButton _open = new RadioButton { Text = "Open clashes only", Checked = true };
         private readonly RadioButton _any = new RadioButton { Text = "All clashes" };
+        private readonly CheckBox _pictures = new CheckBox { Text = "Pictures", Checked = true };
+        private readonly Label _hint = new Label { Text = "The 3D view moves while the pictures are taken, then goes back." };
         private readonly Panel _tests = new Panel();
         private readonly Panel _clashes = new Panel();
         private readonly Label _status = new Label();
@@ -36,6 +38,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Timer _timer = new Timer { Interval = 15 };
 
         private ClashReportBuilder<ModelItem> _builder;
+        private ReportPictureRun<ModelItem> _run;
+
+        /// <summary>True once the 3D view was used: the colours of a card are then gone.</summary>
+        internal bool TookPictures { get; private set; }
         private string _path;
 
         internal ReportWindow(Document doc, ClashTestEntry selected, Func<bool> sameDocument)
@@ -53,7 +59,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             StartPosition = FormStartPosition.CenterScreen;
             MinimizeBox = false;
             MaximizeBox = false;
-            ClientSize = new Size(px(440), px(230));
+            ClientSize = new Size(px(440), px(280));
 
             _one.Text = selected == null ? "This test" : "This test: " + selected.Name;
             _one.Enabled = selected != null;
@@ -67,12 +73,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _open.SetBounds(0, 0, px(416), px(24));
             _any.SetBounds(0, px(26), px(416), px(24));
             _clashes.Controls.AddRange(new Control[] { _open, _any });
-            _status.SetBounds(px(12), px(130), px(416), px(56));
-            _write.SetBounds(px(12), px(192), px(110), px(28));
-            _openFile.SetBounds(px(12), px(192), px(80), px(28));
-            _folder.SetBounds(px(100), px(192), px(120), px(28));
-            _close.SetBounds(px(348), px(192), px(80), px(28));
-            Controls.AddRange(new Control[] { _tests, _clashes, _status, _write, _openFile, _folder, _close });
+            _pictures.SetBounds(px(12), px(132), px(416), px(24));
+            _hint.SetBounds(px(30), px(156), px(398), px(20));
+            _hint.ForeColor = SystemColors.GrayText;
+            _status.SetBounds(px(12), px(182), px(416), px(56));
+            _write.SetBounds(px(12), px(242), px(110), px(28));
+            _openFile.SetBounds(px(12), px(242), px(80), px(28));
+            _folder.SetBounds(px(100), px(242), px(120), px(28));
+            _close.SetBounds(px(348), px(242), px(80), px(28));
+            Controls.AddRange(new Control[] { _tests, _clashes, _pictures, _hint, _status, _write, _openFile, _folder, _close });
             AcceptButton = _write;
             CancelButton = _close;
 
@@ -90,17 +99,26 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             {
                 Logger.Error("nw", "Clash report: " + ex);
                 _timer.Stop();
-                _builder = null;
+                Abandon();
                 _status.Text = (_path == null ? "The report was not written: " : "That did not work: ") + ex.Message;
                 _write.Enabled = _path == null;
-                _tests.Enabled = _clashes.Enabled = _path == null;
+                _tests.Enabled = _clashes.Enabled = _pictures.Enabled = _path == null;
             }
+        }
+
+        /// <summary>After Cancel or an error: the user's view comes back.</summary>
+        private void Abandon()
+        {
+            ReportPictureRun<ModelItem> run = _run;
+            _run = null;
+            _builder = null;
+            if (run != null) { run.Dispose(); }
         }
 
         private void Begin()
         {
             _write.Enabled = false;
-            _tests.Enabled = _clashes.Enabled = false;
+            _tests.Enabled = _clashes.Enabled = _pictures.Enabled = false;
             _status.Text = "Writing the report\u2026";
             _status.Refresh();
             IClashStore<ModelItem> store = _sameDocument() ? ClashLoader.Store(_doc) : null;
@@ -119,16 +137,33 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (_builder == null) { _timer.Stop(); return; }
             if (!_sameDocument()) { throw new InvalidOperationException("Another model was opened."); }
             var watch = Stopwatch.StartNew();
-            _builder.Read(() => watch.ElapsedMilliseconds < SliceMs);
             if (!_builder.Finished)
             {
+                _builder.Read(() => watch.ElapsedMilliseconds < SliceMs);
                 _status.Text = "Writing the report\u2026 " + _builder.Done + " of " + Math.Min(_builder.Total, ClashExport<ModelItem>.MaxRows);
                 return;
+            }
+            if (_pictures.Checked)
+            {
+                if (_run == null)
+                {
+                    TookPictures = true;
+                    _run = new ReportPictureRun<ModelItem>(_builder, new NavisCamera(_doc, _sameDocument));
+                }
+                if (!_run.Finished)
+                {
+                    // One picture per tick, so that Cancel is taken in between.
+                    if (_run.Done < _run.Total) { _status.Text = "Picture " + (_run.Done + 1) + " of " + _run.Total; }
+                    _status.Refresh();
+                    _run.Step(() => false);
+                    return;
+                }
             }
             _timer.Stop();
             Report report = _builder.Report;
             int total = _builder.Total;
-            _builder = null;
+            Abandon();
+            ReportHistory.Apply(report, NavisHistory.Create(), FeedSaver.Name(_doc), _every.Checked);
             string limit = ReportChoice.Limit(report, total);
             if (limit != null) { report.Truncation = limit; }
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "BIMRadar", "Exports");
@@ -141,6 +176,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _openFile.Visible = _folder.Visible = true;
             _close.Text = "Close";
             AcceptButton = _openFile;
+        }
+
+        /// <summary>Cancel, Esc or the cross while it works.</summary>
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _timer.Stop();
+            try { Abandon(); }
+            catch (Exception ex) { Logger.Error("nw", "Clash report: " + ex); }
+            base.OnFormClosed(e);
         }
 
         protected override void Dispose(bool disposing)

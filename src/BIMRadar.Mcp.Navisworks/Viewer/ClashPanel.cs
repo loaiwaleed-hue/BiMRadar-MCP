@@ -693,7 +693,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _busy = true;
             try
             {
-                using (var window = new ReportWindow(doc, SelectedEntry(), () => Key(Current()) == _documentKey)) { window.ShowDialog(); }
+                using (var window = new ReportWindow(doc, SelectedEntry(), () => Key(Current()) == _documentKey))
+                {
+                    window.ShowDialog();
+                    if (window.TookPictures && _focus.Active) { ShowAll(); } // the pictures took the card's colours off
+                }
             }
             finally { _busy = false; }
         }
@@ -1207,6 +1211,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _runLine.Text = run.Summary;
             _rulesTip.SetToolTip(_runLine, _runLine.Text);
             _runLine.Visible = sameDocument;
+            if (sameDocument && run.Ran > 0) { NavisHistory.Record(Current()); }
             _pickFirstOpen = sameDocument;
             _info = null; // counted again: the old numbers are from before the run
             Reload();

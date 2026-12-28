@@ -62,6 +62,13 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     { "lv", r.Level }, { "d", Number(r.DistanceMm) }, { "x", r.X }, { "y", r.Y }, { "z", r.Z }, { "gr", r.Grid }, { "cm", comments }
                 };
                 if (r.Change != null) { row["ch"] = r.Change; }
+                int test = report.Tests.FindIndex(t => t.Id == r.TestId);
+                if (test >= 0) { row["ti"] = test; }
+                if (r.Found != null) { row["df"] = r.Found; }
+                if (r.Path1 != null) { row["k1"] = r.Path1; }
+                if (r.Path2 != null) { row["k2"] = r.Path2; }
+                if (r.Deleted1) { row["g1"] = true; }
+                if (r.Deleted2) { row["g2"] = true; }
                 if (r.Picture >= 0 && r.Picture < report.Pictures.Count) { row["pi"] = r.Picture; }
                 rows.Add(row);
             }
@@ -69,11 +76,27 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 { "title", report.Title }, { "created", report.Created }, { "truncation", report.Truncation },
                 { "notes", new List<object>(report.Notes.ToArray()) }, { "statuses", new List<object>(ClashStatus.All) },
-                { "priorities", priorities }, { "pictureNote", report.PictureNote }, { "rows", rows }
+                { "priorities", priorities }, { "pictureNote", report.PictureNote }, { "tests", Tests(report) }, { "rows", rows }
             };
             if (report.State != null) { data["totals"] = Totals(report.State); }
             if (report.Changes != null) { data["changes"] = Changes(report.Changes); }
             return Json.Serialize(data).Replace("<", "\\u003c").Replace(">", "\\u003e").Replace("&", "\\u0026");
+        }
+
+        private static object Tests(Report report)
+        {
+            var tests = new List<object>();
+            foreach (ReportTest t in report.Tests)
+            {
+                var counts = new List<object>();
+                HistoryTest now = report.State == null ? null : report.State.Tests.Find(s => s.Id == t.Id);
+                if (now != null) { foreach (int n in now.Counts) { counts.Add(n); } }
+                tests.Add(new Dictionary<string, object>
+                {
+                    { "n", t.Name }, { "ty", t.Type }, { "tol", t.ToleranceMm }, { "st", t.Status }, { "c", counts }
+                });
+            }
+            return tests;
         }
 
         private static object Totals(HistoryState state)

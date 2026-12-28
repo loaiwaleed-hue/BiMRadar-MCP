@@ -174,7 +174,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             string why = _why;
             if (why == null && _jobs.Count > _max)
             {
-                why = "Pictures are limited to " + _max.ToString(CultureInfo.InvariantCulture) + " per report, the most important first.";
+                why = "A report holds at most " + _max.ToString(CultureInfo.InvariantCulture)
+                    + " different pictures (clashes of the same two elements share one); the most important come first.";
             }
             if (why == null && _failed > 0) { why = _failed.ToString(CultureInfo.InvariantCulture) + " pictures could not be taken."; }
             _report.PictureNote = with.ToString(CultureInfo.InvariantCulture) + " of " + _report.Rows.Count.ToString(CultureInfo.InvariantCulture)

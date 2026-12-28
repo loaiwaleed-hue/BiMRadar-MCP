@@ -29,10 +29,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 var first = Collection(red);
                 var second = Collection(green);
                 Active = true; // set first: a failure half way must still be cleared by "Show all"
-                Paint(doc, roots, 0.55, 0.60, 0.65, OthersTransparency);
-                // Green first, so that an item on both sides ends up red.
-                Paint(doc, second, 0, 1, 0, 0);
-                Paint(doc, first, 1, 0, 0, 0);
+                Grey(doc, roots);
+                Highlight(doc, first, second);
                 Zoom(doc, model, red, green);
                 return null;
             }
@@ -61,6 +59,23 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
         }
 
+        /// <summary>Grey and see-through, temporary.</summary>
+        internal static void Grey(Document doc, ModelItemCollection items) { Paint(doc, items, 0.55, 0.60, 0.65, OthersTransparency); }
+
+        /// <summary>Item 1 red, item 2 green, temporary. Green first, so that an item on both sides ends up red.</summary>
+        internal static void Highlight(Document doc, ModelItemCollection red, ModelItemCollection green)
+        {
+            Paint(doc, green, 0, 1, 0, 0);
+            Paint(doc, red, 1, 0, 0, 0);
+        }
+
+        /// <summary>Zooms to the items by selecting them: the caller puts the selection back.</summary>
+        internal static void Focus(Document doc, NavisModel model, IList<ModelItem> items)
+        {
+            model.Select(items);
+            LooseCall.Invoke(LooseCall.Get(doc, "ActiveView"), "FocusOnCurrentSelection");
+        }
+
         private static void Paint(Document doc, ModelItemCollection items, double r, double g, double b, double transparency)
         {
             if (items.Count == 0) { return; }
@@ -80,15 +95,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             var shown = new List<ModelItem>(red);
             shown.AddRange(green);
             if (shown.Count == 0) { return; }
-            try
-            {
-                model.Select(shown);
-                LooseCall.Invoke(LooseCall.Get(doc, "ActiveView"), "FocusOnCurrentSelection");
-            }
+            try { Focus(doc, model, shown); }
             finally { model.Select(before); }
         }
 
-        private static ModelItemCollection Collection(IEnumerable<ModelItem> items)
+        internal static ModelItemCollection Collection(IEnumerable<ModelItem> items)
         {
             var collection = new ModelItemCollection();
             foreach (ModelItem item in items) { collection.Add(item); }

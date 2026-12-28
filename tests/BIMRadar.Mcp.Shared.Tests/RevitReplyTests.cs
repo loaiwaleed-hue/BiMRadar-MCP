@@ -38,6 +38,8 @@ namespace BIMRadar.Mcp.Shared.Tests
         {
             internal string Path = @"C:\j\all.nwf";
             internal bool Writes = true;
+            internal bool Pictures;
+            internal Dictionary<string, object> ReportArgs;
             internal string FailAt;     // "preview" or "apply"
             internal Exception Failure;
             internal readonly Dictionary<string, string> Now = new Dictionary<string, string>();
@@ -53,7 +55,12 @@ namespace BIMRadar.Mcp.Shared.Tests
                     result = new Dictionary<string, object>
                     {
                         { "tools", new[] { "get_document_info", "set_clash_status", "assign_clash", "comment_clash", "export_clash_report" }
-                            .Select(n => (object)new Dictionary<string, object> { { "name", n } }).ToList() }
+                            .Select(n => (object)new Dictionary<string, object>
+                            {
+                                { "name", n },
+                                { "inputSchema", new Dictionary<string, object> { { "properties", Pictures && n == "export_clash_report"
+                                    ? new Dictionary<string, object> { { "pictures", new Dictionary<string, object>() } } : new Dictionary<string, object>() } } }
+                            }).ToList() }
                     };
                 }
                 else if ((string)request["method"] == "tools/call")
@@ -61,7 +68,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                     var name = (string)p["name"];
                     var args = (Dictionary<string, object>)p["arguments"];
                     if (name == "get_document_info") { result = new Dictionary<string, object> { { "path", Path }, { "title", "all.nwf" } }; }
-                    else if (name == "export_clash_report") { result = new Dictionary<string, object> { { "path", @"C:\r\report.html" }, { "written", 1L } }; }
+                    else if (name == "export_clash_report") { ReportArgs = args; result = new Dictionary<string, object> { { "path", @"C:\r\report.html" }, { "written", 1L } }; }
                     else
                     {
                         bool dry = (bool)args["dry_run"];
@@ -289,6 +296,19 @@ namespace BIMRadar.Mcp.Shared.Tests
 
                 links.Windows[3] = new NavisLink();
                 True(links.Sender().Run(Given(ClashAnswer.AssignKind, "x", Single("1")), "ann").Message.Contains("2 Navisworks windows"), "two windows: neither");
+            });
+
+            Add("report from Revit: pictures are asked for only when the Navisworks tool knows them", () =>
+            {
+                foreach (bool knows in new[] { true, false })
+                {
+                    var links = new NavisLinks();
+                    var window = new NavisLink { Path = @"C:\m\all.nwf", Pictures = knows };
+                    links.Windows[1] = window;
+                    string why;
+                    Equal(@"C:\r\report.html", links.Sender().Report(@"C:\m\all.nwf", "t1", out why), "path");
+                    Equal(knows, window.ReportArgs.ContainsKey("pictures"), "argument");
+                }
             });
 
             Add("answers: large cards go in pieces of 500; an unknown outcome is not kept, what was never sent is", () =>

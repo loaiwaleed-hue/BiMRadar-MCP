@@ -39,7 +39,7 @@ namespace BIMRadar.Mcp.Shared
                 + "\n\nThe file is replaced by a new export of this model. This cannot be undone. BIMRadar asks this once for this file.";
         }
 
-        /// <summary>Rows of the matrix window whose element is not what the model holds. A null current value is nothing or several values.</summary>
+        /// <summary>Of the rows the user chose by hand, those whose element is not what the model holds. A null current value is nothing or several values.</summary>
         internal static int NotFilled(IEnumerable<KeyValuePair<string, string>> currentAndChosen)
         {
             int n = 0;
@@ -49,8 +49,8 @@ namespace BIMRadar.Mcp.Shared
 
         internal static string NotFilledText(int rows)
         {
-            return rows + " row(s) in this window have a matrix element that is not filled into the model. The export takes the model as it is now, "
-                + "and this window closes: choices made by hand and not filled in are not kept.\n\nExport without them?";
+            return "What you chose here for " + rows + " row(s) is not in the model. The export takes the model as it is, and this window "
+                + "closes without keeping those choices. Filling is optional.";
         }
 
         /// <summary>

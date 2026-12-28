@@ -486,12 +486,13 @@ namespace BIMRadar.Mcp.Revit.ClashUi
 
         private void UpdateNavisworks()
         {
-            int open = NwcRules.NotFilled(ToFill().Select(r => new KeyValuePair<string, string>(r.Data.Mixed ? null : r.Data.Current, _matrix.Elements[r.Element].Value)));
+            // Only what the user chose here: filling is optional, and suggestions are not choices.
+            int open = NwcRules.NotFilled(ToFill().Where(r => r.Fixed).Select(r => new KeyValuePair<string, string>(r.Data.Mixed ? null : r.Data.Current, _matrix.Elements[r.Element].Value)));
             if (open > 0)
             {
                 var ask = new TaskDialog(Caption)
                 {
-                    MainInstruction = "Some codes are not filled in yet.", MainContent = NwcRules.NotFilledText(open),
+                    MainInstruction = "Export without your choices?", MainContent = NwcRules.NotFilledText(open),
                     CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No, DefaultButton = TaskDialogResult.No
                 };
                 if (ask.Show() != TaskDialogResult.Yes) { return; }

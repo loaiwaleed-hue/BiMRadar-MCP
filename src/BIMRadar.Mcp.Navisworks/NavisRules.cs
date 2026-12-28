@@ -18,6 +18,9 @@ namespace BIMRadar.Mcp.Navisworks
         /// <summary>Who a clash can be assigned to: offered in the panel here and, through the clash list, in Revit.</summary>
         internal static List<string> AssignNames(Document doc) { return DisciplinesFor(doc).Load().Map.Names(); }
 
+        /// <summary>Remembers a new name to assign to. Returns a problem text, or null. Stub until the branch with the Assign dialog is merged.</summary>
+        internal static string RememberName(Document doc, string name) { return null; }
+
         internal static ClashRulesPlaces Places(Document doc)
         {
             McpSettings settings = new SettingsStore(SettingsStore.DefaultPath()).Load();

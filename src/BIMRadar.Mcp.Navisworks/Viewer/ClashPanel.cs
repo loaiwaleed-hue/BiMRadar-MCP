@@ -21,7 +21,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
     /// picker, one plain line, the cards). Everything runs on the Navisworks
     /// main thread; results are read in small pieces on a timer so that the window stays usable.
     /// </summary>
-    internal sealed class ClashPanel : UserControl
+    internal sealed partial class ClashPanel : UserControl
     {
         private const int SliceMs = 50;
         private const string NoTests = "There are no clash tests yet.\n\nOpen Clash Detective, add a test and run it. Then press Refresh.\n\nOr press Matrix to create the tests from the clash matrix of your project.";
@@ -133,6 +133,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _showAll.BackColor = PanelTheme.Accent;
             _cancel.Visible = false;
             _cards = new CardList(_list);
+            BuildReplies();
             _runAll = Flat("Run all");
             _stop = Flat("Stop");
             _searchClear = Flat("x");
@@ -243,6 +244,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 _stop.SetBounds(pad + width - px(72), y, px(72), button);
                 y += button + px(4);
             }
+            y = ArrangeReplies(pad, y, width, px);
             if (_hasSwitch)
             {
                 _overviewTab.SetBounds(pad, y, half, button);
@@ -322,6 +324,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 return;
             }
             if (!_busy && Key(Current()) != _documentKey) { Reload(); return; }
+            WatchReplies();
             // A test run in Clash Detective is saved for Revit too, without a click here.
             if (!_busy && ++_ticks % 5 == 0 && RunSinceRead()) { Reload(); return; }
             if (_rulesSeen != ClashRulesStore.Changes) { RegroupIfRead(); } // saved by a tool
@@ -994,8 +997,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             {
                 _detail.Text = "Saving\u2026";
                 _detail.Refresh();
+                bool followed = _editsSeen == ClashEdits.Changes;
                 PanelActions.Run(NavisWrites.Runner<IClashStore<ModelItem>>(), ClashLoader.Store(doc), NavisWrites.Scope(doc), doc.Title,
                     op, test, ids, argument, value);
+                if (followed) { _editsSeen = ClashEdits.Changes; } // our own change is shown below
             }
             catch (RpcException ex)
             {

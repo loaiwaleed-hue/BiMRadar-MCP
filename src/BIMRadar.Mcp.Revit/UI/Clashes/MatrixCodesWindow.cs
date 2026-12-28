@@ -283,7 +283,12 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 string name = ParameterName();
                 _parameter.Items.Clear();
                 foreach (string p in _matrix.Parameters.Concat(new[] { MatrixParameter.DefaultName }).Distinct(StringComparer.OrdinalIgnoreCase)) { _parameter.Items.Add(p); }
-                _parameter.Text = name.Length > 0 ? name : _recent.Parameter ?? _matrix.Parameters.FirstOrDefault(p => MatrixCodes.Find(_doc, p).Exists) ?? _matrix.Parameters.FirstOrDefault() ?? MatrixParameter.DefaultName;
+                // What the model has already comes first; the old default name is not offered for new ones.
+                if (name.Length == 0 && _recent.Parameter != MatrixParameter.OldName) { name = _recent.Parameter ?? ""; }
+                string holds = Detected();
+                if (holds == null && MatrixCodes.Find(_doc, MatrixParameter.OldName).Exists) { holds = MatrixParameter.OldName; }
+                if (holds != null && !_parameter.Items.Contains(holds)) { _parameter.Items.Insert(0, holds); }
+                _parameter.Text = holds ?? (name.Length > 0 ? name : null) ?? _matrix.Parameters.FirstOrDefault(p => MatrixCodes.Find(_doc, p).Exists) ?? _matrix.Parameters.FirstOrDefault() ?? MatrixParameter.DefaultName;
 
                 _disciplines.Children.Clear();
                 IList<string> disciplines = _matrix.Disciplines;
@@ -301,6 +306,17 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             finally { _filling = false; }
             Forget();
             ParameterChanged();
+        }
+
+        /// <summary>A help only: when it fails, the names of the matrix are used.</summary>
+        private string Detected()
+        {
+            try { return MatrixCodes.Detect(_doc, _matrix); }
+            catch (Exception ex)
+            {
+                Logger.Error(Host.LastRoute, "Looking for the parameter with the codes: " + ex.Message);
+                return null;
+            }
         }
 
         private static string Shown(MatrixElement e) { return string.IsNullOrEmpty(e.Code) ? e.Label : e.Code + "   " + e.Label; }

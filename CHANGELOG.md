@@ -6,7 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Fixed (clash matrix)
-- The parameter that holds the matrix codes is found by its values, whatever its name.
+- The parameter that holds the matrix codes is found by its values, whatever its name, in Navisworks and in Revit.
+- A new parameter is called `Clash_Code`; models filled under the old name still work.
 - Names written together, such as MechanicalEquipment, get their category suggested.
 - **Not found**: a category can be picked from a list for each element, with the number it finds.
 

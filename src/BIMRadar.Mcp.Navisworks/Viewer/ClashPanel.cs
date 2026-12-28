@@ -958,7 +958,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _cards.ShowOpenCard();
             Document doc = Current();
             if (doc == null || Key(doc) != _documentKey) { Reload(); return; }
-            string problem = _focus.Show(doc, Items(group, true), Items(group, false));
+            // Clash Detective first: it moves the view and colours too, and ours has to win.
+            string there = SelectInDetective(doc, group);
+            string problem = _focus.Show(doc, Items(group, true), Items(group, false)) ?? there;
             if (problem != null) { _detail.Text = problem; }
         }
 
@@ -967,6 +969,23 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             var items = new List<ModelItem>();
             foreach (ElementInfo<ModelItem> e in group.Elements(first)) { items.Add(e.Item); }
             return items;
+        }
+
+        /// <summary>The first clash of the card, selected in Navisworks' own clash window when it is open.</summary>
+        private string SelectInDetective(Document doc, PanelGroup<ModelItem> group)
+        {
+            ClashTestEntry test = SelectedEntry();
+            if (test == null || group.Clashes.Count == 0) { return null; }
+            try
+            {
+                var select = ClashLoader.Store(doc) as IClashSelect;
+                return select == null ? null : select.SelectInHost(test.Id, group.Clashes[0].Id);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Selecting in Clash Detective: " + ex);
+                return null;
+            }
         }
 
         private const int MostItems = 2000;

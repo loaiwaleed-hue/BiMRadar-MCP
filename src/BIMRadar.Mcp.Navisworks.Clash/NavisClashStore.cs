@@ -14,7 +14,7 @@ namespace BIMRadar.Mcp.Navisworks.Clash
     /// The only code that touches the Clash API (assumptions: docs/verification/N1c.md). Edits go through
     /// DocumentClashTests and items are looked up again after every edit. Main thread only.
     /// </summary>
-    internal sealed class NavisClashStore : IClashTestStore<ModelItem>, IClashSides<ModelItem>, IClashTestStates
+    internal sealed class NavisClashStore : IClashTestStore<ModelItem>, IClashSides<ModelItem>, IClashTestStates, IClashTestRemover
     {
         private const string TestPrefix = "test:";
         private const string ResultPrefix = "result:";
@@ -300,6 +300,28 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             if (spec.Name != null) { copy.DisplayName = spec.Name; }
             Fill(copy, spec);
             Data.TestsEditTestFromCopy(existing, copy);
+        }
+
+        /// <summary>
+        /// By name: the exact signature and return type of TestsRemove are not verified (docs/verification/M5.md), and a
+        /// compiled call with a wrong one would fail only when clicked.
+        /// </summary>
+        public void DeleteTest(string id)
+        {
+            int index;
+            ClashTest test = FindTest(id, out index);
+            object parent;
+            string problem;
+            if (LooseMember.TryRead(test, "Parent", out parent, out problem) && parent != null)
+            {
+                try
+                {
+                    LooseCall.Invoke(Data, "TestsRemove", parent, test);
+                    return;
+                }
+                catch (MissingMethodException) { } // no such form: the one without the parent
+            }
+            LooseCall.Invoke(Data, "TestsRemove", test);
         }
 
         private void Fill(ClashTest test, ClashTestSpec<ModelItem> spec)

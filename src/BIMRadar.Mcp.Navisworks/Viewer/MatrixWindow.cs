@@ -39,6 +39,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Label _summary = new Label { AutoEllipsis = true };
         private readonly Button _create = new Button { Text = "Create" };
         private readonly Button _notFound = new Button { Text = "Not found\u2026" };
+        private readonly Button _old = new Button { Text = "Tests not in the matrix\u2026", Enabled = false };
         private readonly Timer _count = new Timer { Interval = 15 };
 
         private List<ClashMatrix> _found = new List<ClashMatrix>();
@@ -59,7 +60,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private int _probing;
         private bool _filling;
 
-        /// <summary>True after sets and tests were created.</summary>
+        /// <summary>True after sets and tests were created, or tests deleted.</summary>
         internal bool Made { get; private set; }
 
         internal MatrixWindow(Document doc)
@@ -121,6 +122,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             foreach (TextBox box in new[] { _folder, _hard, _clearance }) { box.Leave += (s, e) => Guard(Summarize); }
 
             Put(_summary, 10, 590, 540, 100);
+            Put(_old, 560, 620, 205, 30).Click += (s, e) => Guard(ShowOld);
             Put(_notFound, 560, 658, 100, 30).Click += (s, e) => Guard(ShowNotFound);
             Put(_create, 670, 658, 95, 30).Click += (s, e) => Guard(Create);
             var close = new Button { Text = "Close", DialogResult = DialogResult.Cancel };
@@ -532,6 +534,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         {
             _create.Enabled = _matrix != null && _store != null && !_count.Enabled && !_broken;
             _notFound.Enabled = _matrix != null && !_count.Enabled && !_broken && _counts.All(c => c.HasValue);
+            _old.Enabled = false;
             if (_matrix == null) { _summary.Text = _store == null ? "Clash tests need Navisworks Manage." : ""; return; }
             if (_probe != null) { _summary.Text = "Looking at the models\u2026 " + _probe.Done + " of " + _probing; return; }
             if (_count.Enabled) { _summary.Text = "Counting items\u2026 " + _counts.Count(c => c.HasValue) + " of " + _counts.Length; return; }
@@ -549,7 +552,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             try
             {
                 var op = new MatrixTestsOp<ModelItem>(Request(out ignored), _sets, NavisRules.For(_doc));
-                _summary.Text += "\n" + op.Compare(_store).Summary;
+                MatrixChanges changes = op.Compare(_store);
+                _summary.Text += "\n" + changes.Summary;
+                _old.Enabled = op.Old(changes).Count > 0;
             }
             catch (Exception ex)
             {
@@ -631,6 +636,79 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
         }
 
+        // ------------------------------------------------------------------ tests the matrix no longer has
+
+        /// <summary>What is recorded now: the file can have changed since the window opened.</summary>
+        private List<MatrixMade> Recorded()
+        {
+            MatrixMemory saved = MatrixMemory.Load(_places);
+            // Nothing readable on disk: what this window has.
+            return saved.File == null && saved.Made.Count == 0 ? _memory.Made : saved.Made;
+        }
+
+        private void ShowOld()
+        {
+            if (!Ready()) { return; }
+            string ignored;
+            MatrixRequest request = Request(out ignored);
+            request.Made = Recorded();
+            var compare = new MatrixTestsOp<ModelItem>(request, _sets, NavisRules.For(_doc));
+            List<MatrixOldTest> old;
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                old = compare.Old(compare.Compare(_store));
+                MatrixTestsOp<ModelItem>.ReadReviews(_store, old);
+            }
+            finally { Cursor = Cursors.Default; }
+            if (old.Count == 0)
+            {
+                Summarize();
+                Tell("No test that BIMRadar made is missing from the matrix.");
+                return;
+            }
+            List<MatrixOldTest> picked;
+            using (var window = new OldTestsWindow(_scale, old, "'" + _matrix.Title + "' of " + Path.GetFileName(_memory.File)))
+            {
+                if (window.ShowDialog(this) != DialogResult.OK) { return; }
+                picked = window.Picked;
+            }
+            Delete(request, picked);
+        }
+
+        private void Delete(MatrixRequest request, List<MatrixOldTest> picked)
+        {
+            request.Made = Recorded();
+            var op = new DeleteOldTestsOp<ModelItem>(request, picked, _sets, NavisRules.For(_doc));
+            var arguments = new Dictionary<string, object>
+            {
+                { "matrix", _memory.File }, { "table", _matrix.Sheet }, { "tests", picked.Select(t => (object)t.Name).ToList() }, { "dry_run", false }
+            };
+            Dictionary<string, object> result;
+            Cursor = Cursors.WaitCursor;
+            try { result = NavisWrites.Run<IClashTestStore<ModelItem>>(_doc, _store, op, arguments); } // asks before anything is deleted
+            catch (RpcException ex)
+            {
+                Tell(ex.Message);
+                return;
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+                Summarize();
+            }
+            object value;
+            var made = result.TryGetValue("result", out value) ? value as Dictionary<string, object> : null;
+            if (made == null) { Tell("Nothing was deleted."); return; }
+            Made = true;
+            _memory.Made = op.Made;
+            string notKept = _memory.Save(_places);
+            if (notKept != null) { Logger.Error("nw", "Matrix: list of tests not saved after deleting: " + notKept); }
+            Summarize();
+            Tell(DeleteOldTestsOp<ModelItem>.Done(made)
+                + (notKept == null ? "" : "\n\nThe list of tests BIMRadar made could not be saved (" + notKept + ")."));
+        }
+
         /// <summary>Saves the choices and the tests BIMRadar made.</summary>
         private void Keep(MatrixRequest request, List<MatrixMade> made)
         {
@@ -648,6 +726,65 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Tell("The list of tests BIMRadar made could not be saved (" + notKept + "). A later revision may not recognise them all.");
             }
             Summarize();
+        }
+
+        // ------------------------------------------------------------------ old tests
+
+        /// <summary>One line per old test, none ticked. It only picks; the matrix window deletes.</summary>
+        private sealed class OldTestsWindow : Form
+        {
+            private readonly ListView _list = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true };
+            private readonly Button _delete = new Button { Text = "Delete", Enabled = false };
+
+            internal List<MatrixOldTest> Picked { get; private set; }
+
+            internal OldTestsWindow(float scale, List<MatrixOldTest> tests, string matrix)
+            {
+                Func<int, int> px = v => (int)Math.Round(v * scale);
+                Text = "Tests not in the matrix";
+                Font = PanelTheme.Body;
+                FormBorderStyle = FormBorderStyle.FixedDialog;
+                StartPosition = FormStartPosition.CenterScreen;
+                MinimizeBox = false;
+                MaximizeBox = false;
+                ClientSize = new Size(px(700), px(420));
+                var hint = new Label
+                {
+                    Text = "BIMRadar made these tests, but they are not in " + matrix + ". Tick the ones to delete. The search sets stay."
+                        + (tests.Any(t => t.Review.Unsure) ? "\n+ means: not all could be read, there can be more." : "")
+                };
+                hint.SetBounds(px(10), px(8), px(680), px(40));
+                _list.SetBounds(px(10), px(52), px(680), px(316));
+                _list.Columns.Add("Clash test", px(340));
+                _list.Columns.Add("Clashes", px(70), HorizontalAlignment.Right);
+                _list.Columns.Add("Not New", px(70), HorizontalAlignment.Right);
+                _list.Columns.Add("Comments or assigned", px(170), HorizontalAlignment.Right);
+                _list.ShowItemToolTips = true;
+                foreach (MatrixOldTest t in tests)
+                {
+                    string more = t.Review.Unsure ? "+" : "";
+                    _list.Items.Add(new ListViewItem(new[]
+                    {
+                        t.Name, t.Review.Results.ToString("N0", CultureInfo.CurrentCulture), t.Review.NotNew.ToString("N0", CultureInfo.CurrentCulture),
+                        t.Review.Noted.ToString("N0", CultureInfo.CurrentCulture) + more
+                    }) { Tag = t, ToolTipText = t.Name });
+                }
+                _list.ItemChecked += (s, e) => _delete.Enabled = _list.CheckedItems.Count > 0;
+
+                var all = new Button { Text = "Select all" };
+                all.SetBounds(px(10), px(378), px(100), px(30));
+                all.Click += (s, e) => { foreach (ListViewItem row in _list.Items) { row.Checked = true; } };
+                _delete.SetBounds(px(495), px(378), px(95), px(30));
+                _delete.Click += (s, e) =>
+                {
+                    Picked = _list.CheckedItems.Cast<ListViewItem>().Select(row => (MatrixOldTest)row.Tag).ToList();
+                    if (Picked.Count > 0) { DialogResult = DialogResult.OK; }
+                };
+                var close = new Button { Text = "Close", DialogResult = DialogResult.Cancel };
+                close.SetBounds(px(595), px(378), px(95), px(30));
+                CancelButton = close;
+                Controls.AddRange(new Control[] { hint, _list, all, _delete, close });
+            }
         }
 
         // ------------------------------------------------------------------ one element

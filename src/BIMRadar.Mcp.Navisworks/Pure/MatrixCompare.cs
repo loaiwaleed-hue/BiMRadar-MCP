@@ -140,7 +140,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
         public bool Update;
         public readonly List<MatrixTestChange> Tests = new List<MatrixTestChange>();
-        /// <summary>Tests BIMRadar made that the matrix no longer has. Never touched.</summary>
+        /// <summary>Tests BIMRadar made that the matrix no longer has. Deleted only on request: see <see cref="DeleteOldTestsOp{T}"/>.</summary>
         public readonly List<ClashTestState> Removed = new List<ClashTestState>();
         /// <summary>Names of new tests that are not made because a test of that name is there already.</summary>
         public readonly List<string> Taken = new List<string>();
@@ -269,7 +269,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         /// <summary>The element a kept key stands for, or -1. A label can get or lose a twin between two revisions.</summary>
-        private static int Element(ClashMatrix m, string key)
+        internal static int Element(ClashMatrix m, string key)
         {
             var all = Enumerable.Range(0, m.Elements.Count).ToList();
             foreach (Func<int, string> form in new Func<int, string>[] { i => MatrixMemory.Key(m, i), i => m.Elements[i].Discipline + "|" + m.Elements[i].Label, i => m.Elements[i].Label })
@@ -429,7 +429,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
         }
 
-        private static MatrixReview Read<T>(IClashTestStore<T> store, ClashTestEntry test, ref int budget) where T : class
+        internal static MatrixReview Read<T>(IClashTestStore<T> store, ClashTestEntry test, ref int budget) where T : class
         {
             var found = new MatrixReview();
             try

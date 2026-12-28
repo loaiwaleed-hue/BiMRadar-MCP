@@ -125,6 +125,43 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 SetNames(_request.Matrix), TestNames(_request), Wanted(_request));
         }
 
+        /// <summary>
+        /// The tests that may be deleted on request: no longer in the matrix, and recorded under their host id as made by
+        /// BIMRadar. A test made by hand has an id of its own and is never here. Reads no clash results.
+        /// </summary>
+        public List<MatrixOldTest> Old(MatrixChanges changes)
+        {
+            ClashMatrix m = _request.Matrix;
+            // Both forms: ticking the other one must not turn a test of the matrix into an old one.
+            var forms = new List<Dictionary<MatrixTest, string>>();
+            bool prefix = _request.PriorityInName;
+            try
+            {
+                foreach (bool form in new[] { false, true }) { _request.PriorityInName = form; forms.Add(TestNames(_request)); }
+            }
+            finally { _request.PriorityInName = prefix; }
+            var old = new List<MatrixOldTest>();
+            foreach (ClashTestState s in changes.Removed)
+            {
+                // A position ("test:3") is no id: it can point at another test later.
+                if (s.Test.Id.StartsWith("test:", StringComparison.Ordinal)) { continue; }
+                MatrixMade record = (_request.Made ?? new MatrixMade[0]).FirstOrDefault(x => string.Equals(x.Id, s.Test.Id, StringComparison.OrdinalIgnoreCase));
+                if (record == null) { continue; }
+                // Several tests between two elements are not matched one by one; one of the matrix's name is still in it.
+                int a = MatrixChanges.Element(m, record.A), b = MatrixChanges.Element(m, record.B);
+                if (m.Tests.Any(t => (t.A == a && t.B == b || t.A == b && t.B == a) && forms.Any(f => string.Equals(f[t], s.Test.Name, StringComparison.OrdinalIgnoreCase)))) { continue; }
+                old.Add(new MatrixOldTest { Id = s.Test.Id, Name = s.Test.Name, State = s, Record = record });
+            }
+            return old;
+        }
+
+        /// <summary>The number of clashes and the review work of each, as they are now.</summary>
+        public static void ReadReviews(IClashTestStore<T> store, IList<MatrixOldTest> tests)
+        {
+            int budget = MatrixChanges.MaxNotesRead;
+            foreach (MatrixOldTest t in tests) { t.Review = MatrixChanges.Read(store, t.State.Test, ref budget); }
+        }
+
         /// <summary>What is left as it is, and why; empty when nothing.</summary>
         public static string Notes(MatrixChanges c)
         {
@@ -505,6 +542,161 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 return ProjectFile.Write(at.Path, text, at.Exists, before) ? null : "someone else changed it meanwhile";
             }
             catch (Exception ex) { return ex.Message; }
+        }
+    }
+
+    /// <summary>A test BIMRadar made that the matrix no longer has, as listed for deleting.</summary>
+    public sealed class MatrixOldTest
+    {
+        public string Id;
+        public string Name;
+        /// <summary>Null until <see cref="MatrixTestsOp{T}.ReadReviews"/>.</summary>
+        public MatrixReview Review;
+        internal ClashTestState State;
+        internal MatrixMade Record;
+    }
+
+    /// <summary>
+    /// Deletes the ticked old tests. Everything is looked at again first; one test that is not as listed stops the whole
+    /// call. The search sets stay.
+    /// </summary>
+    public sealed class DeleteOldTestsOp<T> : IWriteOp<IClashTestStore<T>>, IAsksBeforeLoss where T : class
+    {
+        private readonly MatrixRequest _request;
+        private readonly IList<MatrixOldTest> _picked;
+        private readonly ISetStore<T> _sets;
+        private readonly ClashRulesStore _rules;
+
+        /// <param name="request">With the records as they are now, not as they were when the list was made.</param>
+        /// <param name="picked">The id and name of each test as listed.</param>
+        public DeleteOldTestsOp(MatrixRequest request, IList<MatrixOldTest> picked, ISetStore<T> sets, ClashRulesStore rules)
+        {
+            _request = request;
+            _picked = picked;
+            _sets = sets;
+            _rules = rules;
+        }
+
+        /// <summary>The records without the deleted tests; set by Apply.</summary>
+        public List<MatrixMade> Made { get; private set; }
+
+        public string Name { get { return "delete_matrix_tests"; } }
+        public string ActionTitle { get { return "Delete old clash tests"; } }
+        public PermissionLevel Level { get { return PermissionLevel.Delete; } }
+        /// <summary>Whether Undo brings a test back is not verified.</summary>
+        public bool Irreversible { get { return true; } }
+
+        public Plan BuildPlan(IClashTestStore<T> store, Dictionary<string, object> arguments)
+        {
+            if (_picked.Count == 0) { throw new RpcException(ErrorCodes.InvalidParams, "No test is ticked."); }
+            if (!(store is IClashTestRemover)) { throw new RpcException(ErrorCodes.ToolFailed, "Clash tests cannot be deleted here."); }
+            var compare = new MatrixTestsOp<T>(_request, _sets, _rules);
+            List<MatrixOldTest> now = compare.Old(compare.Compare(store));
+            var found = new List<MatrixOldTest>();
+            var refused = new List<string>();
+            foreach (MatrixOldTest picked in _picked)
+            {
+                MatrixOldTest t = now.FirstOrDefault(x => string.Equals(x.Id, picked.Id, StringComparison.OrdinalIgnoreCase) && x.Name == picked.Name);
+                if (t == null) { refused.Add("'" + picked.Name + "'"); }
+                else if (!found.Contains(t)) { found.Add(t); }
+            }
+            if (refused.Count > 0)
+            {
+                throw new RpcException(ErrorCodes.ToolFailed, "Nothing was deleted. Changed since the list was made (gone, renamed, back in the matrix, or not recorded as made by BIMRadar): "
+                    + string.Join(", ", refused.ToArray()) + ". Open the list again.");
+            }
+            MatrixTestsOp<T>.ReadReviews(store, found);
+            var plan = new Plan { State = found };
+            foreach (MatrixOldTest t in found)
+            {
+                plan.Items.Add(new PlanItem { UniqueId = t.Id, Label = "clash test " + t.Name, Before = t.Review.Results + " clash(es)", After = "deleted" });
+            }
+            plan.Warnings.Add(ClashWriteOp<T>.UndoNotVerified);
+            return plan;
+        }
+
+        private static string Number(int n) { return n.ToString("N0", CultureInfo.CurrentCulture); }
+
+        public string LossQuestion(Plan plan)
+        {
+            var tests = (List<MatrixOldTest>)plan.State;
+            List<MatrixReview> r = tests.Select(t => t.Review).ToList();
+            return "Delete " + Number(tests.Count) + " clash test(s) with " + Number(r.Sum(x => x.Results)) + " clash(es)?\n\n"
+                + "Review work that is lost with them: " + Number(r.Sum(x => x.NotNew)) + " clash(es) with a status other than New, "
+                + Number(r.Sum(x => x.Noted)) + " with comments or an assignment, " + Number(r.Sum(x => x.Grouped)) + " in groups."
+                + (r.Any(x => x.Unsure) ? " Not all of it could be read, so the real numbers can be higher." : "")
+                + "\n\nIt has not been verified that Undo brings them back.";
+        }
+
+        public Dictionary<string, object> Apply(IClashTestStore<T> store, Plan plan)
+        {
+            var tests = (List<MatrixOldTest>)plan.State;
+            var remover = (IClashTestRemover)store;
+            var deleted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (MatrixOldTest t in tests)
+            {
+                remover.DeleteTest(t.Id);
+                if (store.Tests().Any(x => string.Equals(x.Id, t.Id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidOperationException("Navisworks did not delete the test '" + t.Name + "'.");
+                }
+                deleted.Add(t.Id);
+            }
+            Made = (_request.Made ?? new MatrixMade[0]).Where(m => m.Id == null || !deleted.Contains(m.Id)).ToList();
+            var result = new Dictionary<string, object> { { "testsDeleted", tests.Count }, { "clashesDeleted", tests.Sum(t => t.Review.Results) } };
+            int? unused = Unused(store, tests);
+            if (unused.HasValue) { result["setsUnused"] = unused.Value; }
+            // Last, because Undo does not reach this file.
+            string problem = RemovePriorities(store, tests);
+            if (problem != null) { result["prioritiesProblem"] = problem; }
+            return result;
+        }
+
+        /// <summary>Sets of the deleted tests that no test uses now; null when the links cannot all be read.</summary>
+        private static int? Unused(IClashTestStore<T> store, List<MatrixOldTest> deleted)
+        {
+            var reader = store as IClashTestStates;
+            if (reader == null || deleted.Any(t => !t.State.SidesKnown)) { return null; }
+            IList<ClashTestState> left = reader.States();
+            if (left.Any(s => !s.SidesKnown)) { return null; }
+            return deleted.SelectMany(t => t.State.A.Concat(t.State.B)).Distinct(StringComparer.OrdinalIgnoreCase).Count(path => !left.Any(s => s.Uses(path)));
+        }
+
+        /// <summary>Only the priority BIMRadar gave: one that was typed or changed since stays.</summary>
+        private string RemovePriorities(IClashTestStore<T> store, List<MatrixOldTest> deleted)
+        {
+            List<MatrixOldTest> given = deleted.Where(t => t.Record.Priority != null).ToList();
+            if (_rules == null || given.Count == 0) { return null; }
+            ClashRulesFile file = _rules.Load();
+            if (file.Problem != null) { return file.Problem; }
+            try
+            {
+                ClashRuleSet rules = file.Rules.Copy();
+                IList<ClashTestEntry> left = store.Tests();
+                bool changed = false;
+                foreach (MatrixOldTest t in given)
+                {
+                    ClashTestOverride entry = rules.Override(t.Name);
+                    // Another test of the same name keeps the entry: it is its priority too.
+                    if (entry == null || !string.Equals(entry.Priority, t.Record.Priority, StringComparison.OrdinalIgnoreCase)
+                        || left.Any(x => string.Equals(x.Name, t.Name, StringComparison.OrdinalIgnoreCase))) { continue; }
+                    entry.Priority = null;
+                    if (entry.Responsible == null) { rules.Tests.Remove(entry); }
+                    changed = true;
+                }
+                if (changed) { _rules.Save(file, rules); }
+                return null;
+            }
+            catch (ClashRulesException ex) { return ex.Message; }
+        }
+
+        /// <summary>What happened, in words for the user.</summary>
+        public static string Done(Dictionary<string, object> made)
+        {
+            object unused, problem;
+            return made["testsDeleted"] + " clash test(s) deleted, with " + made["clashesDeleted"] + " clash(es).\n\nThe search sets stay; "
+                + (made.TryGetValue("setsUnused", out unused) ? unused + " of them are not used by any test any more." : "whether a test still uses them cannot be read.")
+                + (made.TryGetValue("prioritiesProblem", out problem) ? "\n\nThe priorities were not removed: " + problem : "");
         }
     }
 }

@@ -43,6 +43,13 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         void SaveTest(ClashTestSpec<T> spec);
     }
 
+    /// <summary>Removing a test from Clash Detective.</summary>
+    public interface IClashTestRemover
+    {
+        /// <summary>Looks the test up by its id now: positions shift when tests are removed.</summary>
+        void DeleteTest(string id);
+    }
+
     public static class ClashTestTypes
     {
         public static readonly string[] Names = { "hard", "hard_conservative", "clearance", "duplicates" };

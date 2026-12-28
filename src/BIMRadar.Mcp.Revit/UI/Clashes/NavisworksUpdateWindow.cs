@@ -196,7 +196,11 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             {
                 list.Items.Add(new ViewItem { View = v });
             }
-            list.SelectedIndex = Math.Max(0, list.Items.Cast<ViewItem>().ToList().FindIndex(i => i.View != null && i.View.UniqueId == recent.NwcView));
+            List<ViewItem> items = list.Items.Cast<ViewItem>().ToList();
+            int start = items.FindIndex(i => i.View != null && i.View.UniqueId == recent.NwcView);
+            // Nothing chosen before: the view made for this, when the model has one.
+            if (start < 0 && recent.NwcFile == null) { start = items.FindIndex(i => i.View != null && i.View.Name.IndexOf("navis", StringComparison.OrdinalIgnoreCase) >= 0); }
+            list.SelectedIndex = Math.Max(0, start);
 
             var window = new Window { Width = 420, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize };
             UiTheme.StyleWindow(window, owner, "What to export");

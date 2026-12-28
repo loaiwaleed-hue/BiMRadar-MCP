@@ -131,8 +131,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 Background(() =>
                 {
                     string why;
-                    HostClient found = Finder().Find(document, out why);
-                    if (found == null) { return why + " Nothing was exported or run. Open your file in Navisworks and try again."; }
+                    HostClient found = Finder().Find(document, out why, job != null);
+                    if (found == null) { return why + " Nothing was exported or run."; }
                     int pid = found.Attached.Pid;
                     found.Close();
                     if (job == null) { return RunTests(document, choice); }
@@ -158,7 +158,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                             .Run(job.Target, pid, status => Tell(status, 0, 0), NavisworksUpdateWindow.BringToFront);
                         if (!outcome.Loaded) { return outcome.Message + " No test was run."; }
                         if (_stop) { return "Stopped. Navisworks has the new model; no test was run."; }
-                        return RunTests(document, choice);
+                        return outcome.Message + "\n" + RunTests(document, choice);
                     });
                 }
                 catch (Exception ex) { Fail(ex); }

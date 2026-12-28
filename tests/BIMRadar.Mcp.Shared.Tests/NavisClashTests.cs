@@ -275,7 +275,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 var report = new Report { Title = "<a & \"b\">", Created = "now" };
                 report.Rows.Add(new ReportRow { Test = "<script>x</script>", Name = "n\u0001m \ud83d\ude00 \ud800" });
                 string html = ClashReport.Html(report);
-                True(!html.Contains("<script>"), "html escaped");
+                True(!html.Contains("<script>x"), "html escaped");
                 var doc = new System.Xml.XmlDocument();
                 doc.LoadXml(ClashReport.Xml(report));
                 Equal("<a & \"b\">", doc.DocumentElement.GetAttribute("title"), "title");

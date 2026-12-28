@@ -22,6 +22,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Status;
         /// <summary>Overlap depth in mm, 0 when the items do not overlap; null when unknown.</summary>
         public double? DepthMm;
+        /// <summary>The signed distance Navisworks gives, in mm; null when unknown.</summary>
+        public double? DistanceMm;
         public string AssignedTo;
         /// <summary>x, y, z of the clash in mm; null when unknown.</summary>
         public double[] PointMm;
@@ -63,12 +65,16 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public readonly List<PanelClash<T>> Clashes = new List<PanelClash<T>>();
 
         public PanelReader(IClashStore<T> store, INavisModel<T> model, ClashTestEntry test)
+            : this(store, model, store.Results(test), new PathCache()) { }
+
+        /// <summary>For some of a test's results, as the report picks them.</summary>
+        public PanelReader(IClashStore<T> store, INavisModel<T> model, IEnumerable<ClashResultEntry> entries, PathCache cache)
         {
             _store = store;
             _model = model;
-            _resolver = new ElementResolver<T>(model, new ItemLocator<T>(model, new PathCache()));
+            _resolver = new ElementResolver<T>(model, new ItemLocator<T>(model, cache));
             _mm = LengthUnits.RequireMillimetres(store.Units);
-            _entries = new List<ClashResultEntry>(store.Results(test));
+            _entries = new List<ClashResultEntry>(entries);
         }
 
         public int Total { get { return _entries.Count; } }
@@ -88,6 +94,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     Name = entry.Name,
                     Status = entry.Status,
                     DepthMm = d.Distance.HasValue ? Math.Max(0, -d.Distance.Value * _mm) : (double?)null,
+                    DistanceMm = d.Distance.HasValue ? d.Distance.Value * _mm : (double?)null,
                     AssignedTo = d.AssignedTo,
                     PointMm = d.Center == null ? null : new[] { d.Center[0] * _mm, d.Center[1] * _mm, d.Center[2] * _mm },
                     First = Side(d.Item1),

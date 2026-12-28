@@ -48,6 +48,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly CardList _cards;
         private readonly Button _overviewTab;
         private readonly Button _cardsTab;
+        private readonly Button _report;
         private readonly OverviewPage _overview = new OverviewPage();
         private readonly Label _pickLine = new Label();
         private readonly Button _pickClear;
@@ -145,9 +146,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _testsLine.AutoEllipsis = true;
             _showEmpty.Text = "Show tests without clashes";
             _rulesTip.SetToolTip(_search, "Test or clash name, element name (cards of this test), or a Revit element id");
-            _runLine.Visible = _stop.Visible = _runAll.Visible = false;
+            _runLine.Visible = _stop.Visible = _runAll.Visible = _report.Visible = false;
             _overviewTab = Flat("Overview");
             _cardsTab = Flat("Test cards");
+            _report = Flat("Report");
             _pickClear = Flat("Clear");
             _pickClear.BackColor = PanelTheme.Accent;
             _pickLine.ForeColor = PanelTheme.Warning;
@@ -155,7 +157,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
 
             Controls.AddRange(new Control[] { _heading, _matrix, _refresh, _overviewTab, _cardsTab, _tests, _pickLine, _pickClear, _summary, _detail,
                 _rulesLine, _rules, _cancel, _run, _showAll, _cards, _previous, _next, _overview,
-                _runAll, _runLine, _stop, _searchLabel, _search, _searchClear, _testsLine, _showEmpty });
+                _runAll, _runLine, _stop, _searchLabel, _search, _searchClear, _testsLine, _showEmpty, _report });
 
             _tests.SelectedIndexChanged += (s, e) => { if (!_filling) { Safe(TestPicked); } };
             _runAll.Click += (s, e) => Safe(StartRunAll);
@@ -167,6 +169,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _count.Tick += (s, e) => Safe(CountSome);
             _overviewTab.Click += (s, e) => Safe(() => SwitchTo(true));
             _cardsTab.Click += (s, e) => Safe(() => SwitchTo(false));
+            _report.Click += (s, e) => Safe(OpenReport);
             _pickClear.Click += (s, e) => Safe(ClearPick);
             _overview.TestChosen += id => Safe(() => OpenTest(id));
             _overview.DisciplinesClicked += () => Safe(EditDisciplines);
@@ -245,8 +248,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
             if (_hasSwitch)
             {
-                _overviewTab.SetBounds(pad, y, half, button);
-                _cardsTab.SetBounds(pad + half + pad, y, half, button);
+                int tab = (width - px(64) - 2 * pad) / 2;
+                _overviewTab.SetBounds(pad, y, tab, button);
+                _cardsTab.SetBounds(pad + tab + pad, y, tab, button);
+                _report.SetBounds(pad + width - px(64), y, px(64), button);
                 y += button + pad;
             }
             if (_onOverview)
@@ -600,6 +605,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _matrix.Visible = true;
             _overviewTab.Visible = true;
             _cardsTab.Visible = true;
+            _report.Visible = true;
             _overviewTab.BackColor = _onOverview ? PanelTheme.Accent : PanelTheme.Card;
             _cardsTab.BackColor = _onOverview ? PanelTheme.Card : PanelTheme.Accent;
             _overview.Visible = _onOverview;
@@ -668,6 +674,19 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (created) { Reload(); }
         }
 
+        /// <summary>The clashes as one HTML file, to sort, filter and mail.</summary>
+        private void OpenReport()
+        {
+            Document doc = Current();
+            if (doc == null || _busy || _running != null || Key(doc) != _documentKey) { return; }
+            _busy = true;
+            try
+            {
+                using (var window = new ReportWindow(doc, SelectedEntry(), () => Key(Current()) == _documentKey)) { window.ShowDialog(); }
+            }
+            finally { _busy = false; }
+        }
+
         private void ClearPick()
         {
             _pick = null;
@@ -708,7 +727,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _hasSwitch = false;
             _pick = null;
             foreach (Control c in new Control[] { _tests, _run, _showAll, _previous, _next, _overviewTab, _cardsTab, _overview, _pickLine, _pickClear,
-                _runAll, _searchLabel, _search, _searchClear, _testsLine, _showEmpty })
+                _runAll, _searchLabel, _search, _searchClear, _testsLine, _showEmpty, _report })
             {
                 c.Visible = false;
             }
@@ -1193,7 +1212,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void Lock(bool locked)
         {
             foreach (Control c in new Control[] { _runAll, _matrix, _refresh, _overviewTab, _cardsTab, _search, _searchClear, _tests, _showEmpty, _pickClear,
-                _rules, _cancel, _run, _showAll, _cards, _previous, _next, _overview })
+                _rules, _cancel, _run, _showAll, _cards, _previous, _next, _overview, _report })
             {
                 c.Enabled = !locked;
             }

@@ -12,6 +12,21 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Test, Group, Name, Status, DistanceMm, X, Y, Z;
         public string Item1, Item1ElementId, Item1UniqueId, Item2, Item2ElementId, Item2UniqueId;
         public string AssignedTo, Comments;
+        public string Priority, Discipline1, Discipline2, Level, Grid;
+        /// <summary>Oldest first.</summary>
+        public readonly List<ReportComment> Notes = new List<ReportComment>();
+    }
+
+    public sealed class ReportComment
+    {
+        /// <summary>Date is "yyyy-MM-dd HH:mm" or "".</summary>
+        public string Author, Date, Body;
+    }
+
+    /// <summary>A priority of the project's rules; Color is "#RRGGBB" or null.</summary>
+    public sealed class ReportPriority
+    {
+        public string Name, Color;
     }
 
     public sealed class Report
@@ -21,21 +36,29 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public readonly List<ReportRow> Rows = new List<ReportRow>();
         /// <summary>Set when not every result is in the report.</summary>
         public string Truncation;
+        /// <summary>What the report could not say, shown in the page.</summary>
+        public readonly List<string> Notes = new List<string>();
+        /// <summary>In the order of the rules, the most important first.</summary>
+        public readonly List<ReportPriority> Priorities = new List<ReportPriority>();
+    }
+
+    /// <summary>Where priorities and disciplines come from. Any member can be null: the report then leaves them out.</summary>
+    public sealed class ReportSources<T> where T : class
+    {
+        public ClashRuleSet Rules;
+        /// <summary>Set when the rules file cannot be used.</summary>
+        public bool RulesBroken;
+        public DisciplineMap Disciplines;
+        public ISetContents<T> Sets;
     }
 
     /// <summary>Our own HTML / XML clash report (the Clash .NET API has no report export we know of).</summary>
     public static class ClashReport
     {
-        private static readonly string[] Headers =
-        {
-            "Test", "Group", "Clash", "Status", "Distance (mm)", "X (mm)", "Y (mm)", "Z (mm)", "Item 1", "Item 1 Element ID",
-            "Item 1 UniqueId", "Item 2", "Item 2 Element ID", "Item 2 UniqueId", "Assigned to", "Comments"
-        };
-
         private static readonly string[] Tags =
         {
             "test", "group", "name", "status", "distanceMm", "xMm", "yMm", "zMm", "item1", "item1ElementId", "item1UniqueId",
-            "item2", "item2ElementId", "item2UniqueId", "assignedTo", "comments"
+            "item2", "item2ElementId", "item2UniqueId", "assignedTo", "comments", "priority", "discipline1", "discipline2", "level"
         };
 
         private static string[] Cells(ReportRow r)
@@ -43,31 +66,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return new[]
             {
                 r.Test, r.Group, r.Name, r.Status, r.DistanceMm, r.X, r.Y, r.Z, r.Item1, r.Item1ElementId, r.Item1UniqueId,
-                r.Item2, r.Item2ElementId, r.Item2UniqueId, r.AssignedTo, r.Comments
+                r.Item2, r.Item2ElementId, r.Item2UniqueId, r.AssignedTo, r.Comments, r.Priority, r.Discipline1, r.Discipline2, r.Level
             };
         }
 
-        public static string Html(Report report)
-        {
-            var sb = new StringBuilder();
-            sb.Append("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>").Append(Escape(report.Title)).Append("</title>\n")
-              .Append("<style>body{font-family:sans-serif;font-size:13px}table{border-collapse:collapse}")
-              .Append("th,td{border:1px solid #999;padding:3px 6px;vertical-align:top}th{background:#eee}</style></head><body>\n")
-              .Append("<h1>").Append(Escape(report.Title)).Append("</h1>\n<p>Created ").Append(Escape(report.Created))
-              .Append(", ").Append(report.Rows.Count.ToString(CultureInfo.InvariantCulture)).Append(" clash(es).</p>\n");
-            if (report.Truncation != null) { sb.Append("<p><strong>").Append(Escape(report.Truncation)).Append("</strong></p>\n"); }
-            sb.Append("<table>\n<tr>");
-            foreach (string h in Headers) { sb.Append("<th>").Append(Escape(h)).Append("</th>"); }
-            sb.Append("</tr>\n");
-            foreach (ReportRow row in report.Rows)
-            {
-                sb.Append("<tr>");
-                foreach (string cell in Cells(row)) { sb.Append("<td>").Append(Escape(cell)).Append("</td>"); }
-                sb.Append("</tr>\n");
-            }
-            sb.Append("</table>\n</body></html>\n");
-            return sb.ToString();
-        }
+        /// <summary>One self-contained page to sort and filter; see <see cref="ClashReportPage"/>.</summary>
+        public static string Html(Report report) { return ClashReportPage.Html(report); }
 
         public static string Xml(Report report)
         {
@@ -117,7 +121,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public const int MaxRows = 5000;
 
         public static Dictionary<string, object> Run(IClashStore<T> store, INavisModel<T> model, PathCache cache,
-            Dictionary<string, object> args, ScanBudget budget, McpSettings settings, string folder, DateTime now, string documentTitle)
+            Dictionary<string, object> args, ScanBudget budget, McpSettings settings, string folder, DateTime now, string documentTitle,
+            ReportSources<T> sources = null)
         {
             bool dryRun = WriteRunner<object>.ParseDryRun(args);
             string format = (ReadArgs.Text(args, "format", false) ?? "html").ToLowerInvariant();
@@ -142,15 +147,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 { "dryRun", dryRun }, { "path", path }, { "format", format }, { "exists", plan.Files[0].Exists }
             };
-            var matching = new List<KeyValuePair<ClashTestEntry, ClashResultEntry>>();
-            foreach (ClashTestEntry test in tests)
-            {
-                foreach (ClashResultEntry r in store.Results(test))
-                {
-                    if (filter.Matches(r)) { matching.Add(new KeyValuePair<ClashTestEntry, ClashResultEntry>(test, r)); }
-                }
-            }
-            result["matching"] = matching.Count;
+            var builder = new ClashReportBuilder<T>(store, model, cache, tests, filter, sources, documentTitle, now, budget, MaxRows);
+            result["matching"] = builder.Total;
             if (dryRun)
             {
                 result["note"] = refusal ?? "Preview only: nothing was written. Call again with dry_run=false to write the report.";
@@ -158,29 +156,21 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
             if (decision != ExportPlanner.OverwriteDecision.Allowed) { throw new RpcException(ErrorCodes.Disabled, refusal); }
 
-            var report = new Report { Title = "Clash report: " + documentTitle, Created = ClashQueries<T>.Time(now) };
-            double mm = LengthUnits.RequireMillimetres(store.Units);
-            var locator = new ItemLocator<T>(model, cache);
-            foreach (var hit in matching)
-            {
-                if (report.Rows.Count >= MaxRows || !budget.Take()) { break; }
-                report.Rows.Add(Row(store, model, locator, hit.Key, hit.Value, mm));
-            }
-            if (report.Rows.Count < matching.Count)
-            {
-                report.Truncation = "Only " + report.Rows.Count + " of " + matching.Count
-                    + " clashes are listed (size or time limit). Export one test or one status at a time.";
-                result["note"] = report.Truncation;
-            }
+            builder.Read(() => true);
+            Report report = builder.Report;
+            if (report.Truncation != null) { result["note"] = report.Truncation; }
 
-            Write(path, format == "xml" ? ClashReport.Xml(report) : ClashReport.Html(report), plan.Files[0].Exists);
+            ReportFile.Write(path, format == "xml" ? ClashReport.Xml(report) : ClashReport.Html(report), plan.Files[0].Exists);
             result["written"] = report.Rows.Count;
             return result;
         }
+    }
 
+    public static class ReportFile
+    {
         /// <summary>Written beside the target first, so that a failure never leaves half a report. Without
         /// <paramref name="replace"/> the move fails if the file appeared in the meantime.</summary>
-        private static void Write(string path, string text, bool replace)
+        public static void Write(string path, string text, bool replace)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -196,41 +186,14 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
         }
 
-        private static ReportRow Row(IClashStore<T> store, INavisModel<T> model, ItemLocator<T> locator,
-            ClashTestEntry test, ClashResultEntry r, double mm)
+        /// <summary>Writes a new dated file in the folder and returns its path; nothing is ever replaced.</summary>
+        public static string WriteNew(string folder, DateTime now, string html)
         {
-            ClashDetails<T> d = store.Details(r);
-            var row = new ReportRow { Test = test.Name, Group = r.GroupName, Name = r.Name, Status = r.Status, AssignedTo = d.AssignedTo };
-            if (d.Distance.HasValue) { row.DistanceMm = LengthUnits.Text(d.Distance.Value * mm); }
-            if (d.Center != null)
-            {
-                row.X = LengthUnits.Text(d.Center[0] * mm);
-                row.Y = LengthUnits.Text(d.Center[1] * mm);
-                row.Z = LengthUnits.Text(d.Center[2] * mm);
-            }
-            if (d.Item1 != null) { Item(model, locator, d.Item1, out row.Item1, out row.Item1ElementId, out row.Item1UniqueId); }
-            if (d.Item2 != null) { Item(model, locator, d.Item2, out row.Item2, out row.Item2ElementId, out row.Item2UniqueId); }
-            var comments = new List<string>();
-            try
-            {
-                foreach (ClashComment c in store.Comments(r)) { comments.Add((c.Author ?? "") + ": " + TextLimit.Cap(c.Body ?? "", 500)); }
-            }
-            catch (CommentsUnavailableException ex) { comments.Add("(" + ex.Message + ")"); }
-            row.Comments = string.Join("\n", comments);
-            return row;
-        }
-
-        private static void Item(INavisModel<T> model, ItemLocator<T> locator, T item, out string name, out string elementId, out string uniqueId)
-        {
-            Dictionary<string, object> d = ReadTools<T>.DescribeWithRevit(model, locator, item);
-            name = (string)d["name"];
-            elementId = null;
-            uniqueId = null;
-            object o;
-            if (!d.TryGetValue("revit", out o)) { return; }
-            var revit = (Dictionary<string, object>)o;
-            if (revit.TryGetValue("elementId", out o)) { elementId = Convert.ToString(o, CultureInfo.InvariantCulture); }
-            if (revit.TryGetValue("uniqueId", out o)) { uniqueId = (string)o; }
+            string stem = "clash-report-" + now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            string path = Path.Combine(folder, stem + ".html");
+            for (int n = 2; File.Exists(path); n++) { path = Path.Combine(folder, stem + "-" + n.ToString(CultureInfo.InvariantCulture) + ".html"); }
+            Write(path, html, false);
+            return path;
         }
     }
 }

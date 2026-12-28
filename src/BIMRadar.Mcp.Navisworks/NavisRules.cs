@@ -35,6 +35,20 @@ namespace BIMRadar.Mcp.Navisworks
             catch (Exception ex) { return ex.Message; }
         }
 
+        /// <summary>Priorities and disciplines for the clash report.</summary>
+        internal static ReportSources<ModelItem> ReportSourcesFor(Document doc)
+        {
+            ClashRulesFile rules = For(doc).Load();
+            return new ReportSources<ModelItem>
+            {
+                Rules = rules.Problem == null ? rules.Rules : null,
+                // A document without a place for rules has none: only a file that is there and unreadable is news.
+                RulesBroken = rules.Problem != null && rules.Exists,
+                Disciplines = DisciplinesFor(doc).Load().Map,
+                Sets = new NavisSetStore(doc)
+            };
+        }
+
         internal static ClashRulesPlaces Places(Document doc)
         {
             McpSettings settings = new SettingsStore(SettingsStore.DefaultPath()).Load();

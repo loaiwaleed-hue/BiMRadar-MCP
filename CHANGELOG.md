@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (clash report to sort and filter, #117; not yet run live)
+- **Report** button in the Clashes panel in Navisworks: this test or all, open clashes or all, written as one HTML file that works offline, with Open and Show in folder.
+- The HTML format of `export_clash_report` is now that page: sorting, filters, search, summary by status and person, the latest comment as **Action**, priority, disciplines, level, Revit ids and printing. XML gained priority, disciplines and level.
+
 ### Added (assign list, #119; not yet run live)
 - **Assign** offers a list: the project's disciplines, then names used before. A new name is remembered for the project and can be removed from the list; an empty box clears.
 

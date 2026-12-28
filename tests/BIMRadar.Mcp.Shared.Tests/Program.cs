@@ -70,6 +70,8 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterMatrix();
             RegisterAssignNames();
             RegisterClashReport();
+            RegisterReportWeeks();
+            RegisterReportTheme();
             RegisterNavisworksRunAll();
             RegisterNavisworksMatrix();
             RegisterNwcUpdate();

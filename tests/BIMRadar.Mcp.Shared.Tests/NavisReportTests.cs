@@ -326,6 +326,68 @@ namespace BIMRadar.Mcp.Shared.Tests
             });
         }
 
+        private static void RegisterReportWeeks()
+        {
+            Add("report weeks: ISO weeks begin on Monday, also across years", () =>
+            {
+                Equal("2026-12-21", ReportWeeks.Key(new DateTime(2026, 12, 27, 23, 59, 0)), "Sunday belongs to the week before");
+                Equal("Week 52, 21 Dec 2026", ReportWeeks.Label(new DateTime(2026, 12, 21)), "label");
+                Equal("Week 53, 28 Dec 2026", ReportWeeks.Label(new DateTime(2027, 1, 1)), "53 weeks in 2026");
+                Equal("Week 1, 4 Jan 2027", ReportWeeks.Label(new DateTime(2027, 1, 4)), "first of 2027");
+                Equal("Week 1, 29 Dec 2025", ReportWeeks.Label(new DateTime(2025, 12, 31)), "the year of the Thursday");
+            });
+
+            Add("report weeks: every clash counted, the last saved history of a week, no open total made up", () =>
+            {
+                var report = new Report { Changes = new ReportChanges() };
+                report.AddFound(new DateTime(2026, 12, 1, 9, 0, 0));
+                report.AddFound(new DateTime(2026, 12, 3));
+                report.AddFound(new DateTime(2026, 12, 22));
+                report.AddFound(null);
+                report.Changes.Trend.Add(new TrendPoint { Time = new DateTime(2026, 12, 7), Open = 9 });
+                report.Changes.Trend.Add(new TrendPoint { Time = new DateTime(2026, 12, 11), Open = 7 });
+                report.Changes.Trend.Add(new TrendPoint { Time = new DateTime(2026, 12, 23), Open = 5 });
+                Equal("2026-11-30:2:-,2026-12-07:0:7,2026-12-14:0:-,2026-12-21:1:5",
+                    string.Join(",", ReportWeeks.List(report).Select(w => ReportWeeks.Key(w.Monday) + ":" + w.Found + ":" + (w.Open.HasValue ? w.Open.ToString() : "-"))), "weeks");
+                Equal(1, report.Undated, "no date");
+
+                report.AddFound(new DateTime(1970, 1, 1));
+                Equal(4, ReportWeeks.List(report).Count, "a date far off does not fill decades with empty weeks");
+                Equal(0, ReportWeeks.List(new Report()).Count, "nothing");
+            });
+
+            Add("clash report: weeks count unlisted clashes, rows carry their week, tests without clashes stay", () =>
+            {
+                FakeModel m;
+                var store = SampleClashes(out m);
+                foreach (FakeClash c in store.Clashes["t1"]) { c.Entry.Created = c.Details.Created = new DateTime(2026, 12, 22, 8, 0, 0); }
+                var builder = ReportBuilder(store, m, null, ReportChoice.Arguments(true), 100);
+                builder.Read(() => true);
+                var data = (Dictionary<string, object>)Json.Parse(ClashReportPage.Data(builder.Report));
+                var week = (Dictionary<string, object>)((List<object>)data["weeks"]).Single();
+                Equal("2026-12-21,Week 52, 21 Dec 2026,3", week["k"] + "," + week["l"] + "," + week["f"], "the resolved one too");
+                var rows = (List<object>)data["rows"];
+                True(rows.Count == 2 && rows.All(r => (string)((Dictionary<string, object>)r)["wk"] == "2026-12-21"), "rows");
+                var tests = (List<object>)data["tests"];
+                Equal(2, tests.Count, "also the test without clashes");
+                Equal("0,0,0,0,0", string.Join(",", (List<object>)((Dictionary<string, object>)tests[1])["c"]), "its counts");
+                Equal(0L, data["undated"], "all dated");
+            });
+        }
+
+        private static void RegisterReportTheme()
+        {
+            Add("clash report: dark for everyone, light by choice and on paper", () =>
+            {
+                string html = ClashReport.Html(new Report());
+                True(!html.Contains("prefers-color-scheme"), "the system setting plays no part");
+                True(html.Contains("@media screen{:root{--page:#101215"), "dark on screen only, so paper stays light");
+                True(html.Contains(":root[data-theme=light]{--page:#f5f6f8"), "light by choice");
+                True(html.Contains("try { dark = window.localStorage.getItem(KEPT) !== 'light'; } catch (e) { }"), "read safely");
+                True(html.Contains("try { window.localStorage.setItem(KEPT"), "kept safely");
+            });
+        }
+
         private static DateTime Day(int n) { return new DateTime(2026, 12, 1, 14, 10, 0).AddDays(n); }
 
         private static List<ClashResultEntry> Results(params string[] idStatus)

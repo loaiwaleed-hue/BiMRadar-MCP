@@ -23,6 +23,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// <summary>Null when the result is not in a group.</summary>
         public string GroupId;
         public string GroupName;
+        /// <summary>When it was first found; null when the host does not say.</summary>
+        public DateTime? Created;
         /// <summary>The host's own object, for the adapter.</summary>
         public object Handle;
     }

@@ -9,12 +9,13 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         private const string Body = @"<body>
 <header>
 <div><h1 id='title'></h1><p id='created' class='muted'></p></div>
-<button id='theme' type='button' class='btn'>Dark</button>
+<button id='theme' type='button' class='btn'>Light</button>
 </header>
 <main>
 <div id='notes'></div>
 <section id='dash' aria-label='Dashboard'>
 <div id='tiles'></div>
+<div id='since'></div>
 <p id='scope' class='muted'></p>
 <div id='cards'></div>
 </section>
@@ -25,7 +26,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <select id='f_s' aria-label='Status'></select>
 <select id='f_p' aria-label='Priority'></select>
 <select id='f_a' aria-label='Assigned to'></select>
+<details id='f_wk' class='multi'><summary id='wk_name' class='btn'>Week: all</summary><div id='wk_list'></div></details>
 <select id='f_t' aria-label='Test'></select>
+<select id='f_ty' aria-label='Clash type'></select>
 <select id='f_dc' aria-label='Discipline'></select>
 <select id='f_lv' aria-label='Level'></select>
 <select id='f_ch' aria-label='Changes'></select>
@@ -52,12 +55,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <noscript><p>This report needs JavaScript. Open it in Edge or Chrome.</p></noscript>
 ";
 
-        private const string Light = "--page:#f5f6f8;--card:#ffffff;--ink:#191c21;--muted:#5f6772;--line:#e3e6ea;--axis:#c3c8cf;--accent:#257de0;--wash:#eaf2fc;--s0:#ec4647;--s1:#f2a600;--s2:#257de0;--s3:#008a17;--s4:#6a4ce2;--note:#fff5d6;--noteline:#e5c465;--head1:#d3e6ff;--head2:#ffdada;color-scheme:light;";
-        private const string Dark = "--page:#101215;--card:#191c21;--ink:#eceef1;--muted:#9aa2ad;--line:#2b3037;--axis:#474e58;--accent:#338ced;--wash:#1d2a3b;--s0:#dc3c3d;--s1:#d28e05;--s2:#338ced;--s3:#0aac23;--s4:#9887ef;--note:#332b12;--noteline:#6b5a1f;--head1:#1c3452;--head2:#4a2529;color-scheme:dark;";
+        private const string Light = "--page:#f5f6f8;--card:#ffffff;--ink:#191c21;--muted:#5f6772;--line:#e3e6ea;--axis:#c3c8cf;--other:#c3c8cf;--accent:#257de0;--wash:#eaf2fc;--s0:#ec4647;--s1:#f2a600;--s2:#257de0;--s3:#008a17;--s4:#6a4ce2;--c0:#257de0;--c1:#f47230;--c2:#00b894;--c3:#f2a600;--c4:#ee7fac;--c5:#008a17;--note:#fff5d6;--noteline:#e5c465;--head1:#d3e6ff;--head2:#ffdada;color-scheme:light;";
+        private const string Dark = "--page:#101215;--card:#191c21;--ink:#eceef1;--muted:#9aa2ad;--line:#2b3037;--axis:#474e58;--other:#6d7682;--accent:#338ced;--wash:#1d2a3b;--s0:#dc3c3d;--s1:#d28e05;--s2:#338ced;--s3:#0aac23;--s4:#9887ef;--c0:#338ced;--c1:#e76624;--c2:#00a888;--c3:#d28e05;--c4:#e24d8b;--c5:#0aac23;--note:#332b12;--noteline:#6b5a1f;--head1:#1c3452;--head2:#4a2529;color-scheme:dark;";
 
         private const string Style = ":root{" + Light + "}"
-            + "@media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]){" + Dark + "}}"
-            + "@media screen{:root[data-theme=dark]{" + Dark + "}}" + Rules;
+            + "@media screen{:root{" + Dark + "}:root[data-theme=light]{" + Light + "}}" + Rules;
 
         private const string Rules = @"
 *{box-sizing:border-box}
@@ -74,13 +76,17 @@ main{padding:8px 24px 32px}
 .btn.on{background:var(--wash);border-color:var(--accent)}
 .btn:disabled{opacity:.45;cursor:default;border-color:var(--line)}
 button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-#tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:4px 0 0}
+#tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin:4px 0 0}
 .tile{font:inherit;text-align:left;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;cursor:pointer}
 .tile:disabled{cursor:default}
 .tile.on{border-color:var(--accent);background:var(--wash)}
 .tile .label{color:var(--muted)}
 .tile .value{font-size:30px;font-weight:600;line-height:1.2}
 .tile .sub{color:var(--muted);font-size:11px;min-height:15px}
+#since{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:8px;color:var(--muted)}
+#since .btn{padding:2px 10px}
+#since .btn b{font-weight:600}
+#since .lead{margin-left:14px}
 #scope{margin:6px 0 10px;font-size:12px}
 #cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch;grid-auto-flow:dense}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
@@ -97,7 +103,43 @@ button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-v
 .card svg .base{stroke:var(--axis);stroke-width:1}
 .legend{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:12px}
 .legend .btn{padding:2px 9px;display:flex;align-items:center;gap:6px}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--axis);flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.card p.muted{font-size:11px;margin:8px 0 0}
+.ring{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center}
+.card .ring svg{width:160px;flex:none;margin:0 auto}
+.ring .legend{flex:1;min-width:170px;flex-direction:column;flex-wrap:nowrap;margin:0;gap:3px}
+.ring .legend .btn{justify-content:flex-start;text-align:left;border-color:transparent;width:100%}
+.ring .legend .btn:hover{border-color:var(--accent)}
+.ring .legend .btn.on{border-color:var(--accent)}
+.ring .legend .btn:disabled{color:var(--ink);opacity:1}
+.ring .legend .what{flex:1;min-width:0;overflow-wrap:anywhere}
+.ring .legend .how{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ring .legend .how span{color:var(--muted);display:inline-block;min-width:44px;margin-left:8px;text-align:right}
+.ring svg path{cursor:pointer;stroke:var(--card);stroke-width:2}
+.ring svg path.on{stroke:var(--ink)}
+.card-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;align-items:baseline}
+.card-head label{font-size:12px;cursor:pointer;white-space:nowrap}
+.card-head input{vertical-align:-2px;margin:0 5px 0 0}
+input[type=checkbox]{accent-color:var(--accent)}
+.tbox{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+table.tests{border:0;border-radius:0;table-layout:fixed}
+table.tests th,table.tests td{padding:4px 8px}
+table.tests th{top:0;white-space:normal}
+table.tests th.n,table.tests td.n{text-align:right;width:62px;font-variant-numeric:tabular-nums}
+table.tests col.type{width:22%}
+table.tests tfoot td{position:sticky;bottom:0;background:var(--card);border-top:2px solid var(--axis);border-bottom:0;font-weight:600}
+table.tests tr.on td{background:var(--wash)}
+table.tests tbody tr.pick{cursor:pointer}
+table.tests tbody tr.pick:hover td{background:var(--wash)}
+table.tests button{font:inherit;color:var(--ink);background:none;border:0;padding:0;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+table.tests button:disabled{cursor:default}
+.multi{position:relative}
+.multi summary{list-style:none}
+.multi summary::-webkit-details-marker{display:none}
+.multi summary::after{content:' \25BE'}
+.multi>div{position:absolute;top:calc(100% + 4px);left:0;z-index:4;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 0;max-height:320px;overflow:auto;min-width:260px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.multi label{display:flex;gap:8px;align-items:center;padding:3px 12px;white-space:nowrap;cursor:pointer}
+.multi label:hover{background:var(--wash)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--other);flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #list{margin-top:18px}
 #filters{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--page);padding:10px 0}
 #filters select,#search{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:5px 8px;max-width:170px}
@@ -160,7 +202,7 @@ td.shot{width:92px}
 }
 @media screen and (max-width:1000px){
 body{font-size:12px}
-#tiles{gap:8px}
+#tiles{gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .tile{padding:8px 10px}
 .tile .value{font-size:24px}
 td.act{min-width:80px;max-width:140px}
@@ -172,11 +214,16 @@ th{font-size:11px;white-space:normal}
 body{background:#fff;font-size:9px}
 header{padding:0}
 main{padding:4px 0}
-#theme,#filters select,#filters .btn,#search,#pager,#tip,.more,#viewer,.legend .btn:not(.shown){display:none!important}
-#dash{break-inside:avoid;zoom:.62}
-#tiles{grid-template-columns:repeat(5,minmax(0,1fr))}
-#cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+#theme,#filters select,#filters .btn,#filters .multi,#search,#pager,#tip,.more,#viewer,.legend .btn:not(.shown){display:none!important}
+#dash{zoom:.62}
+#tiles{grid-template-columns:repeat(6,minmax(0,1fr))}
+#cards{grid-template-columns:repeat(3,minmax(0,1fr));min-height:0!important}
 .card,.tile{break-inside:avoid}
+.card.tall{order:9;grid-column:1/-1;break-inside:auto}
+.tbox{max-height:none;overflow:visible;border:0}
+table.tests tfoot{display:table-row-group}
+table.tests tfoot td{position:static}
+.card-head label{display:none}
 #list{break-before:page;margin:0}
 #filters{position:static;background:#fff;padding:0 0 4px}
 #count{margin:0}
@@ -205,6 +252,7 @@ var data = JSON.parse(document.getElementById('data').textContent);
 var pictures = JSON.parse(document.getElementById('pics').textContent);
 var PAGE = 100;
 var NONE = '\u0001none';
+var typeNames = { Hard: 'Hard', HardConservative: 'Hard (Conservative)', Clearance: 'Clearance', Duplicate: 'Duplicates' };
 var TOP = 10;
 var rows = data.rows;
 var priorityAt = new Map(), priorityColor = new Map();
@@ -229,9 +277,15 @@ function svg(tag, attrs, text) {
   return e;
 }
 function num(n) { return n.toLocaleString('en-US'); }
+// A clearance test is told apart by its distance.
+function typeName(t) {
+  if (!t || !t.ty) { return null; }
+  var name = typeNames[t.ty] || t.ty;
+  return t.ty === 'Clearance' && t.tol !== null && t.tol !== undefined ? name + ' ' + t.tol + ' mm' : name;
+}
 function last(r) { return r.cm.length ? r.cm[r.cm.length - 1] : null; }
 function isOpen(r) { return r.s !== 'Approved' && r.s !== 'Resolved'; }
-function statusColor(s) { return statusAt.has(s) ? 'var(--s' + statusAt.get(s) + ')' : 'var(--axis)'; }
+function statusColor(s) { return statusAt.has(s) ? 'var(--s' + statusAt.get(s) + ')' : 'var(--other)'; }
 function picture(r) {
   var p = typeof r.pi === 'number' ? pictures[r.pi] : null;
   return typeof p === 'string' && /^\/9j\/[A-Za-z0-9+\/]*={0,2}$/.test(p) ? 'data:image/jpeg;base64,' + p : null;
@@ -249,12 +303,14 @@ var filters = [
   { id: 'f_p', all: 'Priority: all', get: function (r) { return [r.p]; }, none: '(no priority)' },
   { id: 'f_a', all: 'Assigned: all', get: function (r) { return [r.a]; }, none: '(nobody)' },
   { id: 'f_t', all: 'Test: all', get: function (r) { return [r.t]; } },
+  { id: 'f_ty', all: 'Type: all', get: function (r) { return [typeName(tests[r.ti])]; }, none: '(type not known)' },
   { id: 'f_dc', all: 'Discipline: all', get: function (r) { return [r.d1, r.d2]; }, none: '(not set)' },
   { id: 'f_lv', all: 'Level: all', get: function (r) { return [r.lv]; }, none: '(no level)' },
   { id: 'f_ch', all: 'Changes: all', get: function (r) { return [r.ch]; }, none: '(no change)', label: function (v) { return changeNames[v] || v; } },
   { id: 'f_by', all: 'Last comment: all', get: function (r) { var c = last(r); return [c ? c.a : '']; }, none: '(no comment or author)' }
 ];
 var pair = null;
+var weeks = new Set();
 var names = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 function choices() {
@@ -266,6 +322,7 @@ function choices() {
       if (a === NONE || b === NONE) { return a === NONE ? 1 : -1; }
       var at = f.id === 'f_s' ? statusAt : f.id === 'f_p' ? priorityAt : null;
       if (at && at.has(a) && at.has(b)) { return at.get(a) - at.get(b); }
+      if (f.id === 'f_ty' && typeRank(a) !== typeRank(b)) { return typeRank(a) - typeRank(b); }
       return names.compare(a, b);
     });
     var select = $(f.id);
@@ -289,10 +346,11 @@ function pairKey(r) {
 // The rows that fit every filter but one: a chart keeps showing all choices of its own filter.
 function fitting(skip) {
   var words = $('search').value.toLowerCase().trim();
-  var picked = filters.filter(function (f) { return f.id !== skip && $(f.id).value !== ''; });
+  var picked = filters.filter(function (f) { return f.id !== skip && !(skip === 'type' && (f.id === 'f_ty' || f.id === 'f_p')) && $(f.id).value !== ''; });
   return rows.filter(function (r) {
     if (words && r.text.indexOf(words) < 0) { return false; }
     if (pair !== null && skip !== 'pair' && pairKey(r) !== pair) { return false; }
+    if (weeks.size && skip !== 'week' && !weeks.has(r.wk || NONE)) { return false; }
     return picked.every(function (f) { var v = $(f.id).value; return f.get(r).some(function (x) { return (x ? x : NONE) === v; }); });
   });
 }
@@ -305,34 +363,73 @@ function toggle(id, value) {
 
 // ---- tiles
 
+// Per test: how many clashes have each status, counted over every clash; null when the report has no counts.
+var complete = !!data.totals && (data.tests || []).every(function (t) { return t.c.length; });
+function statusTotal(i) {
+  if (complete) { return data.tests.reduce(function (n, t) { return n + t.c[i]; }, 0); }
+  return rows.filter(function (r) { return r.s === data.statuses[i]; }).length;
+}
+
+function listed(id, value) {
+  var get = filters.filter(function (f) { return f.id === id; })[0].get;
+  return rows.some(function (r) { return get(r).some(function (x) { return (x || NONE) === value; }); });
+}
+
 function tiles() {
   var box = $('tiles');
   box.textContent = '';
   var total = data.totals ? data.totals.total : rows.length;
   var open = data.totals ? data.totals.open : rows.filter(isOpen).length;
-  var ch = data.changes, since = ch && ch.since;
-  function listed(id, value) { return rows.some(function (r) { return filters.filter(function (f) { return f.id === id; })[0].get(r).indexOf(value) >= 0; }); }
-  function tile(label, value, sub, id, filter) {
+  function tile(label, value, sub, id, filter, color) {
     var b = el('button', null, 'tile');
     b.type = 'button';
-    b.appendChild(el('div', label, 'label'));
+    var head = el('div', null, 'label');
+    if (color) { var d = el('span', null, 'dot'); d.style.background = color; d.style.marginRight = '6px'; head.appendChild(d); }
+    head.appendChild(el('span', label));
+    b.appendChild(head);
     b.appendChild(el('div', value, 'value'));
     b.appendChild(el('div', sub, 'sub'));
     if (id === 'all') { b.addEventListener('click', clear); }
-    else if (id && listed(id, filter)) {
+    else if (listed(id, filter)) {
       if ($(id).value === filter) { b.classList.add('on'); }
       b.addEventListener('click', function () { toggle(id, filter); });
     } else { b.disabled = true; }
     box.appendChild(b);
   }
-  tile('Clashes', num(total), data.totals ? num(data.totals.tests) + (data.totals.tests === 1 ? ' test' : ' tests') : '', 'all');
-  tile('Open', num(open), total ? Math.round(100 * open / total) + '% of all' : '', 'f_o', 'Open');
-  tile('Closed', num(total - open), 'Approved or resolved', 'f_o', 'Closed');
-  function hidden(n, key) { return n && !listed('f_ch', key) ? 'not listed below' : ''; }
-  var more = [ch && ch.reopened ? num(ch.reopened) + ' reopened' : '', ch ? hidden(ch['new'], 'new') : ''].filter(Boolean).join(', ');
-  tile('New since last report', since ? num(ch['new']) : '\u2013', since ? more : 'nothing to compare yet', 'f_ch', 'new');
-  more = [ch && ch.gone ? num(ch.gone) + ' no longer in the tests' : '', ch ? hidden(ch.solved, 'solved') : ''].filter(Boolean).join(', ');
-  tile('Solved since last report', since ? num(ch.solved) : '\u2013', since ? more : 'nothing to compare yet', 'f_ch', 'solved');
+  tile('Total clashes', num(total), data.totals ? num(data.totals.tests) + (data.totals.tests === 1 ? ' test' : ' tests') : '', 'all');
+  data.statuses.forEach(function (s, i) {
+    var n = statusTotal(i);
+    tile(s, num(n), n && !listed('f_s', s) ? 'not listed below' : total ? Math.round(100 * n / total) + '% of all' : '', 'f_s', s, statusColor(s));
+  });
+  since(total, open);
+}
+
+function since(total, open) {
+  var box = $('since');
+  box.textContent = '';
+  function chip(n, word, id, value) {
+    var b = el('button', null, 'btn');
+    b.type = 'button';
+    b.appendChild(el('b', num(n)));
+    b.appendChild(el('span', ' ' + word));
+    if (listed(id, value)) {
+      if ($(id).value === value) { b.classList.add('on'); }
+      b.addEventListener('click', function () { toggle(id, value); });
+    } else { b.disabled = true; if (n) { b.title = 'Not listed below'; } }
+    box.appendChild(b);
+  }
+  chip(open, 'open', 'f_o', 'Open');
+  chip(total - open, 'closed', 'f_o', 'Closed');
+  var ch = data.changes;
+  if (!ch || !ch.since) {
+    box.appendChild(el('span', 'Since last report: nothing to compare yet', 'lead'));
+    return;
+  }
+  box.appendChild(el('span', 'Since last report:', 'lead'));
+  chip(ch['new'], 'new', 'f_ch', 'new');
+  chip(ch.solved, 'solved', 'f_ch', 'solved');
+  if (ch.reopened) { chip(ch.reopened, 'reopened', 'f_ch', 'reopened'); }
+  if (ch.gone) { box.appendChild(el('span', num(ch.gone) + ' no longer in the tests')); }
 }
 
 // ---- charts
@@ -414,116 +511,398 @@ function top(m, id, none) {
   if (all.length > shown.length) {
     var rest = 0;
     all.slice(shown.length).forEach(function (e) { rest += e[1]; });
-    items.push({ label: (all.length - shown.length) + ' others', value: rest, color: 'var(--axis)' });
+    items.push({ label: (all.length - shown.length) + ' others', value: rest, color: 'var(--other)' });
   }
   return items;
 }
 
-function statusCard() {
-  var c = card('By status', rows.some(function (r) { return r.p; }) ? '' : 'two'), m = counts(fitting('f_s'), function (r) { return r.s; }), total = 0;
-  var list = data.statuses.filter(function (s) { return m.has(s); });
-  m.forEach(function (v, k) { total += v; if (list.indexOf(k) < 0) { list.push(k); } });
+// The largest possible share of one slice stays just below a full turn, so that its path is still drawn.
+function arc(from, to) {
+  var R = 80, r = 52;
+  to = Math.min(to, from + 2 * Math.PI - 0.001);
+  function at(a, radius) { return (80 + radius * Math.sin(a)).toFixed(2) + ' ' + (80 - radius * Math.cos(a)).toFixed(2); }
+  var big = to - from > Math.PI ? 1 : 0;
+  return 'M' + at(from, R) + 'A' + R + ' ' + R + ' 0 ' + big + ' 1 ' + at(to, R) + 'L' + at(to, r) + 'A' + r + ' ' + r + ' 0 ' + big + ' 0 ' + at(from, r) + 'Z';
+}
+
+function share(v, total) {
+  var p = 100 * v / total;
+  return p > 0 && p < 0.1 ? '<0.1%' : p.toFixed(1) + '%';
+}
+
+// A ring with its legend: number and share of each slice. A slice without a click is a sum of others.
+function ring(title, items, span) {
+  var c = card(title, span), total = items.reduce(function (n, it) { return n + it.value; }, 0);
   if (!total) { c.appendChild(el('p', 'Nothing to show.', 'muted')); return; }
-  var w = inner(c), s = svg('svg', { viewBox: '0 0 ' + w + ' 30', role: 'group', 'aria-label': 'By status' }), x = 0;
-  var room = w - 2 * (list.length - 1);
-  list.forEach(function (name) {
-    var width = Math.max(3, room * m.get(name) / total), g = svg('g', {});
-    var rect = svg('rect', { x: x, y: 2, width: Math.max(0, Math.min(width, w - x)), height: 26, rx: 4 });
-    rect.style.fill = statusColor(name);
-    g.appendChild(rect);
-    button(g, name + ': ' + num(m.get(name)), $('f_s').value === name, function () { toggle('f_s', name); });
-    s.appendChild(g);
-    x += width + 2;
-  });
-  c.appendChild(s);
-  var legend = el('div', null, 'legend');
-  list.forEach(function (name) {
-    var b = el('button', null, 'btn shown');
+  var box = el('div', null, 'ring'), legend = el('div', null, 'legend'), from = 0;
+  var s = svg('svg', { viewBox: '0 0 160 160', role: 'img', 'aria-label': title + ': ' + items.map(function (it) { return it.label + ' ' + num(it.value); }).join(', ') });
+  items.forEach(function (it) {
+    var to = from + 2 * Math.PI * it.value / total, text = it.label + ': ' + num(it.value) + ' (' + share(it.value, total) + ')';
+    if (it.value) {
+      var p = svg('path', { d: arc(from, to) });
+      p.style.fill = it.color;
+      if (it.on) { p.setAttribute('class', 'on'); }
+      p.appendChild(svg('title', {}, text));
+      if (it.click) { p.addEventListener('click', it.click); }
+      s.appendChild(p);
+    }
+    from = to;
+    var b = el('button', null, 'btn shown'), dot = el('span', null, 'dot'), how = el('span', null, 'how');
     b.type = 'button';
-    if ($('f_s').value === name) { b.classList.add('on'); }
-    var dot = el('span', null, 'dot');
-    dot.style.background = statusColor(name);
+    if (it.on) { b.classList.add('on'); }
+    b.setAttribute('aria-pressed', it.on ? 'true' : 'false');
+    dot.style.background = it.color;
+    how.appendChild(el('b', num(it.value)));
+    how.appendChild(el('span', share(it.value, total)));
     b.appendChild(dot);
-    b.appendChild(el('span', name + ' ' + num(m.get(name))));
-    b.addEventListener('click', function () { toggle('f_s', name); });
+    b.appendChild(el('span', it.label, 'what'));
+    b.appendChild(how);
+    if (it.click) { b.addEventListener('click', it.click); } else { b.disabled = true; }
     legend.appendChild(b);
   });
-  c.appendChild(legend);
+  s.appendChild(svg('text', { x: 80, y: 82, 'text-anchor': 'middle', style: 'font-size:22px;font-weight:600' }, num(total)));
+  s.appendChild(svg('text', { x: 80, y: 99, 'text-anchor': 'middle', 'class': 'soft' }, 'listed'));
+  box.appendChild(s);
+  box.appendChild(legend);
+  c.appendChild(box);
 }
 
-function priorityCard() {
-  if (!rows.some(function (r) { return r.p; })) { return; }
-  var m = counts(fitting('f_p'), function (r) { return r.p; });
-  var order = data.priorities.map(function (p) { return p.n; }).filter(function (n) { return m.has(n); });
-  Array.from(m.keys()).forEach(function (k) { if (order.indexOf(k) < 0) { order.push(k); } });
-  bars('By priority', order.map(function (v) {
-    return { label: v === NONE ? '(no priority)' : v, value: m.get(v), color: priorityColor.get(v) || 'var(--axis)', on: $('f_p').value === v, click: function () { toggle('f_p', v); } };
-  }));
+function statusCard() {
+  var m = counts(fitting('f_s'), function (r) { return r.s; });
+  var list = data.statuses.filter(function (s) { return m.has(s); });
+  m.forEach(function (v, k) { if (list.indexOf(k) < 0) { list.push(k); } });
+  ring('Share by status', list.map(function (name) {
+    return { label: name, value: m.get(name), color: statusColor(name), on: $('f_s').value === name, click: function () { toggle('f_s', name); } };
+  }), '');
 }
 
-function trendCard() {
-  var points = data.changes ? data.changes.trend : [];
-  var c = card('Open clashes over time', rows.some(function (r) { return r.d1 || r.d2; }) ? 'two' : 'all');
-  if (points.length < 2) {
-    c.appendChild(el('p', 'A trend shows from the second day with a report or a test run.', 'muted'));
-    return;
-  }
-  var w = inner(c), h = 170, left = 44, right = 46, bottom = 20;
-  var times = points.map(function (p) { return Date.parse(p[0]); });
-  var max = 1;
-  points.forEach(function (p) { max = Math.max(max, p[1]); });
-  var unit = Math.pow(10, Math.floor(Math.log(max) / Math.LN10));
-  var step = [0.25, 0.5, 1, 2, 2.5, 5].map(function (k) { return k * unit; }).filter(function (s) { return s * 4 >= max && s >= 1; })[0] || Math.max(1, Math.ceil(max / 4));
-  var peak = step * Math.ceil(max / step);
-  function x(i) { return left + (w - left - right) * (times[i] - times[0]) / Math.max(1, times[times.length - 1] - times[0]); }
-  function y(v) { return 8 + (h - bottom - 8) * (1 - v / peak); }
-  var s = svg('svg', { viewBox: '0 0 ' + w + ' ' + h, role: 'img', 'aria-label': 'Open clashes on ' + points.map(function (p) { return p[0] + ': ' + p[1]; }).join(', ') });
-  for (var v = 0; v <= peak; v += step) {
-    s.appendChild(svg('line', { x1: left, x2: w - right, y1: y(v), y2: y(v), 'class': v ? 'grid' : 'base' }));
-    s.appendChild(svg('text', { x: left - 8, y: y(v) + 4, 'text-anchor': 'end', 'class': 'soft' }, num(v)));
-  }
-  var line = points.map(function (p, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p[1]).toFixed(1); }).join('');
-  var area = svg('path', { d: line + 'L' + x(points.length - 1) + ' ' + y(0) + 'L' + x(0) + ' ' + y(0) + 'z' });
-  area.style.fill = 'var(--accent)';
-  area.style.opacity = '.1';
-  s.appendChild(area);
-  var path = svg('path', { d: line, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
-  path.style.fill = 'none';
-  path.style.stroke = 'var(--accent)';
-  s.appendChild(path);
-  function dot(i) {
-    var d = svg('circle', { cx: x(i), cy: y(points[i][1]), r: 4, 'stroke-width': 2 });
-    d.style.fill = 'var(--accent)';
-    d.style.stroke = 'var(--card)';
-    return d;
-  }
-  if (points.length <= 30) { points.forEach(function (p, i) { s.appendChild(dot(i)); }); } else { s.appendChild(dot(points.length - 1)); }
-  s.appendChild(svg('text', { x: x(points.length - 1) + 9, y: y(points[points.length - 1][1]) + 4 }, num(points[points.length - 1][1])));
-  s.appendChild(svg('text', { x: left, y: h - 4, 'class': 'soft' }, points[0][0]));
-  s.appendChild(svg('text', { x: w - right, y: h - 4, 'text-anchor': 'end', 'class': 'soft' }, points[points.length - 1][0]));
-  var cross = svg('line', { y1: 8, y2: y(0), 'class': 'base' });
-  var read = svg('text', { y: 8, 'class': 'soft' });
-  cross.style.display = 'none';
-  s.appendChild(cross);
-  s.appendChild(read);
-  s.addEventListener('pointermove', function (e) {
-    var box = s.getBoundingClientRect(), at = (e.clientX - box.left) * w / box.width, best = 0;
-    points.forEach(function (p, i) { if (Math.abs(x(i) - at) < Math.abs(x(best) - at)) { best = i; } });
-    cross.setAttribute('x1', x(best));
-    cross.setAttribute('x2', x(best));
-    cross.style.display = '';
-    read.textContent = points[best][0] + ': ' + num(points[best][1]) + ' open, ' + num(points[best][2]) + ' closed';
-    var end = x(best) > w / 2;
-    read.setAttribute('x', x(best) + (end ? -6 : 6));
-    read.setAttribute('text-anchor', end ? 'end' : 'start');
-  });
-  s.addEventListener('pointerleave', function () { cross.style.display = 'none'; read.textContent = ''; });
-  c.appendChild(s);
-}
+var SLICES = 6;
+// The colour of a pair comes from all rows, so that a filter never repaints the others.
+var bigPairs = Array.from(counts(rows, pairKey).entries())
+  .sort(function (a, b) { return b[1] - a[1] || names.compare(a[0], b[0]); }).slice(0, SLICES).map(function (e) { return e[0]; });
+function pairName(key) { return key.split('\u0002').map(function (v) { return v === NONE ? '(not set)' : v; }).join(' and '); }
 
-function matrixCard() {
+function pairCard() {
   if (!rows.some(function (r) { return r.d1 || r.d2; })) { return; }
-  var list = fitting('pair'), c = card('By discipline pair'), size = new Map(), cells = new Map(), max = 1;
+  var m = counts(fitting('pair'), pairKey), items = [], rest = 0, others = 0;
+  bigPairs.forEach(function (key, i) {
+    if (!m.has(key)) { return; }
+    items.push({ label: pairName(key), value: m.get(key), color: 'var(--c' + i + ')', on: pair === key, click: function () { pair = pair === key ? null : key; apply(); } });
+  });
+  m.forEach(function (v, key) { if (bigPairs.indexOf(key) < 0) { rest += v; others++; } });
+  if (others) { items.push({ label: 'Other (' + others + (others === 1 ? ' pair)' : ' pairs)'), value: rest, color: 'var(--other)' }); }
+  ring('Share by discipline pair', items, '');
+}
+
+function typeRank(v) {
+  var at = [/^Hard$/, /^Hard \(/, /^Clearance/, /^Duplicates/];
+  for (var i = 0; i < at.length; i++) { if (at[i].test(v)) { return i; } }
+  return v === NONE ? at.length + 1 : at.length;
+}
+
+// Horizontal bars in one group per clash type, one bar per priority.
+function typeCard(span) {
+  var hasPriority = rows.some(function (r) { return r.p; });
+  // A bar sets both filters, so the chart keeps every type and priority of the rows that fit all other filters.
+  var list = fitting('type'), type = $('f_ty').value, priority = $('f_p').value;
+  var c = card(hasPriority ? 'By clash type and priority' : 'By clash type', span);
+  var types = new Set();
+  tests.forEach(function (t) { types.add(typeName(t) || NONE); });
+  types = Array.from(types).sort(function (a, b) { return typeRank(a) - typeRank(b) || names.compare(a, b); });
+  if (!types.length) { c.appendChild(el('p', 'Nothing to show.', 'muted')); return; }
+  var order = [];
+  if (hasPriority) {
+    var present = new Set(rows.map(function (r) { return r.p || NONE; }));
+    order = data.priorities.map(function (p) { return p.n; }).filter(function (n) { return present.has(n); });
+    present.forEach(function (p) { if (p !== NONE && order.indexOf(p) < 0) { order.push(p); } });
+    if (present.has(NONE)) { order.push(NONE); }
+  } else { order = [null]; }
+  var found = new Map(), max = 1;
+  list.forEach(function (r) {
+    var key = (typeName(tests[r.ti]) || NONE) + '\u0002' + (hasPriority ? r.p || NONE : null);
+    found.set(key, (found.get(key) || 0) + 1);
+    max = Math.max(max, found.get(key));
+  });
+  function color(p) { return p === null ? 'var(--accent)' : priorityColor.get(p) || 'var(--other)'; }
+  function label(p) { return p === NONE ? '(no priority)' : p; }
+  var w = inner(c), row = 16, gap = 8, left = Math.min(190, Math.round(w * 0.32)), y = 0;
+  var s = svg('svg', { role: 'group', 'aria-label': 'By clash type and priority' });
+  c.appendChild(s);
+  types.forEach(function (ty) {
+    var top = y, height = row * order.length, name = ty === NONE ? '(type not known)' : ty;
+    var all = order.reduce(function (n, p) { return n + (found.get(ty + '\u0002' + p) || 0); }, 0);
+    var head = svg('g', {});
+    s.appendChild(head);
+    head.appendChild(svg('rect', { x: 0, y: top, width: left - 6, height: height, rx: 4, 'class': 'hit' }));
+    var t = svg('text', { x: 4, y: top + height / 2 + (height >= 30 ? -2 : 4) }, name);
+    head.appendChild(t);
+    shorten(t, name, left - 14);
+    if (height >= 30) { head.appendChild(svg('text', { x: 4, y: top + height / 2 + 13, 'class': 'soft' }, num(all) + ' listed')); }
+    if (listed('f_ty', ty)) { button(head, name + ': ' + num(all), type === ty && !priority, function () { toggle('f_ty', ty); }); }
+    order.forEach(function (p, i) {
+      var value = found.get(ty + '\u0002' + p) || 0, at = top + i * row, g = svg('g', {});
+      var length = Math.max(value ? 2 : 0, (w - left - 46) * value / max);
+      var text = name + (p === null ? '' : ', ' + label(p)) + ': ' + num(value);
+      s.appendChild(g);
+      g.appendChild(svg('rect', { x: left, y: at, width: w - left, height: row, rx: 4, 'class': 'hit' }));
+      if (length) { g.appendChild(bar(left, at + 3, length, row - 6, color(p))); }
+      g.appendChild(svg('text', { x: left + length + 6, y: at + 13, 'class': value ? '' : 'soft' }, num(value)));
+      var on = type === ty && priority === p;
+      if (value && (p !== null || !on)) {
+        button(g, text, type === ty && (p === null || priority === p), function () {
+          var same = $('f_ty').value === ty && (p === null || $('f_p').value === p);
+          $('f_ty').value = same ? '' : ty;
+          if (p !== null) { $('f_p').value = same ? '' : p; }
+          apply();
+        });
+      } else { g.appendChild(svg('title', {}, text)); }
+    });
+    y += height + gap;
+  });
+  s.setAttribute('viewBox', '0 0 ' + w + ' ' + (y - gap));
+  s.appendChild(svg('line', { x1: left, x2: left, y1: 0, y2: y - gap, 'class': 'base' }));
+  if (hasPriority) {
+    var legend = el('div', null, 'legend');
+    order.forEach(function (p) {
+      var b = el('button', null, 'btn shown'), dot = el('span', null, 'dot');
+      b.type = 'button';
+      if (priority === p) { b.classList.add('on'); }
+      dot.style.background = color(p);
+      b.appendChild(dot);
+      b.appendChild(el('span', label(p)));
+      if (listed('f_p', p)) { b.addEventListener('click', function () { toggle('f_p', p); }); } else { b.disabled = true; }
+      legend.appendChild(b);
+    });
+    c.appendChild(legend);
+  }
+}
+
+// ---- weeks
+
+var weekList = data.weeks || [];
+var WEEKS = 26;
+function weekRows() { return counts(rows, function (r) { return r.wk; }); }
+
+function pickWeek(key) {
+  if (weeks.has(key)) { weeks['delete'](key); } else { weeks.add(key); }
+  apply();
+}
+
+// The list behind the Week filter, newest first.
+function weekChoices() {
+  var m = weekRows(), box = $('wk_list');
+  box.textContent = '';
+  function choice(key, text) {
+    var label = el('label'), check = el('input');
+    check.type = 'checkbox';
+    check.value = key;
+    check.addEventListener('change', function () { pickWeek(key); });
+    label.appendChild(check);
+    label.appendChild(el('span', text + ' (' + num(m.get(key) || 0) + ')'));
+    box.appendChild(label);
+  }
+  weekList.slice().reverse().forEach(function (w) { if (w.f || m.has(w.k)) { choice(w.k, w.l); } });
+  if (m.has(NONE)) { choice(NONE, '(no date found)'); }
+  $('f_wk').hidden = !box.childElementCount || (box.childElementCount === 1 && m.has(NONE));
+}
+
+function weekName() {
+  Array.from($('wk_list').getElementsByTagName('input')).forEach(function (i) { i.checked = weeks.has(i.value); });
+  var one = weekList.filter(function (w) { return weeks.has(w.k); })[0];
+  $('wk_name').textContent = !weeks.size ? 'Week: all' : weeks.size === 1 ? (one ? one.l : '(no date found)') : weeks.size + ' weeks';
+  $('wk_name').classList.toggle('on', weeks.size > 0);
+}
+
+function scale(max) {
+  var unit = Math.pow(10, Math.floor(Math.log(max) / Math.LN10));
+  var step = [0.25, 0.5, 1, 2, 2.5, 5].map(function (k) { return k * unit; }).filter(function (s) { return s * 4 >= max && s >= 1 && s % 1 === 0; })[0]
+    || Math.max(1, Math.ceil(max / 4));
+  return { step: step, peak: step * Math.ceil(max / step) };
+}
+
+// Columns: clashes found in the week. Line: open clashes in the week's last saved history.
+function weekCard() {
+  var c = card('Per week: new and open', 'two');
+  var list = weekList.slice(-WEEKS), m = weekRows();
+  if (!list.length) { c.appendChild(el('p', 'No clash has a date found and no history is saved yet.', 'muted')); return; }
+  var key = el('div', null, 'legend');
+  [['New (found in the week)', 'var(--c1)'], ['Open (end of the week)', 'var(--c0)']].forEach(function (k) {
+    var item = el('span', null, 'mark'), dot = el('span', null, 'dot');
+    dot.style.background = k[1];
+    item.appendChild(dot);
+    item.appendChild(el('span', k[0]));
+    key.appendChild(item);
+  });
+  key.style.margin = '0 0 8px';
+  key.style.gap = '6px 18px';
+  c.appendChild(key);
+  var w = inner(c), h = 200, left = 40, bottom = 34, top = 16, max = 1;
+  list.forEach(function (p) { max = Math.max(max, p.f, p.o === null ? 0 : p.o); });
+  var k = scale(max), slot = (w - left) / list.length, wide = Math.max(2, Math.min(24, slot * 0.55));
+  function x(i) { return left + slot * (i + 0.5); }
+  function y(v) { return top + (h - bottom - top) * (1 - v / k.peak); }
+  var s = svg('svg', { viewBox: '0 0 ' + w + ' ' + h, role: 'group', 'aria-label': 'Per week: new and open clashes' });
+  c.appendChild(s);
+  for (var v = 0; v <= k.peak; v += k.step) {
+    s.appendChild(svg('line', { x1: left, x2: w, y1: y(v), y2: y(v), 'class': v ? 'grid' : 'base' }));
+    s.appendChild(svg('text', { x: left - 6, y: y(v) + 4, 'text-anchor': 'end', 'class': 'soft' }, num(v)));
+  }
+  var groups = list.map(function (p, i) {
+    var g = svg('g', {});
+    s.appendChild(g);
+    g.appendChild(svg('rect', { x: left + slot * i + 1, y: 2, width: Math.max(1, slot - 2), height: h - 4, rx: 4, 'class': 'hit' }));
+    if (p.f) {
+      var tall = Math.max(2, y(0) - y(p.f)), round = Math.min(4, wide / 2, tall);
+      var column = svg('path', { d: 'M' + (x(i) - wide / 2) + ' ' + y(0) + 'v' + (round - tall) + 'q0 ' + (-round) + ' ' + round + ' ' + (-round) + 'h' + (wide - 2 * round) + 'q' + round + ' 0 ' + round + ' ' + round + 'v' + (tall - round) + 'z' });
+      column.style.fill = 'var(--c1)';
+      g.appendChild(column);
+    }
+    var text = p.l + ': ' + num(p.f) + ' new, ' + (p.o === null ? 'open not saved' : num(p.o) + ' open');
+    if (p.f || m.has(p.k)) { button(g, text, weeks.has(p.k), function () { pickWeek(p.k); }); }
+    else { g.appendChild(svg('title', {}, text)); }
+    return g;
+  });
+  // The line joins only weeks that follow each other: a missing week is a gap.
+  var line = '';
+  list.forEach(function (p, i) {
+    if (p.o === null) { return; }
+    var joined = i > 0 && list[i - 1].o !== null && Date.parse(p.k) - Date.parse(list[i - 1].k) === 7 * 864e5;
+    line += (joined ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p.o).toFixed(1);
+  });
+  if (line) {
+    var path = svg('path', { d: line, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+    path.style.fill = 'none';
+    path.style.stroke = 'var(--c0)';
+    path.style.pointerEvents = 'none';
+    s.appendChild(path);
+  }
+  var every = Math.max(1, Math.ceil(44 / slot));
+  list.forEach(function (p, i) {
+    if (p.o !== null) {
+      var d = svg('circle', { cx: x(i), cy: y(p.o), r: 4, 'stroke-width': 2 });
+      d.style.fill = 'var(--c0)';
+      d.style.stroke = 'var(--card)';
+      groups[i].appendChild(d);
+    }
+    if (slot >= 34) {
+      if (p.o !== null) {
+        // A point inside its column has its number beside the column, not on it.
+        var on = p.f && y(p.o) - 9 > y(p.f) - 4;
+        groups[i].appendChild(svg('text', on ? { x: x(i) - wide / 2 - 4, y: y(p.o) + 4, 'text-anchor': 'end' } : { x: x(i), y: y(p.o) - 9, 'text-anchor': 'middle' }, num(p.o)));
+      }
+      if (p.f && (p.o === null || Math.abs(y(p.f) - y(p.o)) > 20)) {
+        groups[i].appendChild(svg('text', { x: x(i), y: y(p.f) - 4, 'text-anchor': 'middle', 'class': 'soft' }, num(p.f)));
+      }
+    }
+    // Every label that fits, counted back from the newest week.
+    if ((list.length - 1 - i) % every === 0) {
+      var parts = p.l.split(', '), full = slot * every >= 72;
+      var at = Math.min(x(i), w - (full ? 36 : 20));
+      groups[i].appendChild(svg('text', { x: at, y: h - 18, 'text-anchor': 'middle', 'class': 'soft' }, full ? parts[0] : parts[0].replace('Week ', 'W')));
+      groups[i].appendChild(svg('text', { x: at, y: h - 5, 'text-anchor': 'middle', 'class': 'soft' }, full ? parts[1] : parts[1].slice(0, -5)));
+    }
+  });
+  var notes = ['New: every clash of the tests, by the week it was found. Open: the last saved history of each week; a week without one has no point.'];
+  if (!list.some(function (p) { return p.o !== null; })) { notes = ['New: every clash of the tests, by the week it was found. Open totals show once a history is saved.']; }
+  if (weekList.length > list.length) { notes.push((weekList.length - list.length) + ' earlier weeks are in the Week filter.'); }
+  if (data.undated) { notes.push(num(data.undated) + ' clashes have no date found.'); }
+  c.appendChild(el('p', notes.join(' '), 'muted'));
+}
+
+// ---- all tests
+
+var testSort = 5, testDown = true, onlyWith = null;
+
+// Open, new, closed and total of a test, over every clash; null when not counted.
+function testCounts(t) {
+  if (!t.c.length) { return null; }
+  var open = t.c[0] + t.c[1] + t.c[2], closed = t.c[3] + t.c[4];
+  return [open, t.c[0], closed, open + closed];
+}
+
+function testCard(span) {
+  var c = card('All tests', span + ' tall'), head = el('div', null, 'card-head');
+  c.firstChild.textContent = 'All tests (' + num(tests.length) + ')';
+  head.appendChild(c.firstChild);
+  if (onlyWith === null) { onlyWith = tests.length > 30; }
+  var label = el('label'), check = el('input');
+  check.type = 'checkbox';
+  check.id = 'with';
+  check.checked = onlyWith;
+  check.addEventListener('change', function () { onlyWith = check.checked; charts(); $('with').focus(); });
+  label.appendChild(check);
+  label.appendChild(el('span', 'With clashes only'));
+  head.appendChild(label);
+  c.appendChild(head);
+  // Said in the title, so that paper says it too: the switch is not printed.
+  var hidden = onlyWith ? tests.filter(function (t) { var n = testCounts(t); return n && !n[3]; }).length : 0;
+  if (hidden) { head.firstChild.textContent += ', ' + num(hidden) + ' without clashes not shown'; }
+  var known = new Set(rows.map(function (r) { return r.t; }));
+  var list = tests.map(function (t, i) {
+    var n = testCounts(t) || [null, null, null, null];
+    return { i: i, name: t.n, v: [t.n, typeName(t) || ''].concat(n) };
+  }).filter(function (t) { return !onlyWith || t.v[5] === null || t.v[5] > 0; });
+  list.sort(function (a, b) {
+    var p = a.v[testSort], q = b.v[testSort];
+    var d = testSort < 2 ? (testSort === 1 ? typeRank(p) - typeRank(q) || names.compare(p, q) : names.compare(p, q)) : (p || 0) - (q || 0);
+    return d ? (testDown ? -d : d) : a.i - b.i;
+  });
+  var box = el('div', null, 'tbox'), table = el('table', null, 'tests'), cols = el('colgroup');
+  ['', 'type', '', '', '', ''].forEach(function (cls, i) { var col = el('col', null, cls); if (i > 1) { col.style.width = '62px'; } cols.appendChild(col); });
+  table.appendChild(cols);
+  var thead = el('thead'), tr = el('tr');
+  ['Test', 'Type', 'Open', 'New', 'Closed', 'Total'].forEach(function (h, i) {
+    var th = el('th', h + (testSort === i ? (testDown ? ' \u25BC' : ' \u25B2') : ''), i > 1 ? 'n' : '');
+    th.tabIndex = 0;
+    th.setAttribute('aria-sort', testSort !== i ? 'none' : testDown ? 'descending' : 'ascending');
+    if (i === 3) { th.title = 'Status New'; }
+    function by() {
+      testDown = testSort === i ? !testDown : i > 1;
+      testSort = i;
+      charts();
+      var at = document.querySelectorAll('table.tests th')[i];
+      if (at) { at.focus(); }
+    }
+    th.addEventListener('click', by);
+    th.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); by(); } });
+    tr.appendChild(th);
+  });
+  thead.appendChild(tr);
+  table.appendChild(thead);
+  var tbody = el('tbody'), sums = [0, 0, 0, 0], unknown = false;
+  list.forEach(function (t) {
+    var has = known.has(t.name), on = $('f_t').value === t.name;
+    var line = el('tr', null, has ? 'pick' : ''), first = el('td'), b = el('button', t.name);
+    if (on) { line.classList.add('on'); }
+    b.type = 'button';
+    b.disabled = !has;
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (!has) { line.title = t.v[5] === 0 ? 'No clashes' : 'No clash of this test is listed below'; }
+    first.appendChild(b);
+    line.appendChild(first);
+    line.appendChild(el('td', t.v[1]));
+    for (var i = 2; i < 6; i++) {
+      line.appendChild(el('td', t.v[i] === null ? '\u2013' : num(t.v[i]), 'n'));
+      if (t.v[i] === null) { unknown = true; } else { sums[i - 2] += t.v[i]; }
+    }
+    if (has) { line.addEventListener('click', function () { toggle('f_t', t.name); }); }
+    tbody.appendChild(line);
+  });
+  table.appendChild(tbody);
+  var tfoot = el('tfoot'), total = el('tr');
+  total.appendChild(el('td', 'Total'));
+  total.appendChild(el('td'));
+  sums.forEach(function (n) { total.appendChild(el('td', unknown ? '\u2013' : num(n), 'n')); });
+  tfoot.appendChild(total);
+  table.appendChild(tfoot);
+  box.appendChild(table);
+  c.appendChild(box);
+  c.appendChild(el('p', unknown ? 'Counts per test are not in this report.'
+    : 'Every clash of each test, whatever the filters. Click a test to list its clashes.', 'muted'));
+}
+
+function matrixCard(span) {
+  var list = fitting('pair'), c = card('Discipline matrix', span), size = new Map(), cells = new Map(), max = 1;
   list.forEach(function (r) {
     var key = pairKey(r), a = r.d1 || NONE, b = r.d2 || NONE;
     cells.set(key, (cells.get(key) || 0) + 1);
@@ -575,18 +954,20 @@ function matrixCard() {
 }
 
 function charts() {
-  var at = window.scrollY, box = $('cards');
+  var at = window.scrollY, box = $('cards'), tbox = box.querySelector('.tbox'), inTable = tbox ? tbox.scrollTop : 0;
   box.style.minHeight = box.offsetHeight + 'px';
   box.textContent = '';
+  var levels = rows.some(function (r) { return r.lv; }), pairs = rows.some(function (r) { return r.d1 || r.d2; });
+  weekCard();
   statusCard();
-  priorityCard();
+  typeCard(pairs ? 'two' : 'all');
+  pairCard();
+  testCard('two');
   bars('By assigned person', top(counts(fitting('f_a'), function (r) { return r.a; }), 'f_a', '(nobody)'));
-  trendCard();
-  matrixCard();
-  var levels = rows.some(function (r) { return r.lv; });
-  bars('Tests with most open clashes', top(counts(fitting('f_t').filter(isOpen), function (r) { return r.t; }), 'f_t', ''), 0.5, levels ? 'two' : 'all');
-  if (levels) { bars('By level', top(counts(fitting('f_lv'), function (r) { return r.lv; }), 'f_lv', '(no level)')); }
+  if (pairs) { matrixCard(levels ? 'two' : 'all'); }
+  if (levels) { bars('By level', top(counts(fitting('f_lv'), function (r) { return r.lv; }), 'f_lv', '(no level)'), 0.38, pairs ? '' : 'all'); }
   box.style.minHeight = '';
+  box.querySelector('.tbox').scrollTop = inTable;
   window.scrollTo(window.scrollX, at);
 }
 
@@ -599,7 +980,6 @@ rows.forEach(function (r) {
   if (!testAt.has(r.t)) { testAt.set(r.t, tests.length); tests.push({ n: r.t, c: [] }); }
   r.ti = testAt.get(r.t);
 });
-var typeNames = { Hard: 'Hard', HardConservative: 'Hard (Conservative)', Clearance: 'Clearance', Duplicate: 'Duplicates' };
 var stateNames = { New: 'Not run', Old: 'Old', Partial: 'Partial', Complete: 'OK' };
 var grouped = true, folded = new Set();
 
@@ -822,7 +1202,7 @@ function heading(index, listed, again) {
 }
 
 function filtering() {
-  return $('search').value.trim() !== '' || pair !== null || filters.some(function (f) { return $(f.id).value !== ''; });
+  return $('search').value.trim() !== '' || pair !== null || weeks.size > 0 || filters.some(function (f) { return $(f.id).value !== ''; });
 }
 
 // The lines of the table: test headings and clashes, cut into pages of PAGE clashes.
@@ -886,7 +1266,8 @@ function apply() {
   sort();
   page = 0;
   $('pair').hidden = pair === null;
-  if (pair !== null) { $('pair').textContent = pair.split('\u0002').map(function (v) { return v === NONE ? '(not set)' : v; }).join(' and ') + ' \u2715'; }
+  if (pair !== null) { $('pair').textContent = pairName(pair) + ' \u2715'; }
+  weekName();
   draw();
   tiles();
   charts();
@@ -896,6 +1277,7 @@ function apply() {
 function clear() {
   $('search').value = '';
   pair = null;
+  weeks.clear();
   filters.forEach(function (f) { $(f.id).value = ''; });
   apply();
 }
@@ -945,12 +1327,18 @@ document.addEventListener('keydown', function (e) {
 
 // ---- start
 
-var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-function theme() { $('theme').textContent = dark ? 'Light' : 'Dark'; }
+// Dark unless this viewer chose light before. A browser may refuse the store: the switch then lasts until the page is closed.
+var KEPT = 'bimradar-report-theme';
+var dark = true;
+try { dark = window.localStorage.getItem(KEPT) !== 'light'; } catch (e) { }
+function theme() {
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  $('theme').textContent = dark ? 'Light' : 'Dark';
+}
 $('theme').addEventListener('click', function () {
   dark = !dark;
-  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
   theme();
+  try { window.localStorage.setItem(KEPT, dark ? 'dark' : 'light'); } catch (e) { }
 });
 theme();
 
@@ -960,9 +1348,12 @@ $('created').textContent = 'Created ' + data.created + '.'
   + (ch ? (ch.since ? ' Compared with ' + ch.since + '.' : ' ' + ch.note) : '')
   + (data.pictureNote ? ' ' + data.pictureNote : '');
 [data.truncation].concat(data.notes).filter(Boolean).forEach(function (n) { $('notes').appendChild(el('div', n, 'note')); });
-$('scope').textContent = 'The numbers above count every clash of the tests in this report. The charts and the table hold the '
-  + num(rows.length) + ' listed, and follow the filters. Click a number or a bar to filter.';
+$('scope').textContent = 'The tiles, the weeks and the test table count every clash of the tests in this report. The other charts and the list hold the '
+  + num(rows.length) + ' listed, and follow the filters. Click a number, a slice or a bar to filter.';
 choices();
+weekChoices();
+document.addEventListener('click', function (e) { if ($('f_wk').open && !$('f_wk').contains(e.target) && document.contains(e.target)) { $('f_wk').open = false; } });
+$('f_wk').addEventListener('keydown', function (e) { if (e.key === 'Escape') { $('f_wk').open = false; $('wk_name').focus(); } });
 head();
 apply();
 

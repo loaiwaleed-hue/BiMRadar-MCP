@@ -23,9 +23,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     /// </summary>
     public sealed class ReportPictureRun<T> : IDisposable where T : class
     {
-        public const int MaxPictures = 300;
+        public const int MaxPictures = 2000;
         /// <summary>Of the text in the file, that is after base64.</summary>
-        public const long MaxBytes = 32L * 1024 * 1024;
+        public const long MaxBytes = 96L * 1024 * 1024;
         private const int FailuresInARow = 3;
         private const double SamePlaceM = 3;
 

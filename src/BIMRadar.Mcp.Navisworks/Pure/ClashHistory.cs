@@ -15,6 +15,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public readonly int[] Counts = new int[ClashStatus.All.Length];
         public readonly HashSet<string> Open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public readonly HashSet<string> Closed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>By clash id: what is known about clashes a report listed.</summary>
+        public readonly Dictionary<string, HistoryClash> Info = new Dictionary<string, HistoryClash>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>By clash id: which sides have no item now (1, 2 or 3 for both).</summary>
+        public readonly Dictionary<string, int> Missing = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         public void Add(string id, string status)
         {
@@ -67,6 +71,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public readonly Dictionary<string, string> Clashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         /// <summary>One per day, oldest first.</summary>
         public readonly List<TrendPoint> Trend = new List<TrendPoint>();
+        /// <summary>Clashes ended since the history began, newest first; and how many wait for their file to be loaded.</summary>
+        public readonly List<HistoryEvent> Events = new List<HistoryEvent>();
+        public int Waiting;
 
         public const string FirstReport = "First report: changes show from the next one on.";
 
@@ -115,7 +122,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     /// </summary>
     public sealed class ClashHistory
     {
-        public const int MaxDays = 200;
+        public const int MaxDays = 200, MaxEvents = 2000;
         private const int Version = 1;
         private const long MaxFileBytes = 100L * 1024 * 1024;
         private const string TimeFormat = "yyyy-MM-ddTHH:mm:ss";
@@ -131,6 +138,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             internal readonly List<Day> Days = new List<Day>();
             /// <summary>Oldest first, at most two.</summary>
             internal readonly List<HistoryState> Reports = new List<HistoryState>();
+            internal readonly List<HistoryEvent> Events = new List<HistoryEvent>();
+            /// <summary>Gone, but an element's file was not loaded: asked again at the next report.</summary>
+            internal readonly List<HistoryEvent> Waiting = new List<HistoryEvent>();
         }
 
         private readonly string _root;
@@ -154,7 +164,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// (<paramref name="allTests"/>) is then remembered; a report of one test changes nothing, so that it cannot
         /// make the next report count wrongly. How the rows are filtered plays no part.
         /// </summary>
-        public ReportChanges Report(string document, HistoryState now, bool allTests)
+        public ReportChanges Report(string document, HistoryState now, bool allTests, IElementLook look = null)
         {
             var changes = new ReportChanges();
             if (string.IsNullOrEmpty(document))
@@ -176,6 +186,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 
             if (allTests)
             {
+                Remember(data, last, again ? null : last, now, look);
                 if (!again)
                 {
                     if (last != null && last.Time.Date == now.Time.Date) { data.Reports.RemoveAt(data.Reports.Count - 1); }
@@ -186,7 +197,154 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 Save(document, data);
             }
             Trend(data, now, allTests, changes);
+            changes.Events.AddRange(data.Events);
+            changes.Events.Sort((a, b) => b.Time.CompareTo(a.Time));
+            changes.Waiting = data.Waiting.Count;
             return changes;
+        }
+
+        /// <summary>What ended: into the log as deleted or solved, or waiting when that cannot be told yet.</summary>
+        private void Remember(Data data, HistoryState last, HistoryState compare, HistoryState now, IElementLook look)
+        {
+            // What an earlier report knew and this one did not list is kept.
+            if (last != null)
+            {
+                foreach (HistoryTest t in now.Tests)
+                {
+                    HistoryTest old = last.Tests.Find(o => o.Id == t.Id);
+                    if (old == null) { continue; }
+                    foreach (var info in old.Info)
+                    {
+                        HistoryClash mine;
+                        if (!t.Info.TryGetValue(info.Key, out mine)) { if (t.Open.Contains(info.Key) || t.Closed.Contains(info.Key)) { t.Info[info.Key] = info.Value; } }
+                        else
+                        {
+                            mine.One = mine.One ?? info.Value.One;
+                            mine.Two = mine.Two ?? info.Value.Two;
+                        }
+                    }
+                }
+            }
+
+            var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (HistoryTest t in now.Tests)
+            {
+                foreach (string id in t.Open) { if (!t.Missing.ContainsKey(id)) { open.Add(ReportChanges.Key(t.Id, id)); } }
+                // Still listed, but an element has no item any more.
+                foreach (var missing in t.Missing) { Log(data, Event(now.Time, t, missing.Key, (missing.Value & 1) != 0, (missing.Value & 2) != 0)); }
+            }
+
+            var gone = new List<HistoryEvent>(data.Waiting);
+            data.Waiting.Clear();
+            if (compare != null)
+            {
+                foreach (HistoryTest old in compare.Tests)
+                {
+                    HistoryTest test = now.Tests.Find(t => t.Id == old.Id) ?? now.Tests.Find(t => string.Equals(t.Name, old.Name, StringComparison.Ordinal));
+                    foreach (string id in old.Open)
+                    {
+                        if (test != null && test.Open.Contains(id)) { continue; }
+                        if (test != null && test.Closed.Contains(id))
+                        {
+                            if (!test.Missing.ContainsKey(id)) { Log(data, Event(now.Time, test, id, false, false)); }
+                        }
+                        else { gone.Add(Event(now.Time, old, id, false, false)); }
+                    }
+                }
+            }
+            gone.RemoveAll(e => open.Contains(ReportChanges.Key(e.TestId, e.ClashId)));
+
+            var ask = new List<HistoryElement>();
+            foreach (HistoryEvent e in gone)
+            {
+                if (e.One != null) { ask.Add(e.One); }
+                if (e.Two != null) { ask.Add(e.Two); }
+            }
+            Dictionary<HistoryElement, Presence> found = look == null || ask.Count == 0 ? null : look.Look(ask);
+            foreach (HistoryEvent e in gone)
+            {
+                Presence one, two;
+                if (found == null || e.One == null || e.Two == null || !found.TryGetValue(e.One, out one) || !found.TryGetValue(e.Two, out two)) { continue; } // cannot be told: only counted
+                e.Deleted1 = one == Presence.Deleted;
+                e.Deleted2 = two == Presence.Deleted;
+                if (!e.Deleted && (one == Presence.FileNotLoaded || two == Presence.FileNotLoaded))
+                {
+                    if (data.Waiting.Count < MaxEvents) { data.Waiting.Add(e); }
+                    continue;
+                }
+                // A test that was removed solves nothing.
+                if (!e.Deleted && !now.Tests.Exists(t => t.Id == e.TestId || string.Equals(t.Name, e.Test, StringComparison.Ordinal))) { continue; }
+                e.Time = now.Time;
+                Log(data, e);
+            }
+
+            // Open again: it did not end after all.
+            data.Events.RemoveAll(e => open.Contains(ReportChanges.Key(e.TestId, e.ClashId)));
+            while (data.Events.Count > MaxEvents) { data.Events.RemoveAt(0); }
+        }
+
+        private static HistoryEvent Event(DateTime time, HistoryTest test, string id, bool deleted1, bool deleted2)
+        {
+            HistoryClash info;
+            test.Info.TryGetValue(id, out info);
+            return new HistoryEvent
+            {
+                Time = time, TestId = test.Id, ClashId = id, Test = test.Name, Name = info == null ? null : info.Name,
+                One = info == null ? null : info.One, Two = info == null ? null : info.Two, Deleted1 = deleted1, Deleted2 = deleted2
+            };
+        }
+
+        /// <summary>Once per clash; the first date stays, unless it turns from solved into deleted.</summary>
+        private static void Log(Data data, HistoryEvent e)
+        {
+            int at = data.Events.FindIndex(o => o.TestId == e.TestId && string.Equals(o.ClashId, e.ClashId, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) { data.Events.Add(e); }
+            else if (e.Deleted && !data.Events[at].Deleted)
+            {
+                e.One = e.One ?? data.Events[at].One;
+                e.Two = e.Two ?? data.Events[at].Two;
+                data.Events[at] = e;
+            }
+        }
+
+        private static object Json1(HistoryElement e)
+        {
+            return e == null ? null : new List<object> { e.Id, e.Name, e.File, e.Guid, e.Path };
+        }
+
+        private static HistoryElement Element(object json)
+        {
+            var list = json as List<object>;
+            return list == null || list.Count < 5 ? null
+                : new HistoryElement { Id = list[0] as string, Name = list[1] as string, File = list[2] as string, Guid = list[3] as string, Path = list[4] as string };
+        }
+
+        private static List<object> EventsJson(List<HistoryEvent> events)
+        {
+            var list = new List<object>();
+            foreach (HistoryEvent e in events)
+            {
+                list.Add(new Dictionary<string, object>
+                {
+                    { "t", Time(e.Time) }, { "test", e.TestId }, { "clash", e.ClashId }, { "tn", e.Test }, { "n", e.Name },
+                    { "one", Json1(e.One) }, { "two", Json1(e.Two) }, { "d1", e.Deleted1 }, { "d2", e.Deleted2 }
+                });
+            }
+            return list;
+        }
+
+        private static void ReadEvents(Dictionary<string, object> root, string key, List<HistoryEvent> into)
+        {
+            object list;
+            if (!root.TryGetValue(key, out list)) { return; }
+            foreach (Dictionary<string, object> e in (List<object>)list)
+            {
+                into.Add(new HistoryEvent
+                {
+                    Time = Time(e["t"]), TestId = (string)e["test"], ClashId = (string)e["clash"], Test = e["tn"] as string, Name = e["n"] as string,
+                    One = Element(e["one"]), Two = Element(e["two"]), Deleted1 = true.Equals(e["d1"]), Deleted2 = true.Equals(e["d2"])
+                });
+            }
         }
 
         /// <summary>Counts for the trend only, for example after tests were run.</summary>
@@ -277,10 +435,21 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                         var test = new HistoryTest { Id = (string)t["id"], Name = (string)t["name"] };
                         foreach (string id in (List<object>)t["open"]) { test.Open.Add(id); }
                         foreach (string id in (List<object>)t["closed"]) { test.Closed.Add(id); }
+                        object info;
+                        if (t.TryGetValue("info", out info))
+                        {
+                            foreach (var clash in (Dictionary<string, object>)info)
+                            {
+                                var values = (List<object>)clash.Value;
+                                test.Info[clash.Key] = new HistoryClash { Name = values[0] as string, One = Element(values[1]), Two = Element(values[2]) };
+                            }
+                        }
                         state.Tests.Add(test);
                     }
                     data.Reports.Add(state);
                 }
+                ReadEvents(root, "log", data.Events);
+                ReadEvents(root, "waiting", data.Waiting);
                 return data;
             }
             catch (Exception ex)
@@ -328,7 +497,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     var closed = new List<object>();
                     foreach (string id in t.Open) { open.Add(id); }
                     foreach (string id in t.Closed) { closed.Add(id); }
-                    tests.Add(new Dictionary<string, object> { { "id", t.Id }, { "name", t.Name }, { "open", open }, { "closed", closed } });
+                    var info = new Dictionary<string, object>();
+                    foreach (var clash in t.Info) { info[clash.Key] = new List<object> { clash.Value.Name, Json1(clash.Value.One), Json1(clash.Value.Two) }; }
+                    tests.Add(new Dictionary<string, object> { { "id", t.Id }, { "name", t.Name }, { "open", open }, { "closed", closed }, { "info", info } });
                 }
                 reports.Add(new Dictionary<string, object> { { "t", Time(r.Time) }, { "tests", tests } });
             }
@@ -336,7 +507,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 ReportFile.Write(PathOf(document), Json.Serialize(new Dictionary<string, object>
                 {
-                    { "version", (long)Version }, { "document", document }, { "days", days }, { "reports", reports }
+                    { "version", (long)Version }, { "document", document }, { "days", days }, { "reports", reports }, { "log", EventsJson(data.Events) }, { "waiting", EventsJson(data.Waiting) }
                 }), true);
             }
             catch (Exception ex) { _log("Clash history could not be saved: " + ex.Message); }

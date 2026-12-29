@@ -12,6 +12,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     public sealed class ShapePart
     {
         public string Name;
+        /// <summary>For showing and hiding in the 3D view; null when not known.</summary>
+        public string File, Level, Category;
         public readonly List<double> Points = new List<double>();
         public readonly List<int> Corners = new List<int>();
         private Dictionary<long, List<int>> _at = new Dictionary<long, List<int>>();
@@ -134,7 +136,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                             { "attributes", new Dictionary<string, object> { { "POSITION", accessors.Count - 2 } } }, { "indices", accessors.Count - 1 }, { "material", 0 }
                         } } }
                 });
-                nodes.Add(new Dictionary<string, object> { { "mesh", meshes.Count - 1 }, { "name", part.Name ?? "" }, { "translation", middle }, { "scale", half } });
+                nodes.Add(new Dictionary<string, object> { { "mesh", meshes.Count - 1 }, { "name", part.Name ?? "" }, { "translation", middle }, { "scale", half },
+                    { "extras", new Dictionary<string, object> { { "f", part.File ?? "" }, { "l", part.Level ?? "" }, { "c", part.Category ?? "" } } } });
                 children.Add(nodes.Count - 1);
             }
             // glTF is Y up, a building Z up.
@@ -298,10 +301,28 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
             part.Close();
             if (part.Triangles == 0) { return -1; }
+            Describe(item, part);
             Model.Parts.Add(part);
             Model.Triangles += part.Triangles;
             if (Model.Triangles >= _maxTriangles) { _why = "It stops at " + N(_maxTriangles) + " triangles, so that the page stays usable; the most important clashes come first."; }
             return Model.Parts.Count - 1;
+        }
+
+        private ElementResolver<T> _resolver;
+
+        private void Describe(T item, ShapePart part)
+        {
+            try
+            {
+                var model = _tree as INavisModel<T>;
+                if (model == null) { return; }
+                _resolver = _resolver ?? new ElementResolver<T>(model, new ItemLocator<T>(model, new PathCache()));
+                ElementInfo<T> info = _resolver.Resolve(item);
+                part.File = info.SourceFile;
+                part.Category = info.Category;
+                part.Level = ClashGrouping.FromItem(model, item, ClashGrouping.LevelRules);
+            }
+            catch (Exception) { } // it is shown, only not in a list
         }
 
         private double[] Place(double[] p)

@@ -102,6 +102,21 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return heading;
         }
 
+        /// <summary>What the history keeps of one side, to tell later whether it was deleted.</summary>
+        private HistoryElement Remembered(PanelSide<T> side, string name, string elementId)
+        {
+            if (side == null) { return null; }
+            T item = side.Element.Item;
+            var e = new HistoryElement { Id = elementId, Name = name, File = side.Element.SourceFile, Path = PathOf(item) };
+            try
+            {
+                Guid guid = _model.InstanceGuid(item);
+                if (guid != Guid.Empty) { e.Guid = guid.ToString(); }
+            }
+            catch (Exception) { } // without it the place in the tree tells
+            return e;
+        }
+
         /// <summary>The names from the top of the selection tree down to the item.</summary>
         private string PathOf(T item)
         {
@@ -206,6 +221,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             row.Deleted2 = c.Second == null && c.SecondItem == null;
             row.Path1 = PathOf(c.FirstItem);
             row.Path2 = PathOf(c.SecondItem);
+            row.Element1 = Remembered(c.First, row.Item1, row.Item1ElementId);
+            row.Element2 = Remembered(c.Second, row.Item2, row.Item2ElementId);
             Comments(r, row);
             return row;
         }

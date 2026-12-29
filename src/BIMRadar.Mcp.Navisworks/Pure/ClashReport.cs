@@ -25,6 +25,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Found, Path1, Path2;
         /// <summary>True when that side has no item any more: the element was deleted from the model.</summary>
         public bool Deleted1, Deleted2;
+        /// <summary>The elements as the history remembers them; null when there is none.</summary>
+        public HistoryElement Element1, Element2;
         /// <summary>Oldest first.</summary>
         public readonly List<ReportComment> Notes = new List<ReportComment>();
     }
@@ -216,7 +218,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             {
                 if (pictures) { TakePictures(builder, extras); }
                 if (shapes) { TakeModel(builder, model, store.Units, extras); }
-                ReportHistory.Apply(report, extras.History, extras.Document, only == null);
+                ReportHistory.Apply(report, extras.History, extras.Document, only == null, new TreeElementLook<T>(model));
                 if (report.PictureNote != null) { result["pictures"] = report.PictureNote; }
                 if (report.ModelNote != null) { result["model3d"] = report.ModelNote; }
             }
@@ -283,10 +285,18 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     public static class ReportHistory
     {
         /// <summary>Adds the changes and the trend, and puts "new", "solved" or "reopened" on the rows.</summary>
-        public static void Apply(Report report, ClashHistory history, string document, bool allTests)
+        public static void Apply(Report report, ClashHistory history, string document, bool allTests, IElementLook look = null)
         {
             if (history == null || report.State == null) { return; }
-            report.Changes = history.Report(document, report.State, allTests);
+            foreach (ReportRow row in report.Rows)
+            {
+                HistoryTest test = report.State.Tests.Find(t => t.Id == row.TestId);
+                if (test == null || row.Id == null) { continue; }
+                test.Info[row.Id] = new HistoryClash { Name = row.Name, One = row.Element1, Two = row.Element2 };
+                int missing = (row.Deleted1 ? 1 : 0) | (row.Deleted2 ? 2 : 0);
+                if (missing != 0) { test.Missing[row.Id] = missing; }
+            }
+            report.Changes = history.Report(document, report.State, allTests, look);
             foreach (ReportRow row in report.Rows)
             {
                 string change;

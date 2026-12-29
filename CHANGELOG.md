@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (deleted elements, 3D layers)
+- Report: clashes that ended count as solved; those ended by a deleted element are marked, and the elements are listed apart with a tick to check them off. A clash whose file is not loaded is counted neither way.
+- Report 3D view: show and hide by linked file, level and category, and section sliders.
+
 ### Added (NWC settings)
 - **NWC settings** (was 'NWC file'): one window for the file, the 3D view and the export settings (coordinates, properties, levels, rooms, parts, URLs, materials, lights, CAD links, parameters, faceting factor). Saved per model and used by every 'Update Navisworks'.
 - Revit clash card: the file that holds the other element stands out in a box with a warning sign.

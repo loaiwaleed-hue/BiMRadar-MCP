@@ -93,7 +93,12 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 { "undated", report.Undated }, { "rows", rows }
             };
             if (report.State != null) { data["totals"] = Totals(report.State); }
-            if (report.Changes != null) { data["changes"] = Changes(report.Changes); }
+            if (report.Changes != null)
+            {
+                data["changes"] = Changes(report.Changes);
+                data["ended"] = Ended(report.Changes);
+                data["waiting"] = report.Changes.Waiting;
+            }
             return Json.Serialize(data).Replace("<", "\\u003c").Replace(">", "\\u003e").Replace("&", "\\u0026");
         }
 
@@ -144,6 +149,25 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 { "since", c.Since.HasValue ? Day(c.Since.Value) + ", " + c.Since.Value.ToString("HH:mm", CultureInfo.InvariantCulture) : null },
                 { "note", c.Note }, { "new", c.New }, { "solved", c.Solved }, { "reopened", c.Reopened }, { "gone", c.Gone }
             };
+        }
+
+        private static object Ended(ReportChanges changes)
+        {
+            var list = new List<object>();
+            foreach (HistoryEvent e in changes.Events)
+            {
+                list.Add(new Dictionary<string, object>
+                {
+                    { "w", Day(e.Time) }, { "t", e.Test }, { "n", e.Name }, { "d1", e.Deleted1 }, { "d2", e.Deleted2 },
+                    { "a", Side(e.One) }, { "b", Side(e.Two) }
+                });
+            }
+            return list;
+        }
+
+        private static object Side(HistoryElement e)
+        {
+            return e == null ? null : new Dictionary<string, object> { { "i", e.Id }, { "n", e.Name }, { "f", e.File } };
         }
 
         private static string Day(DateTime time) { return time.ToString("d MMM yyyy", CultureInfo.InvariantCulture); }

@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (NWC settings)
+- **NWC settings** (was 'NWC file'): one window for the file, the 3D view and the export settings (coordinates, properties, levels, rooms, parts, URLs, materials, lights, CAD links, parameters, faceting factor). Saved per model and used by every 'Update Navisworks'.
+- Revit clash card: the file that holds the other element stands out in a box with a warning sign.
+
 ### Added (3D model in the clash report)
 - Report window: **3D model of the clashes** (off by default). In the page, **Show in 3D** zooms to a clash: item 1 red, item 2 green, what is around it see-through. The model is inside the HTML file and needs no internet.
 - **Heatmap** in the dashboard: where in plan the clashes are, and the ten worst zones; a click lists them. With the 3D model, **Heatmap in 3D** colours the building from yellow to red and shows the counts of the worst zones; opening a clash turns it off.

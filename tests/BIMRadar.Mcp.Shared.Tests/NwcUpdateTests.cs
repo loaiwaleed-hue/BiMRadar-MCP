@@ -36,6 +36,28 @@ namespace BIMRadar.Mcp.Shared.Tests
 
         private static void RegisterNwcUpdate()
         {
+            Add("NWC settings: kept per model, a new one is what the button always used, damaged values are ignored", () =>
+            {
+                string folder = Path.Combine(Path.GetTempPath(), "bimradar-nwcset-" + Guid.NewGuid().ToString("N"));
+                string path = Path.Combine(folder, "m.json");
+                try
+                {
+                    MatrixRecent r = MatrixRecent.Load(path, "a.rvt");
+                    Dictionary<string, object> args = NwcRules.ExportArguments("T", "x.nwc", null, false, r.Nwc);
+                    Equal("shared all True False", args["coordinates"] + " " + args["parameters"] + " " + args["convert_properties"] + " " + args["parts"], "defaults");
+                    r.Nwc = new NwcSettings { SharedCoordinates = false, Parts = true, Parameters = "elements", Faceting = 2.5 };
+                    r.SaveNwc(path, "a.rvt");
+                    NwcSettings back = MatrixRecent.Load(path, "a.rvt").Nwc;
+                    True(!back.SharedCoordinates && back.Parts && back.Urls, "flags");
+                    Equal("elements 2.5", back.Parameters + " " + back.Faceting.ToString(System.Globalization.CultureInfo.InvariantCulture), "values");
+                    True(MatrixRecent.Load(path, "b.rvt").Nwc.SharedCoordinates, "another model keeps its own");
+                    var bad = NwcSettings.FromJson(new Dictionary<string, object> { { "parameters", "some" }, { "faceting_factor", "x" }, { "parts", "yes" } });
+                    True(bad.Parameters == "all" && bad.Faceting == 1 && !bad.Parts, "damaged");
+                    Equal(10.0, NwcSettings.Clamp(500), "clamped");
+                }
+                finally { if (Directory.Exists(folder)) { Directory.Delete(folder, true); } }
+            });
+
             Add("nwc replace: each step that fails keeps the old file, or says where it is", () =>
             {
                 string dir = Path.Combine(Path.GetTempPath(), "bimradar-nwc-" + Guid.NewGuid().ToString("N"));

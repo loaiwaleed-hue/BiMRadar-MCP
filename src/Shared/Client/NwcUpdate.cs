@@ -54,10 +54,9 @@ namespace BIMRadar.Mcp.Shared
         }
 
         /// <summary>
-        /// The call of export_nwc. Only the file and what to export are given: every other setting is the tool's default,
-        /// so this button and the tool cannot drift apart.
+        /// The call of export_nwc. The settings saved for the model are passed on; without any, the tool's defaults apply.
         /// </summary>
-        internal static Dictionary<string, object> ExportArguments(string folder, string target, long? viewId, bool links = false)
+        internal static Dictionary<string, object> ExportArguments(string folder, string target, long? viewId, bool links = false, NwcSettings settings = null)
         {
             var args = new Dictionary<string, object>
             {
@@ -65,6 +64,7 @@ namespace BIMRadar.Mcp.Shared
             };
             if (viewId.HasValue) { args["view_id"] = viewId.Value; }
             if (links) { args["export_links"] = true; }
+            if (settings != null) { settings.Apply(args); }
             return args;
         }
     }

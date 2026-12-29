@@ -172,8 +172,8 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Button update = UiTheme.MakeButton("Update Navisworks", false, 140);
             update.ToolTip = "Export the NWC again over the same file and load it in the open Navisworks. This window closes.";
             update.Click += (s, e) => Safe(UpdateNavisworks);
-            Button change = UiTheme.MakeButton("NWC file\u2026", false, 80);
-            change.ToolTip = "Choose another NWC file or 3D view for 'Update Navisworks'";
+            Button change = UiTheme.MakeButton("NWC settings\u2026", false, 110);
+            change.ToolTip = "The NWC file, the 3D view and the export settings, saved for this model";
             change.Click += (s, e) => Safe(() => NavisworksUpdateWindow.Change(_app, new WindowInteropHelper(this).Handle));
             Button close = UiTheme.MakeButton("Close", false, 90);
             close.IsCancel = true;

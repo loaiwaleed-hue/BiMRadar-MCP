@@ -13,7 +13,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <div id='m_who'></div>
 <div id='m_stage'><canvas id='m_canvas' tabindex='0' aria-label='3D view: drag to turn, right mouse button or Shift to move, wheel to zoom'></canvas><div id='m_zones'></div><div id='m_key' class='heat-key' hidden><span>few</span><i></i><span id='m_most'>many clashes</span></div><p id='m_say' role='status'></p></div>
 <div class='m3-bar m3-low'><label>Everything else <input id='m_rest' type='range' min='0' max='100' value='12' aria-label='Everything else, from hidden to solid'></label>
-<button id='m_heat' type='button' class='btn' aria-pressed='false'>Heatmap</button><button id='m_all' type='button' class='btn'>Whole model</button><button id='m_back' type='button' class='btn'>Back to the clash</button>
+<button id='m_plain' type='button' class='btn' aria-pressed='false'>Hide clashes</button><button id='m_heat' type='button' class='btn' aria-pressed='false'>Heatmap</button><button id='m_all' type='button' class='btn'>Whole model</button><button id='m_back' type='button' class='btn'>Back to the clash</button><button id='m_group' type='button' class='btn' hidden>Show all</button>
 <span class='muted'>Drag: turn. Right button or Shift: move. Wheel: zoom.</span></div>
 </aside>
 ";
@@ -67,8 +67,42 @@ function mark3d() {
   if (tr) { tr.classList.add('in3d'); }
 }
 function with3d() { return shown.filter(in3d); }
+// What the cards, the charts and the filters have chosen, in words.
+function chosen() {
+  var words = filters.filter(function (f) { return $(f.id).value !== ''; }).map(function (f) {
+    var v = $(f.id).value;
+    return v === NONE ? f.none : f.label ? f.label(v) : v;
+  });
+  if (pair !== null) { words.push(pairName(pair)); }
+  if (zone !== null) { words.push(zoneName()); }
+  return words.join(', ');
+}
+function group3d(still) {
+  var list = with3d(), what = chosen();
+  $('m_name').textContent = (what ? what + ': ' : '') + num(shown.length) + (shown.length === 1 ? ' clash' : ' clashes') + (list.length < shown.length ? ', ' + num(shown.length - list.length) + ' not in the 3D model' : '');
+  var who = $('m_who');
+  who.textContent = '';
+  if (!heatOn && list.length) {
+    who.appendChild(sideDot('#e1233c', 'Item 1'));
+    who.appendChild(sideDot('#28c846', 'Item 2'));
+  }
+  $('m_prev').disabled = true;
+  $('m_next').disabled = !list.length;
+  $('m_back').disabled = true;
+  $('m_group').hidden = true;
+  mark3d();
+  if (scene && !heatOn) { scene.group(list, still); }
+}
+// The list has changed: the 3D view shows the same clashes.
+function follow3d() {
+  if ($('m3').hidden) { return; }
+  seen = null;
+  plain3d(false);
+  group3d(false);
+}
 function show3d(r, opener) {
   seen = r;
+  plain3d(false);
   if (opener) { opened3d = opener; }
   // One clash is easier to read without the heat: its red looks like the red of an element.
   if (r && heatOn) { heat3d(false); }
@@ -79,19 +113,23 @@ function show3d(r, opener) {
     charts();
     sticky();
   }
-  $('m_name').textContent = r ? r.n : '3D model';
-  var who = $('m_who');
-  who.textContent = '';
   if (r) {
+    $('m_name').textContent = r.n;
+    var who = $('m_who');
+    who.textContent = '';
     who.appendChild(sideDot('#e1233c', r.g1 ? 'Element deleted' : (r.i1 || 'Item 1') + (r.e1 ? '  id ' + r.e1 : '') + (r.m[0] < 0 && !r.g1 ? ' (no shape)' : '')));
     who.appendChild(sideDot('#28c846', r.g2 ? 'Element deleted' : (r.i2 || 'Item 2') + (r.e2 ? '  id ' + r.e2 : '') + (r.m[1] < 0 && !r.g2 ? ' (no shape)' : '')));
   }
-  var list = with3d(), at = r ? list.indexOf(r) : -1;
-  $('m_prev').disabled = at <= 0;
-  $('m_next').disabled = at >= list.length - 1;
-  $('m_back').disabled = !r;
-  mark3d();
-  if (scene) { scene.look(r); return; }
+  if (r) {
+    var list = with3d(), at = list.indexOf(r);
+    $('m_prev').disabled = at <= 0;
+    $('m_next').disabled = at >= list.length - 1;
+    $('m_back').disabled = false;
+    $('m_group').hidden = false;
+    $('m_group').textContent = 'Show all ' + num(shown.length);
+    mark3d();
+  } else { group3d(false); }
+  if (scene) { if (r || heatOn) { scene.look(r); } return; }
   if (starting) { return; }
   starting = true;
   $('m_say').textContent = 'Opening the 3D model\u2026';
@@ -99,16 +137,36 @@ function show3d(r, opener) {
     scene = viewer3d($('m_canvas'), glb);
     $('m_say').textContent = '';
     if (heatOn) { refresh3d(); }
-    scene.look(seen);
+    scene.rest(Number($('m_rest').value) / 100);
+    if (seen || heatOn) { scene.look(seen); } else { group3d(false); }
+    if (plainOn) { scene.plain(true); }
   }).catch(function (e) { $('m_say').textContent = 'The 3D model cannot be shown here: ' + (e && e.message ? e.message : e) + ' Try the newest Edge or Chrome.'; });
+}
+// The model alone, solid: no colours, no rings, no heat.
+var plainOn = false, restBefore = 12;
+function plain3d(on) {
+  if (on === plainOn) { return; }
+  plainOn = on;
+  if (on) { if (heatOn) { heat3d(false); } restBefore = $('m_rest').value; }
+  $('m_rest').value = on ? 100 : restBefore;
+  $('m_plain').textContent = on ? 'Show clashes' : 'Hide clashes';
+  $('m_plain').classList.toggle('on', on);
+  $('m_plain').setAttribute('aria-pressed', on ? 'true' : 'false');
+  if (scene) { scene.rest(Number($('m_rest').value) / 100); scene.plain(on); }
+}
+function heatButton() {
+  var b = $('heat_3d');
+  if (b) { b.textContent = heatOn ? 'Turn off heatmap in 3D' : 'Heatmap in 3D'; b.classList.toggle('on', heatOn); }
 }
 var heatOn = false;
 function heat3d(on, opener) {
   heatOn = on;
   $('m_heat').classList.toggle('on', on);
   $('m_heat').setAttribute('aria-pressed', on ? 'true' : 'false');
+  heatButton();
   if (on) { show3d(null, opener); }
   refresh3d();
+  if (!on && !seen && !$('m3').hidden) { group3d(true); }
 }
 // The heatmap in the building and the counts on its worst zones follow the filters.
 function refresh3d() {
@@ -188,7 +246,7 @@ function viewer3d(canvas, file) {
     'in vec3 a; uniform vec3 move, size; uniform mat4 view, lens; out vec3 at, place; void main(){ place = a * size + move; vec4 p = view * vec4(place, 1.0); at = p.xyz; gl_Position = lens * p; }',
     'in vec3 at, place; uniform vec4 color, near; uniform highp sampler3D heat; uniform vec3 low, wide; uniform vec2 hot; out vec4 o; vec3 ramp(float t){ vec3 a = vec3(0.97, 0.86, 0.48), b = vec3(0.95, 0.64, 0.23), c = vec3(0.89, 0.34, 0.18), d = vec3(0.74, 0.05, 0.16); return t < 0.33 ? mix(a, b, t * 3.0) : t < 0.66 ? mix(b, c, t * 3.0 - 1.0) : mix(c, d, clamp(t * 3.0 - 2.0, 0.0, 1.0)); } void main(){ vec3 n = normalize(cross(dFdx(at), dFdy(at))); float l = 0.45 + 0.55 * abs(dot(n, normalize(vec3(0.25, 0.45, 1.0)))); float far = near.w * smoothstep(5.0, 16.0, distance(place, near.xyz)); o = vec4(color.rgb * l, color.a * (1.0 - 0.8 * far)); if (hot.y > 0.0) { float h = texture(heat, (place - low) / wide).r; if (h < hot.x || h >= hot.y) { discard; } o = vec4(ramp((h - 0.1) / 0.8) * (0.7 + 0.3 * l), smoothstep(0.04, 0.62, h) * 0.9 + 0.02); } }');
   var spot = program(
-    'in vec3 a; uniform vec3 move; uniform mat4 view, lens; void main(){ gl_Position = lens * view * vec4(move + a * 0.0, 1.0); gl_PointSize = 26.0; }',
+    'in vec3 a; uniform float dot; uniform mat4 view, lens; void main(){ gl_Position = lens * view * vec4(a, 1.0); gl_PointSize = dot; }',
     'out vec4 o; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0 || d < 0.62) { discard; } o = vec4(1.0, 0.78, 0.1, 1.0); }');
 
   var bin = gl.createBuffer(), ind = gl.createBuffer();
@@ -245,12 +303,23 @@ function viewer3d(canvas, file) {
     }
     ask();
   }
+  // The clash points that get a ring.
+  var ringArray = gl.createVertexArray(), ringBuffer = gl.createBuffer(), rings = 0;
+  gl.bindVertexArray(ringArray);
+  gl.bindBuffer(gl.ARRAY_BUFFER, ringBuffer);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  function ring3(points) {
+    rings = points.length;
+    gl.bindBuffer(gl.ARRAY_BUFFER, ringBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([].concat.apply([], points)), gl.STATIC_DRAW);
+  }
   gl.bindVertexArray(null);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ind);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, body, gl.STATIC_DRAW);
   var whole = Math.max(1, Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2);
 
-  var camera = { x: 0, y: 0, z: 0, away: whole * 2.4, turn: -0.75, tilt: 0.55 }, row = null, point = null, rest = 0.12, asked = false, moving = 0;
+  var camera = { x: 0, y: 0, z: 0, away: whole * 2.4, turn: -0.75, tilt: 0.55 }, row = null, point = null, reds = new Set(), greens = new Set(), rest = 0.12, plain = false, asked = false, moving = 0;
   function middle() { return [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2]; }
   function ask() { if (!asked) { asked = true; requestAnimationFrame(paint); } }
 
@@ -286,12 +355,13 @@ function viewer3d(canvas, file) {
       gl.bindVertexArray(p.vao);
       gl.drawElements(gl.TRIANGLES, p.count, p.kind, p.from);
     }
-    var one = row && row.m[0] >= 0 ? parts[row.m[0]] : null, two = row && row.m[1] >= 0 ? parts[row.m[1]] : null;
+    var lit = !heated && !plain && reds.size + greens.size > 0;
     function pair3(alpha) {
-      if (one) { draw3(one, 0.95, 0.17, 0.26, alpha); }
-      if (two && two !== one) { draw3(two, 0.17, 0.82, 0.3, alpha); }
+      if (!lit) { return; }
+      reds.forEach(function (p) { draw3(p, 0.95, 0.17, 0.26, alpha); });
+      greens.forEach(function (p) { draw3(p, 0.17, 0.82, 0.3, alpha); });
     }
-    var grey = light ? 0.45 : 0.75, others = row || heated ? rest : Math.max(rest, 0.35);
+    var grey = light ? 0.45 : 0.75, others = lit || heated || plain ? rest : Math.max(rest, 0.35);
     var clear = others < 0.985;
     gl.disable(gl.BLEND);
     gl.depthMask(true);
@@ -299,9 +369,9 @@ function viewer3d(canvas, file) {
     if (!clear) { pair3(1); }
     if (others > 0.005) {
       // Far from the clash the rest is fainter still.
-      if (point && clear && !heated) { gl.uniform4f(solid.near, point[0], point[1], point[2], 1); } else { gl.uniform4f(solid.near, 0, 0, 0, 0); }
+      if (point && clear && !heated && !plain) { gl.uniform4f(solid.near, point[0], point[1], point[2], 1); } else { gl.uniform4f(solid.near, 0, 0, 0, 0); }
       if (clear) { gl.enable(gl.BLEND); gl.depthMask(false); }
-      parts.forEach(function (p) { if (p !== one && p !== two) { draw3(p, grey, grey, grey * 1.04, heated && clear ? others * 0.4 : others); } });
+      parts.forEach(function (p) { if (!lit || !reds.has(p) && !greens.has(p)) { draw3(p, grey, grey, grey * 1.04, heated && clear ? others * 0.4 : others); } });
       if (heated) {
         // The hotter the later: a bad zone shines through what is in front of it.
         gl.uniform3fv(solid.low, low);
@@ -322,15 +392,15 @@ function viewer3d(canvas, file) {
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     gl.depthFunc(gl.GREATER);
-    pair3(0.28);
-    if (point) {
+    pair3(row ? 0.28 : 0.14);
+    if (rings && !heated && !plain) {
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(spot.id);
       gl.uniformMatrix4fv(spot.view, false, view);
       gl.uniformMatrix4fv(spot.lens, false, lens);
-      gl.uniform3fv(spot.move, point);
-      gl.bindVertexArray(parts[0].vao);
-      gl.drawArrays(gl.POINTS, 0, 1);
+      gl.uniform1f(spot.dot, (rings === 1 ? 26 : rings <= 300 ? 13 : 8) * ratio / (ratio > 1 ? 1.4 : 1));
+      gl.bindVertexArray(ringArray);
+      gl.drawArrays(gl.POINTS, 0, rings);
     }
     gl.depthMask(true);
     gl.bindVertexArray(null);
@@ -359,9 +429,33 @@ function viewer3d(canvas, file) {
     })();
   }
   function all3() { var m = middle(); go({ x: m[0], y: m[1], z: m[2], away: whole * 2.4, turn: -0.75, tilt: 0.55 }); }
+  // An element that is item 1 here and item 2 there is red.
+  function light3(list) {
+    reds = new Set();
+    greens = new Set();
+    list.forEach(function (r) { if (r.m[0] >= 0) { reds.add(parts[r.m[0]]); } });
+    list.forEach(function (r) { if (r.m[1] >= 0 && !reds.has(parts[r.m[1]])) { greens.add(parts[r.m[1]]); } });
+    ring3(list.filter(function (r) { return r.at; }).map(function (r) { return r.at; }));
+    ask();
+  }
+  // Many clashes at once, the camera so far away that all their places are seen.
+  function group(list, still) {
+    row = null;
+    point = null;
+    light3(list);
+    if (still) { return; }
+    if (!list.length) { all3(); return; }
+    var a = [1e9, 1e9, 1e9], b = [-1e9, -1e9, -1e9];
+    list.forEach(function (r) {
+      var at = r.at || parts[r.m[0] >= 0 ? r.m[0] : r.m[1]].move;
+      for (var k = 0; k < 3; k++) { a[k] = Math.min(a[k], at[k]); b[k] = Math.max(b[k], at[k]); }
+    });
+    go({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, z: (a[2] + b[2]) / 2, away: Math.min(whole * 2.4, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * 1.3 + 5), turn: -0.75, tilt: 0.55 });
+  }
   function look(r) {
     row = r || null;
     point = r && r.at ? r.at : null;
+    light3(r ? [r] : []);
     if (!r) { all3(); return; }
     var own = r.m.filter(function (i) { return i >= 0; }).map(function (i) { return parts[i]; }), at = point || own[0].move;
     var small = Math.min.apply(null, own.map(function (p) { return Math.hypot(p.size[0], p.size[1], p.size[2]); }));
@@ -405,7 +499,7 @@ function viewer3d(canvas, file) {
   });
   canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); $('m_say').textContent = 'The 3D view stopped (graphics memory). Open the report again.'; });
   new ResizeObserver(ask).observe(canvas);
-  return { look: look, whole: all3, heat: heat, fly: function (at, away) { row = null; point = null; go({ x: at[0], y: at[1], z: at[2], away: away, turn: -0.75, tilt: 0.6 }); }, paint: ask, rest: function (v) { rest = v; ask(); }, count: parts.length };
+  return { look: look, group: group, plain: function (on) { plain = on; ask(); }, whole: all3, heat: heat, fly: function (at, away) { row = null; point = null; go({ x: at[0], y: at[1], z: at[2], away: away, turn: -0.75, tilt: 0.6 }); }, paint: ask, rest: function (v) { rest = v; ask(); }, count: parts.length };
 }
 
 $('model3d').hidden = !has3d;
@@ -413,6 +507,8 @@ $('model3d').addEventListener('click', function () { if ($('m3').hidden) { show3
 $('m_close').addEventListener('click', hide3d);
 $('m_all').addEventListener('click', function () { if (scene) { scene.whole(); } });
 $('m_heat').addEventListener('click', function () { if (heatOn) { heat3d(false); } else { heat3d(true); } });
+$('m_plain').addEventListener('click', function () { plain3d(!plainOn); });
+$('m_group').addEventListener('click', function () { seen = null; group3d(false); });
 $('m_back').addEventListener('click', function () { if (scene) { scene.look(seen); } });
 $('m_rest').addEventListener('input', function () { if (scene) { scene.rest(Number($('m_rest').value) / 100); } });
 $('m_big').addEventListener('click', function () {

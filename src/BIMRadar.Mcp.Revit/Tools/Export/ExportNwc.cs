@@ -6,6 +6,7 @@ using BIMRadar.Mcp.Revit.Dispatch;
 using BIMRadar.Mcp.Revit.Tools.Read;
 using BIMRadar.Mcp.Revit.Tools.Write;
 using BIMRadar.Mcp.Shared;
+using BIMRadar.Mcp.Shared.Matrix;
 
 namespace BIMRadar.Mcp.Revit.Tools.ExportTools
 {
@@ -27,6 +28,9 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
             internal NavisworksCoordinates Coordinates;
             internal bool Rooms;
             internal bool Levels;
+            internal bool RoomAttribute, Parts, Urls, MissingMaterials, Lights, CadFormats;
+            internal NavisworksParameters Parameters;
+            internal double Faceting;
         }
 
         public override string Name { get { return "export_nwc"; } }
@@ -74,7 +78,20 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
                     }
                 },
                 { "room_geometry", Schema.Bool("Export room geometry (default false).", false) },
-                { "divide_by_level", Schema.Bool("Divide the file into levels in the selection tree (default true).", true) }
+                { "divide_by_level", Schema.Bool("Divide the file into levels in the selection tree (default true).", true) },
+                { "room_attribute", Schema.Bool("Write the room as an attribute of the elements in it (default true).", true) },
+                { "parts", Schema.Bool("Export construction parts instead of the elements they were made from (default false).", false) },
+                { "urls", Schema.Bool("Export URLs (default true).", true) },
+                { "missing_materials", Schema.Bool("Try to find missing materials (default true).", true) },
+                { "lights", Schema.Bool("Convert lights (default false).", false) },
+                { "cad_formats", Schema.Bool("Convert linked CAD formats (default true).", true) },
+                { "parameters", new Dictionary<string, object>
+                    {
+                        { "type", "string" }, { "enum", new List<object> { "all", "elements", "none" } }, { "default", "all" },
+                        { "description", "Which Revit parameters go into the file." }
+                    }
+                },
+                { "faceting_factor", new Dictionary<string, object> { { "type", "number" }, { "default", 1 }, { "minimum", 0.1 }, { "maximum", 10 }, { "description", "Smoothness of curved surfaces; higher is smoother and larger (default 1)." } } }
             };
         }
 
@@ -92,8 +109,19 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
                 ElementIds = Arg.Flag(args, "element_ids", true),
                 Properties = Arg.Flag(args, "convert_properties", true),
                 Rooms = Arg.Flag(args, "room_geometry", false),
-                Levels = Arg.Flag(args, "divide_by_level", true)
+                Levels = Arg.Flag(args, "divide_by_level", true),
+                RoomAttribute = Arg.Flag(args, "room_attribute", true),
+                Parts = Arg.Flag(args, "parts", false),
+                Urls = Arg.Flag(args, "urls", true),
+                MissingMaterials = Arg.Flag(args, "missing_materials", true),
+                Lights = Arg.Flag(args, "lights", false),
+                CadFormats = Arg.Flag(args, "cad_formats", true)
             };
+            var given = NwcSettings.FromJson(args);
+            st.Faceting = given.Faceting;
+            string parameters = Arg.Text(args, "parameters", false) ?? "all";
+            if (parameters != "all" && parameters != "elements" && parameters != "none") { throw new RpcException(ErrorCodes.InvalidParams, "'parameters' must be all, elements or none."); }
+            st.Parameters = parameters == "all" ? NavisworksParameters.All : parameters == "elements" ? NavisworksParameters.Elements : NavisworksParameters.None;
             var job = new ExportJob { State = st, FilePattern = "*.nwc", SingleFile = true };
 
             string name = Arg.Text(args, "file_name", false) ?? doc.Title;
@@ -146,6 +174,9 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
             job.Info["convertProperties"] = st.Properties;
             job.Info["roomGeometry"] = st.Rooms;
             job.Info["divideByLevel"] = st.Levels;
+            job.Info["parameters"] = parameters;
+            job.Info["facetingFactor"] = st.Faceting;
+            job.Info["parts"] = st.Parts;
             return job;
         }
 
@@ -168,6 +199,14 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
                 options.Coordinates = st.Coordinates;
                 options.ExportRoomGeometry = st.Rooms;
                 options.DivideFileIntoLevels = st.Levels;
+                options.ExportRoomAsAttribute = st.RoomAttribute;
+                options.ExportParts = st.Parts;
+                options.ExportUrls = st.Urls;
+                options.FindMissingMaterials = st.MissingMaterials;
+                options.ConvertLights = st.Lights;
+                options.ConvertLinkedCADFormats = st.CadFormats;
+                options.Parameters = st.Parameters;
+                options.FacetingFactor = st.Faceting;
                 doc.Export(folder, st.FileBase, options);
                 return true;   // the NWC export reports nothing; the base class checks the file
             }

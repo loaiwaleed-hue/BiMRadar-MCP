@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -39,6 +40,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             internal string Target;
             internal long? ViewId;
             internal bool Links;
+            internal NwcSettings Settings;
         }
 
         internal sealed class RevitLog : ILog
@@ -104,7 +106,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     recent.NwcConfirmed = target;
                     Save(recent, key);
                 }
-                var job = new Job { Document = doc, Target = target, Links = recent.NwcLinks && LinkCount(doc) > 0 };
+                var job = new Job { Document = doc, Target = target, Links = recent.NwcLinks && LinkCount(doc) > 0, Settings = recent.Nwc };
                 if (recent.NwcView != null) { job.ViewId = ElementResolver.ValueOf(View(doc, recent.NwcView).Id); }
                 return job;
             }
@@ -136,7 +138,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             {
                 result = NwcReplace.Run(new NwcFiles(), job.Target, folder =>
                 {
-                    var reply = (Dictionary<string, object>)ToolRegistry.Find("export_nwc").Run(app, NwcRules.ExportArguments(folder, job.Target, job.ViewId, job.Links));
+                    var reply = (Dictionary<string, object>)ToolRegistry.Find("export_nwc").Run(app, NwcRules.ExportArguments(folder, job.Target, job.ViewId, job.Links, job.Settings));
                     return (string)reply["path"];
                 }, Guid.NewGuid().ToString("N").Substring(0, 8));
             }
@@ -201,23 +203,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             public override string ToString() { return View == null ? "Whole model" : "3D view: " + View.Name; }
         }
 
-        /// <summary>The NWC file, then what to export. False when cancelled. Changes <paramref name="recent"/> and saves it.</summary>
+        /// <summary>The NWC file, what to export and how: one window. False when cancelled. Changes <paramref name="recent"/> and saves it.</summary>
         private static bool Choose(Document doc, IntPtr owner, MatrixRecent recent)
         {
-            var dialog = new Microsoft.Win32.SaveFileDialog
-            {
-                Title = "NWC file to export over (an existing one, or a new name)", Filter = "Navisworks cache (*.nwc)|*.nwc", DefaultExt = ".nwc",
-                OverwritePrompt = false, // asked by us, once, with the date
-                FileName = ExportPlanner.SanitizeFileName(doc.Title, "model") + ".nwc"
-            };
-            if (recent.NwcFile != null && Directory.Exists(Path.GetDirectoryName(recent.NwcFile)))
-            {
-                dialog.InitialDirectory = Path.GetDirectoryName(recent.NwcFile);
-                dialog.FileName = Path.GetFileName(recent.NwcFile);
-            }
-            if (dialog.ShowDialog() != true) { return false; }
+            string target = recent.NwcFile != null && Directory.Exists(Path.GetDirectoryName(recent.NwcFile)) ? recent.NwcFile : null;
+            // Nothing chosen before: the file first, there is nothing to set without it.
+            if (target == null && (target = PickFile(doc, recent.NwcFile)) == null) { return false; }
 
-            var list = new ComboBox { Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 8, 0, 12), MaxDropDownHeight = 420 };
+            var list = new ComboBox { Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 4, 0, 8), MaxDropDownHeight = 420 };
             list.Items.Add(new ViewItem());
             foreach (View3D v in new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>().Where(v => !v.IsTemplate).OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase))
             {
@@ -229,9 +222,59 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             if (start < 0 && recent.NwcFile == null) { start = items.FindIndex(i => i.View != null && i.View.Name.IndexOf("navis", StringComparison.OrdinalIgnoreCase) >= 0); }
             list.SelectedIndex = Math.Max(0, start);
 
-            var window = new Window { Width = 420, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize };
-            UiTheme.StyleWindow(window, owner, "What to export");
-            Button ok = UiTheme.MakeButton("OK", true, 90);
+            var window = new Window { Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize };
+            UiTheme.StyleWindow(window, owner, "NWC settings");
+
+            var path = new TextBlock { Text = target, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            Button other = UiTheme.MakeButton("Change\u2026", false, 80);
+            other.Click += (s, e) =>
+            {
+                try
+                {
+                    string picked = PickFile(doc, target);
+                    if (picked != null) { path.Text = target = picked; }
+                }
+                catch (Exception ex) { Report(ex); }
+            };
+            var file = new DockPanel { Margin = new Thickness(0, 4, 0, 10) };
+            DockPanel.SetDock(other, Dock.Right);
+            file.Children.Add(other);
+            file.Children.Add(path);
+
+            NwcSettings saved = recent.Nwc;
+            CheckBox shared = Box("Shared coordinates (off: internal)", saved.SharedCoordinates);
+            CheckBox properties = Box("Convert element properties", saved.ConvertProperties);
+            CheckBox levels = Box("Divide the file into levels", saved.DivideByLevel);
+            CheckBox roomGeometry = Box("Export room geometry", saved.RoomGeometry);
+            CheckBox roomAttribute = Box("Room as an attribute of its elements", saved.RoomAsAttribute);
+            CheckBox parts = Box("Export construction parts", saved.Parts);
+            CheckBox urls = Box("Export URLs", saved.Urls);
+            CheckBox materials = Box("Find missing materials", saved.MissingMaterials);
+            CheckBox lights = Box("Convert lights", saved.Lights);
+            CheckBox cad = Box("Convert linked CAD formats", saved.CadFormats);
+            CheckBox links = LinksBox(doc);
+
+            var parameters = new ComboBox { Width = 200, Padding = new Thickness(6, 3, 6, 3) };
+            foreach (string name in new[] { "All", "Elements", "None" }) { parameters.Items.Add(name); }
+            parameters.SelectedIndex = saved.Parameters == "none" ? 2 : saved.Parameters == "elements" ? 1 : 0;
+            var faceting = UiTheme.MakeBox(false, false);
+            faceting.Width = 80;
+            faceting.Text = saved.Faceting.ToString(CultureInfo.CurrentCulture);
+            faceting.ToolTip = "0.1 to 10. Higher: curved surfaces are smoother and the file is larger.";
+
+            var all = new StackPanel { Margin = new Thickness(14) };
+            all.Children.Add(UiTheme.Label("NWC file"));
+            all.Children.Add(file);
+            all.Children.Add(UiTheme.Label("What to export"));
+            all.Children.Add(list);
+            var boxes = new[] { shared, properties, levels, roomGeometry, roomAttribute, parts, urls, materials, lights, cad };
+            foreach (CheckBox box in boxes) { all.Children.Add(box); }
+            if (links != null) { all.Children.Add(links); }
+            all.Children.Add(Row("Parameters", parameters));
+            all.Children.Add(Row("Faceting factor", faceting));
+            all.Children.Add(new TextBlock { Text = "Saved for this model and used by every 'Update Navisworks'. Element ids are always written.", TextWrapping = TextWrapping.Wrap, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 10) });
+
+            Button ok = UiTheme.MakeButton("Save", true, 90);
             ok.IsDefault = true;
             ok.Click += (s, e) => window.DialogResult = true;
             Button cancel = UiTheme.MakeButton("Cancel", false, 90);
@@ -239,22 +282,53 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             var buttons = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
             buttons.Children.Add(ok);
             buttons.Children.Add(cancel);
-            var all = new StackPanel { Margin = new Thickness(14) };
-            all.Children.Add(UiTheme.Label("What to export into " + Path.GetFileName(dialog.FileName)));
-            all.Children.Add(list);
-            CheckBox links = LinksBox(doc);
-            if (links != null) { all.Children.Add(links); }
             all.Children.Add(buttons);
             window.Content = all;
             if (window.ShowDialog() != true) { return false; }
 
             View3D view = ((ViewItem)list.SelectedItem).View;
             if (links != null) { recent.NwcLinks = links.IsChecked == true; }
-            recent.NwcFile = Path.GetFullPath(dialog.FileName);
+            double factor;
+            if (!double.TryParse(faceting.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out factor)) { factor = saved.Faceting; }
+            recent.Nwc = new NwcSettings
+            {
+                SharedCoordinates = shared.IsChecked == true, ConvertProperties = properties.IsChecked == true, DivideByLevel = levels.IsChecked == true,
+                RoomGeometry = roomGeometry.IsChecked == true, RoomAsAttribute = roomAttribute.IsChecked == true, Parts = parts.IsChecked == true,
+                Urls = urls.IsChecked == true, MissingMaterials = materials.IsChecked == true, Lights = lights.IsChecked == true, CadFormats = cad.IsChecked == true,
+                Parameters = new[] { "all", "elements", "none" }[Math.Max(0, parameters.SelectedIndex)], Faceting = NwcSettings.Clamp(factor)
+            };
+            recent.NwcFile = target;
             recent.NwcView = view == null ? null : view.UniqueId;
             recent.NwcViewName = view == null ? null : view.Name;
             Save(recent, KeyOf(doc));
             return true;
+        }
+
+        /// <summary>Null when cancelled.</summary>
+        private static string PickFile(Document doc, string before)
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "NWC file to export over (an existing one, or a new name)", Filter = "Navisworks cache (*.nwc)|*.nwc", DefaultExt = ".nwc",
+                OverwritePrompt = false, // asked by us, once, with the date
+                FileName = ExportPlanner.SanitizeFileName(doc.Title, "model") + ".nwc"
+            };
+            if (before != null && Directory.Exists(Path.GetDirectoryName(before)))
+            {
+                dialog.InitialDirectory = Path.GetDirectoryName(before);
+                dialog.FileName = Path.GetFileName(before);
+            }
+            return dialog.ShowDialog() == true ? Path.GetFullPath(dialog.FileName) : null;
+        }
+
+        private static CheckBox Box(string text, bool on) { return new CheckBox { Content = text, IsChecked = on, Margin = new Thickness(0, 0, 0, 5) }; }
+
+        private static DockPanel Row(string label, FrameworkElement control)
+        {
+            var row = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 4, 0, 0) };
+            row.Children.Add(new TextBlock { Text = label, Width = 130, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(control);
+            return row;
         }
 
         // ------------------------------------------------------------------ Navisworks

@@ -141,7 +141,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             Button send = MakeButton("Update Navisworks", update);
             send.Padding = new Thickness(10, 3, 10, 3);
             send.ToolTip = "Export the NWC again over the same file and load it in the open Navisworks";
-            Button other = MakeButton("NWC file\u2026", change);
+            Button other = MakeButton("NWC settings\u2026", change);
             other.Padding = new Thickness(10, 3, 10, 3);
             other.Margin = new Thickness(8, 0, 0, 0);
             other.ToolTip = "Choose another NWC file or 3D view";
@@ -485,7 +485,7 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                 more.Children.Add(Text("Deepest overlap: " + c.Depth, 12, Muted, false));
                 more.Children.Add(Text("Status: " + c.Status, 12, Muted, false));
                 more.Children.Add(Text("Assigned to: " + c.Assigned, 12, Muted, false));
-                if (card.OtherFiles.Count > 0) { more.Children.Add(Text("The other side is in " + string.Join(", ", card.OtherFiles.Take(3)) + " and stays grey here.", 12, Muted, false)); }
+                if (card.OtherFiles.Count > 0) { more.Children.Add(OtherFile(card)); }
                 more.Children.Add(AnswerBox(card));
                 body.Children.Add(more);
             }
@@ -497,6 +497,17 @@ namespace BIMRadar.Mcp.Revit.ClashUi
             };
             border.MouseLeftButtonUp += (s, e) => Safe(() => Select(card));
             return border;
+        }
+
+        /// <summary>Which file the other element is in, so that it cannot be missed.</summary>
+        private Border OtherFile(ModelCard card)
+        {
+            string what = card.Ids(false).Count == 0 ? "Item 2 (green) is" : card.Ids(true).Count == 0 ? "Item 1 (red) is" : "The other side is";
+            var lines = new StackPanel();
+            lines.Children.Add(Text("\u26A0 " + what.ToUpperInvariant() + " IN ANOTHER FILE", 11, Warning, true));
+            foreach (string name in card.OtherFiles.Take(3)) { lines.Children.Add(Text(name, 14, Ink, true)); }
+            lines.Children.Add(Text("It is not in this model, so it cannot be selected here.", 11, Muted, false));
+            return new Border { BorderBrush = Warning, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(4), Padding = new Thickness(8), Margin = new Thickness(0, 8, 0, 4), Child = lines };
         }
 
         /// <summary>One item; a click selects it in the model.</summary>

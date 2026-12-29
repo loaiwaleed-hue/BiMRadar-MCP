@@ -26,6 +26,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
         public string NwcConfirmed;
         /// <summary>Linked Revit models go into the NWC too.</summary>
         public bool NwcLinks;
+        public NwcSettings Nwc = new NwcSettings();
 
         private const int MaxModels = 200;
 
@@ -59,6 +60,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
             r.NwcViewName = get("nwcViewName") as string;
             r.NwcConfirmed = get("nwcConfirmed") as string;
             r.NwcLinks = true.Equals(get("nwcLinks"));
+            r.Nwc = NwcSettings.FromJson(get("nwcSettings"));
             return r;
         }
 
@@ -77,7 +79,7 @@ namespace BIMRadar.Mcp.Shared.Matrix
         {
             Write(path, model, new Dictionary<string, object>
             {
-                { "nwc", NwcFile }, { "nwcView", NwcView }, { "nwcViewName", NwcViewName }, { "nwcConfirmed", NwcConfirmed }, { "nwcLinks", NwcLinks }
+                { "nwc", NwcFile }, { "nwcView", NwcView }, { "nwcViewName", NwcViewName }, { "nwcConfirmed", NwcConfirmed }, { "nwcLinks", NwcLinks }, { "nwcSettings", Nwc.ToJson() }
             });
         }
 

@@ -14,6 +14,7 @@ namespace BIMRadar.Mcp.Server.Tests
             public string Title;
             public bool Zoom = true;                 // the add-in's select_elements knows "zoom"
             public RpcException SelectError;
+            public int ViewMissing = -1;
             public RpcException ViewError;
             public readonly List<Dictionary<string, object>> Views = new List<Dictionary<string, object>>();
             public RpcException ProjectError;
@@ -57,7 +58,7 @@ namespace BIMRadar.Mcp.Server.Tests
                     case "show_clash_view":
                         Views.Add(args);
                         if (ViewError != null) { throw ViewError; }
-                        return D("applied", true);
+                        return ViewMissing < 0 ? D("applied", true) : D("applied", true, "missing", (long)ViewMissing);
                     default: throw new RpcException(ErrorCodes.MethodNotFound, "no " + tool);
                 }
             }
@@ -137,12 +138,23 @@ namespace BIMRadar.Mcp.Server.Tests
                 Has(o, "Showing 2 of 3 elements in Revit ('ARC').");
                 Dictionary<string, object> view = arc.Views.Single();
                 Equal(WallUid, ((List<object>)view["item1"]).Single(), "red");
-                Equal(102L, ((List<object>)view["item2"]).Single(), "green, by the id that was found");
+                Equal("102,555", string.Join(",", (List<object>)view["item2"]), "green, by the id that was found, and one that Revit may find by its place");
                 Equal(false, view["dry_run"], "done, not previewed");
                 Equal(3, ((List<object>)view["min_mm"]).Count, "box");
                 True(arc.Selects.All(x => !x.ContainsKey("zoom")), "no zoom before the view opens");
                 True(!o.Message.Contains("did not zoom"), o.Message);
 
+                // Ids of types: nothing to select, but the view finds the pieces.
+                arc.ViewMissing = 0;
+                o = p.Run(Ask(Target("ARC.rvt", 700), Target("ARC.rvt", 701)));
+                Has(o, "Showing 2 of 2 elements in Revit ('ARC').");
+                True(!o.Message.Contains("not found"), o.Message);
+                arc.ViewMissing = -1;
+
+                arc.ViewError = new RpcException(ErrorCodes.ToolFailed, "None of the clashing elements exist in the active document.");
+                o = p.Run(Ask(Target("ARC.rvt", 700)));
+                Has(o, "Nothing was selected.");
+                Has(o, "1 element not found in 'ARC'");
                 arc.ViewError = new RpcException(ErrorCodes.Disabled, "switched off");
                 arc.Selects.Clear();
                 o = p.Run(request);

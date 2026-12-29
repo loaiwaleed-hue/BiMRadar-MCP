@@ -12,11 +12,12 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
 {
     /// <summary>
     /// The elements of this model that Navisworks means. Pieces that Revit draws from a type, such as the balusters of a
-    /// railing, carry the id of the TYPE in the NWC (seen live, 2026-12-28): then the element at the clash is looked up.
+    /// railing, carry the id of the TYPE in the NWC (seen live, 2026-12-28): then the element at the clash is looked up. The mullions of
+    /// a curtain wall even carry a hidden type per length that no element has; then the name decides.
     /// </summary>
     internal static class ClashElements
     {
-        private const double NearMm = 100;
+        private const double NearMm = 100, ByNameMm = 3000;
 
         /// <summary>The box around the clash points in internal coordinates (feet), read in two ways, best first.</summary>
         internal static List<double[]> Points(Document doc, double[] min, double[] max)
@@ -62,6 +63,11 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 var near = new BoundingBoxIntersectsFilter(new Outline(new XYZ(box[0], box[1], box[2]), new XYZ(box[3], box[4], box[5])));
                 var all = new FilteredElementCollector(doc).WhereElementIsNotElementType().WherePasses(near);
                 List<Element> found = baluster ? all.OfClass(typeof(Railing)).ToList() : all.Where(e => e.GetTypeId() == type.Id).ToList();
+                // Only close to the clash: over a larger box, equal names would mark elements that do not clash.
+                if (found.Count == 0 && !baluster && type.Category != null && Enumerable.Range(0, 3).All(k => p[k + 3] - p[k] <= ShowClashView.Feet(ByNameMm)))
+                {
+                    found = all.Where(e => e.Category != null && e.Category.Id == type.Category.Id && e.Name == type.Name).ToList();
+                }
                 if (found.Count > 0) { return found; }
             }
             return new List<Element>();

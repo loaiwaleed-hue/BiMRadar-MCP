@@ -10,14 +10,16 @@ using Application = Autodesk.Navisworks.Api.Application;
 namespace BIMRadar.Mcp.Navisworks.Viewer
 {
     /// <summary>
-    /// The pictures of the clash report: item 1 red, item 2 green, the rest grey and see-through, zoomed to the two.
+    /// The pictures of the clash report: item 1 red, item 2 green, the rest grey and see-through, close to the clash point.
     /// Only temporary colours. The user's view and selection are put back by <see cref="End"/>. The image is asked for
     /// by name, so that a host without it gives a report without pictures. Main thread only.
     /// </summary>
     internal sealed class NavisCamera : IPictureCamera<ModelItem>
     {
-        private const int Width = 480, Height = 300;
-        private const long Quality = 70L;
+        private const int Width = 1120, Height = 700;
+        private const long Quality = 80L;
+        /// <summary>Half of what the picture shows around the clash, in metres.</summary>
+        private const double Near = 1.2, Far = 5;
 
         private readonly Document _doc;
         private readonly Func<bool> _sameDocument;
@@ -42,7 +44,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             NavisFocus.Grey(_doc, NavisFocus.Collection(_model.Roots));
         }
 
-        public byte[] Take(ModelItem first, ModelItem second)
+        public byte[] Take(ModelItem first, ModelItem second, double[] point)
         {
             var red = new List<ModelItem>();
             var green = new List<ModelItem>();
@@ -54,7 +56,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             if (_previous != null) { NavisFocus.Grey(_doc, _previous); }
             _previous = NavisFocus.Collection(shown); // set first: a failure half way is greyed next time
             NavisFocus.Highlight(_doc, NavisFocus.Collection(red), NavisFocus.Collection(green));
-            NavisFocus.Focus(_doc, _model, shown);
+            if (point == null || !Close(first, second, point)) { NavisFocus.Focus(_doc, _model, shown); }
             _model.Select(new List<ModelItem>()); // the selection colour would hide the red and green
 
             Type type = typeof(Application).Assembly.GetType("Autodesk.Navisworks.Api.ImageGenerationStyle", true);
@@ -63,6 +65,29 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             var bitmap = image as Image;
             if (bitmap == null) { throw new InvalidOperationException("GenerateImage gave no picture."); }
             using (bitmap) { return Jpeg(bitmap); }
+        }
+
+        /// <summary>The clash point in the middle, as near as the smaller element allows. False when it cannot be done.</summary>
+        private bool Close(ModelItem first, ModelItem second, double[] point)
+        {
+            double? mm = LengthUnits.ToMillimetres(_doc.Units.ToString());
+            if (!mm.HasValue) { return false; }
+            double metre = 1000 / mm.Value, one = Size(first), two = Size(second);
+            // A slab or a ceiling hides what it clashes with: then it is a little see-through itself.
+            if (first != null && second != null && Math.Max(one, two) > 4 * Math.Min(one, two))
+            {
+                NavisFocus.Transparent(_doc, NavisFocus.Collection(new[] { one > two ? first : second }), 0.4);
+            }
+            double small = first == null ? two : second == null ? one : Math.Min(one, two);
+            double half = Math.Max(Near * metre, Math.Min(Far * metre, small * 0.6));
+            return NavisFocus.At(_doc, point[0] * metre, point[1] * metre, point[2] * metre, half);
+        }
+
+        /// <summary>The diagonal of the box around the item.</summary>
+        private static double Size(ModelItem item)
+        {
+            double[] b = item == null ? null : new NavisShapes().Box(item);
+            return b == null ? 0 : Math.Sqrt((b[3] - b[0]) * (b[3] - b[0]) + (b[4] - b[1]) * (b[4] - b[1]) + (b[5] - b[2]) * (b[5] - b[2]));
         }
 
         private static byte[] Jpeg(Image image)

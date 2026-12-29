@@ -10,7 +10,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// <summary>Remembers the user's view and selection, and greys the model.</summary>
         void Begin();
         /// <summary>A JPEG of the two items (one can be null), item 1 red and item 2 green.</summary>
-        byte[] Take(T first, T second);
+        /// <param name="point">The clash point in metres in the document, or null.</param>
+        byte[] Take(T first, T second, double[] point);
         /// <summary>Puts the view, the selection and the colours back. Called even when Begin failed half way.</summary>
         void End();
     }
@@ -18,18 +19,20 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     /// <summary>
     /// The pictures of a report, one at a time so that the caller can give the main thread back between them. The most
     /// important clashes come first: by priority, then open ones, then the deepest. Clashes of the same two elements
-    /// share a picture. <see cref="Finish"/> (also by Dispose) must be called however it ends.
+    /// at the same place share a picture. <see cref="Finish"/> (also by Dispose) must be called however it ends.
     /// </summary>
     public sealed class ReportPictureRun<T> : IDisposable where T : class
     {
         public const int MaxPictures = 300;
         /// <summary>Of the text in the file, that is after base64.</summary>
-        public const long MaxBytes = 20L * 1024 * 1024;
+        public const long MaxBytes = 32L * 1024 * 1024;
         private const int FailuresInARow = 3;
+        private const double SamePlaceM = 3;
 
         private sealed class Job
         {
             internal T First, Second;
+            internal double[] Point;
             internal readonly List<ReportRow> Rows = new List<ReportRow>();
         }
 
@@ -59,10 +62,13 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 if (first == null && second == null) { continue; }
                 string pair = (row.Key1 == null && first != null) || (row.Key2 == null && second != null)
                     ? "row " + i.ToString(CultureInfo.InvariantCulture) : row.Key1 + "\n" + row.Key2;
+                // Two long elements can clash at several places: each place has its picture.
+                double[] point = ReportModelRun<T>.PointM(row);
+                if (point != null) { pair += "\n" + Math.Round(point[0] / SamePlaceM) + "|" + Math.Round(point[1] / SamePlaceM) + "|" + Math.Round(point[2] / SamePlaceM); }
                 Job job;
                 if (!jobs.TryGetValue(pair, out job))
                 {
-                    jobs[pair] = job = new Job { First = first, Second = second };
+                    jobs[pair] = job = new Job { First = first, Second = second, Point = point };
                     _jobs.Add(job);
                 }
                 job.Rows.Add(row);
@@ -100,7 +106,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             byte[] jpeg;
             try
             {
-                jpeg = _camera.Take(job.First, job.Second);
+                jpeg = _camera.Take(job.First, job.Second, job.Point);
                 if (jpeg == null || jpeg.Length < 3 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 || jpeg[2] != 0xFF)
                 {
                     throw new InvalidOperationException("Navisworks did not give a picture.");

@@ -63,6 +63,31 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             }
         }
 
+        private static bool _noFront;
+        private static int _lookedAt;
+
+        /// <summary>Whether the results of the window have the focus. Asked on a timer, so a missing window is looked for rarely.</summary>
+        internal static bool InFront()
+        {
+            if (_noFront) { return false; }
+            try
+            {
+                if (_results == null || _results.Target == null)
+                {
+                    if (_lookedAt != 0 && unchecked(Environment.TickCount - _lookedAt) < 5000) { return false; }
+                    _lookedAt = Environment.TickCount | 1;
+                }
+                object results = Results();
+                return results != null && true.Equals(HostMember.Get(results, "IsActive"));
+            }
+            catch (Exception ex)
+            {
+                _noFront = true;
+                Logger.Error("nw", "Seeing a click into Clash Detective does not work in this Navisworks: " + ex);
+                return false;
+            }
+        }
+
         /// <summary>The results list of the open window, or null.</summary>
         private static object Results()
         {

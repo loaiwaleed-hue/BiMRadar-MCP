@@ -38,7 +38,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
             internal ElementId Solid;
             internal readonly List<ElementId> First = new List<ElementId>();
             internal readonly List<ElementId> Second = new List<ElementId>();
-            internal int Ghost, Items;
+            internal int Ghost, Items, Missing;
             /// <summary>Other colours than red and green, by element.</summary>
             internal readonly Dictionary<long, Color> Own = new Dictionary<long, Color>();
             internal double[] Box; // feet, internal coordinates, with margin
@@ -104,6 +104,13 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 throw new RpcException(ErrorCodes.ToolFailed, "None of the clashing elements exist in the active document.");
             }
 
+            // Found by type and place, both sides can give the same elements: then the first is item 1, the others item 2.
+            if (state.First.Count > 1 && new HashSet<long>(state.First.Select(Ids.Of)).SetEquals(state.Second.Select(Ids.Of)))
+            {
+                state.Second.RemoveAll(id => id == state.First[0]);
+                state.First.RemoveRange(1, state.First.Count - 1);
+            }
+
             ReadColors(doc, args, state, points);
 
             double[] box = ClashBox.Choose(points, first, second, Feet(NearMm), Arg.Flag(args, "whole_box", false));
@@ -140,6 +147,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
                 BoundingBoxXYZ b = e.get_BoundingBox(null);
                 if (b != null) { boxes.Add(new[] { b.Min.X, b.Min.Y, b.Min.Z, b.Max.X, b.Max.Y, b.Max.Z }); }
             }
+            ((State)plan.State).Missing += missing;
             if (missing > 0) { plan.Warnings.Add(missing + " element(s) of " + key + " are not in this model."); }
             return boxes;
         }
@@ -254,7 +262,7 @@ namespace BIMRadar.Mcp.Revit.Tools.ViewTools
 
             return new Dictionary<string, object>
             {
-                { "viewId", Ids.Of(view.Id) }, { "view", view.Name }, { "created", created }, { "red", s.First.Count }, { "green", s.Second.Count }, { "solid", solid }
+                { "viewId", Ids.Of(view.Id) }, { "view", view.Name }, { "created", created }, { "red", s.First.Count }, { "green", s.Second.Count }, { "solid", solid }, { "missing", s.Missing }
             };
         }
 

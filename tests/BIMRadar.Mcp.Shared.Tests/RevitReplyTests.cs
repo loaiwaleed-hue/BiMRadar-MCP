@@ -161,16 +161,25 @@ namespace BIMRadar.Mcp.Shared.Tests
             Add("clash window: only another clash of the user counts, once it is the same twice", () =>
             {
                 var host = new BIMRadar.Mcp.Navisworks.Pure.HostSelection();
-                Equal(null, host.See("a"), "what was selected before");
-                Equal(null, host.See("b"), "just clicked");
-                Equal("b", host.See("b"), "stays");
-                Equal(null, host.See("b"), "once");
+                Equal(null, host.See("a", false), "what was selected before");
+                Equal(null, host.See("b", false), "just clicked");
+                Equal("b", host.See("b", false), "stays");
+                Equal(null, host.See("b", false), "once");
                 host.Own("c");
-                Equal(null, host.See("c"), "ours");
-                Equal(null, host.See(null), "nothing");
-                Equal(null, host.See(null), "nothing, twice");
-                Equal(null, host.See("c"), "back");
-                Equal("c", host.See("c"), "clicked again after nothing");
+                Equal(null, host.See("c", false), "ours");
+                Equal(null, host.See(null, false), "nothing");
+                Equal(null, host.See(null, false), "nothing, twice");
+                Equal(null, host.See("c", false), "back");
+                Equal("c", host.See("c", false), "clicked again after nothing");
+                Equal(null, host.See("c", true), "into the window");
+                Equal(null, host.See("c", true), "a moment later");
+                Equal("c", host.See("c", true), "the same clash is shown again");
+                Equal(null, host.See("c", true), "once");
+                Equal(null, host.See("c", false), "out");
+                Equal(null, host.See("c", true), "in");
+                host.Own("d");
+                Equal(null, host.See("d", true), "our own card came first");
+                Equal(null, host.See("d", true), "nothing more");
             });
 
             Add("answers: one file each, oldest first, unseen by the clash lists, replaced by a newer value, held while applied", () =>
@@ -332,8 +341,8 @@ namespace BIMRadar.Mcp.Shared.Tests
                     var links = new NavisLinks();
                     var window = new NavisLink { Path = @"C:\m\all.nwf", Pictures = knows };
                     links.Windows[1] = window;
-                    string why;
-                    Equal(@"C:\r\report.html", links.Sender().Report(@"C:\m\all.nwf", "t1", out why), "path");
+                    string why, other;
+                    Equal(@"C:\r\report.html", links.Sender().Report(@"C:\m\all.nwf", "t1", out why, out other), "path");
                     Equal(knows, window.ReportArgs.ContainsKey("pictures"), "argument");
                 }
             });
@@ -360,10 +369,13 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(!AnswerSender.SameDocument(@"C:\j\all.nwf", @"C:\k\all.nwf", "all.nwf") && !AnswerSender.SameDocument(@"C:\j\all.nwf", "", "all.nwf"), "never another file");
                 True(AnswerSender.SameDocument("Untitled", "", "untitled") && !AnswerSender.SameDocument("Untitled", @"C:\Untitled", "Untitled"), "title only without a path");
                 var links = new NavisLinks();
-                string why;
-                True(links.Sender().Report(@"C:\j\all.nwf", "t1", out why) == null && why.EndsWith("Open this file in Navisworks to make the report.", StringComparison.Ordinal), why);
+                string why, other;
+                True(links.Sender().Report(@"C:\j\all.nwf", "t1", out why, out other) == null && why.EndsWith("Open this file in Navisworks to make the report.", StringComparison.Ordinal), why);
                 links.Windows[1] = new NavisLink();
-                Equal(@"C:\r\report.html", links.Sender().Report(@"C:\j\all.nwf", "t1", out why), "report");
+                Equal(@"C:\r\report.html", links.Sender().Report(@"C:\j\all.nwf", "t1", out why, out other), "report");
+                True(links.Sender().Report(@"C:\old\Untitled.nwf", "t1", out why, out other) == null && other == "all.nwf", "says what is open instead: " + other);
+                Equal(@"C:\r\report.html", links.Sender().Report(null, null, out why, out other), "the report of the open file");
+                True(!links.Windows[1].ReportArgs.ContainsKey("test"), "all tests");
             });
         }
     }

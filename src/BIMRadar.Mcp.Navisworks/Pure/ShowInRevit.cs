@@ -165,12 +165,25 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     bool clear = session.Client.HasTool(ClashViewTool);
                     var there = new List<RevitTarget>();
                     int here = Select(session, !clear, ref zoomed, there);
-                    if (clear && here > 0 && !ClashView(session, request, there, out noView))
+                    if (clear)
                     {
-                        Select(session, true, ref zoomed, new List<RevitTarget>());
-                        lines.Add(noView);
+                        // Some pieces carry the id of their type, which cannot be selected: the view finds them by place.
+                        var all = new List<RevitTarget>(there);
+                        all.AddRange(session.Targets.Where(t => t.ElementId.HasValue && !there.Any(x => x == t || x.First == t.First && x.ElementId == t.ElementId))
+                            .Select(t => new RevitTarget { First = t.First, ElementId = t.ElementId }));
+                        int lostThere = -1;
+                        bool made = all.Count > 0 && ClashView(session, request, all, out noView, out lostThere);
+                        if (made)
+                        {
+                            viewed = true;
+                            if (lostThere >= 0) { here = Math.Max(here, all.Count - lostThere); }
+                        }
+                        else if (here > 0)
+                        {
+                            Select(session, true, ref zoomed, new List<RevitTarget>());
+                            lines.Add(noView);
+                        }
                     }
-                    if (clear && here > 0 && noView == null) { viewed = true; }
                     found += here;
                     int lost = session.Targets.Count - here;
                     missing += lost;
@@ -300,9 +313,11 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         }
 
         /// <summary>Opens the "BIMRadar Clash" view on the elements found. False with the reason when Revit did not do it.</summary>
-        private static bool ClashView(Session session, ShowRequest request, List<RevitTarget> there, out string problem)
+        /// <param name="missing">How many Revit did not find; -1 when an older BIMRadar does not say.</param>
+        private static bool ClashView(Session session, ShowRequest request, List<RevitTarget> there, out string problem, out int missing)
         {
             problem = null;
+            missing = -1;
             var args = new Dictionary<string, object> { { "dry_run", false } };
             foreach (bool side in new[] { true, false })
             {
@@ -316,7 +331,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
             try
             {
-                Call(session, ClashViewTool, args);
+                object lost;
+                if (Call(session, ClashViewTool, args).TryGetValue("missing", out lost) && lost is long) { missing = (int)(long)lost; }
                 return true;
             }
             catch (ServerToolException ex)

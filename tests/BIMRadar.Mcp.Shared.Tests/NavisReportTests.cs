@@ -427,7 +427,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 if (FailBegin) { throw new MissingMethodException("no"); }
             }
 
-            public byte[] Take(Node first, Node second)
+            public byte[] Take(Node first, Node second, double[] point)
             {
                 Taken++;
                 if (Fail) { throw new InvalidOperationException("no"); }

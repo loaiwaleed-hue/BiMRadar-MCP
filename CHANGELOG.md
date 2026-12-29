@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (Run clashes, report section)
+- A dialog open in Navisworks is named as the reason, and an unsaved (Untitled) file is found.
+- 3D section: X and Y run along the walls of the model.
+
 ### Fixed
 - HTML report: the heading row of 'Deleted elements to check' and 'Solved clashes' no longer floats over the rows.
 

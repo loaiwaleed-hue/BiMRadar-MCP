@@ -251,7 +251,7 @@ function viewer3d(canvas, file) {
   // The normal comes from the slope of the surface on the screen: the file needs none.
   var solid = program(
     'in vec3 a; uniform vec3 move, size; uniform mat4 view, lens; out vec3 at, place; void main(){ place = a * size + move; vec4 p = view * vec4(place, 1.0); at = p.xyz; gl_Position = lens * p; }',
-    'in vec3 at, place; uniform vec3 cutlow, cuthigh; uniform vec4 color, near; uniform highp sampler3D heat; uniform vec3 low, wide; uniform vec2 hot; out vec4 o; vec3 ramp(float t){ vec3 a = vec3(0.97, 0.86, 0.48), b = vec3(0.95, 0.64, 0.23), c = vec3(0.89, 0.34, 0.18), d = vec3(0.74, 0.05, 0.16); return t < 0.33 ? mix(a, b, t * 3.0) : t < 0.66 ? mix(b, c, t * 3.0 - 1.0) : mix(c, d, clamp(t * 3.0 - 2.0, 0.0, 1.0)); } void main(){ if (any(lessThan(place, cutlow)) || any(greaterThan(place, cuthigh))) { discard; } vec3 n = normalize(cross(dFdx(at), dFdy(at))); float l = 0.45 + 0.55 * abs(dot(n, normalize(vec3(0.25, 0.45, 1.0)))); float far = near.w * smoothstep(5.0, 16.0, distance(place, near.xyz)); o = vec4(color.rgb * l, color.a * (1.0 - 0.8 * far)); if (hot.y > 0.0) { float h = texture(heat, (place - low) / wide).r; if (h < hot.x || h >= hot.y) { discard; } o = vec4(ramp((h - 0.1) / 0.8) * (0.7 + 0.3 * l), smoothstep(0.04, 0.62, h) * 0.9 + 0.02); } }');
+    'in vec3 at, place; uniform vec3 cutlow, cuthigh; uniform vec2 face; uniform vec4 color, near; uniform highp sampler3D heat; uniform vec3 low, wide; uniform vec2 hot; out vec4 o; vec3 ramp(float t){ vec3 a = vec3(0.97, 0.86, 0.48), b = vec3(0.95, 0.64, 0.23), c = vec3(0.89, 0.34, 0.18), d = vec3(0.74, 0.05, 0.16); return t < 0.33 ? mix(a, b, t * 3.0) : t < 0.66 ? mix(b, c, t * 3.0 - 1.0) : mix(c, d, clamp(t * 3.0 - 2.0, 0.0, 1.0)); } void main(){ vec3 q = vec3(dot(place.xy, face), dot(place.xy, vec2(-face.y, face.x)), place.z); if (any(lessThan(q, cutlow)) || any(greaterThan(q, cuthigh))) { discard; } vec3 n = normalize(cross(dFdx(at), dFdy(at))); float l = 0.45 + 0.55 * abs(dot(n, normalize(vec3(0.25, 0.45, 1.0)))); float far = near.w * smoothstep(5.0, 16.0, distance(place, near.xyz)); o = vec4(color.rgb * l, color.a * (1.0 - 0.8 * far)); if (hot.y > 0.0) { float h = texture(heat, (place - low) / wide).r; if (h < hot.x || h >= hot.y) { discard; } o = vec4(ramp((h - 0.1) / 0.8) * (0.7 + 0.3 * l), smoothstep(0.04, 0.62, h) * 0.9 + 0.02); } }');
   var spot = program(
     'in vec3 a; uniform float dot; uniform mat4 view, lens; void main(){ gl_Position = lens * view * vec4(a, 1.0); gl_PointSize = dot; }',
     'out vec4 o; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0 || d < 0.62) { discard; } o = vec4(1.0, 0.78, 0.1, 1.0); }');
@@ -317,7 +317,43 @@ function viewer3d(canvas, file) {
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
   var ringed = [];
-  function inside(p) { return [0, 1, 2].every(function (k) { return p[k] >= cutLow[k] && p[k] <= cutHigh[k]; }); }
+  // X and Y of the section run along the walls: the direction most upright surface faces, to a quarter turn.
+  var face = (function () {
+    var data = new DataView(file, start), sums = new Float64Array(90);
+    model.nodes.forEach(function (n) {
+      if (n.mesh === undefined) { return; }
+      var use = model.meshes[n.mesh].primitives[0], c = model.accessors[use.indices];
+      var at = model.bufferViews[model.accessors[use.attributes.POSITION].bufferView].byteOffset, from = model.bufferViews[c.bufferView].byteOffset;
+      var long = c.componentType === 5125, every = 3 * Math.max(1, Math.floor(c.count / 3000));
+      function corner(i) {
+        var v = long ? data.getUint32(from + i * 4, true) : data.getUint16(from + i * 2, true);
+        return [0, 1, 2].map(function (k) { return data.getInt16(at + v * 8 + k * 2, true) / 32767 * n.scale[k]; });
+      }
+      for (var i = 0; i + 2 < c.count; i += every) {
+        var a = corner(i), b = corner(i + 1), d = corner(i + 2);
+        var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+        var x = u[1] * w[2] - u[2] * w[1], y = u[2] * w[0] - u[0] * w[2], z = u[0] * w[1] - u[1] * w[0], flat = Math.hypot(x, y);
+        if (Math.abs(z) < 0.2 * flat) { sums[Math.floor((Math.atan2(y, x) * 180 / Math.PI + 360.5) % 90)] += flat; }
+      }
+    });
+    var best = 0, i, weight = 0, shift = 0;
+    for (i = 1; i < 90; i++) { if (sums[i] > sums[best]) { best = i; } }
+    for (i = -2; i <= 2; i++) { var s = sums[(best + i + 90) % 90]; weight += s; shift += i * s; }
+    var angle = weight ? (best + shift / weight) : 0;
+    if (angle > 45) { angle -= 90; }
+    return [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+  }());
+  function turned(p) { return [p[0] * face[0] + p[1] * face[1], p[1] * face[0] - p[0] * face[1], p[2]]; }
+  // The box of the model as the section sees it.
+  var cutFrom = [1e9, 1e9, low[2]], cutTo = [-1e9, -1e9, high[2]];
+  model.nodes.forEach(function (n) {
+    if (n.mesh === undefined) { return; }
+    [-1, 1].forEach(function (i) { [-1, 1].forEach(function (j) {
+      var q = turned([n.translation[0] + i * n.scale[0], n.translation[1] + j * n.scale[1], 0]);
+      [0, 1].forEach(function (k) { cutFrom[k] = Math.min(cutFrom[k], q[k]); cutTo[k] = Math.max(cutTo[k], q[k]); });
+    }); });
+  });
+  function inside(p) { var q = turned(p); return [0, 1, 2].every(function (k) { return q[k] >= cutLow[k] && q[k] <= cutHigh[k]; }); }
   function ring3(points) {
     ringed = points;
     points = points.filter(inside);
@@ -334,8 +370,8 @@ function viewer3d(canvas, file) {
   var off = { f: new Set(), l: new Set(), c: new Set() }, cut = [[0, 1], [0, 1], [0, 1]], cutLow = [-1e9, -1e9, -1e9], cutHigh = [1e9, 1e9, 1e9];
   function section() {
     for (var k = 0; k < 3; k++) {
-      cutLow[k] = cut[k][0] <= 0 ? -1e9 : low[k] + (high[k] - low[k]) * cut[k][0];
-      cutHigh[k] = cut[k][1] >= 1 ? 1e9 : low[k] + (high[k] - low[k]) * cut[k][1];
+      cutLow[k] = cut[k][0] <= 0 ? -1e9 : cutFrom[k] + (cutTo[k] - cutFrom[k]) * cut[k][0];
+      cutHigh[k] = cut[k][1] >= 1 ? 1e9 : cutFrom[k] + (cutTo[k] - cutFrom[k]) * cut[k][1];
     }
     ring3(ringed);
     ask();
@@ -426,6 +462,7 @@ function viewer3d(canvas, file) {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform3fv(solid.cutlow, cutLow);
     gl.uniform3fv(solid.cuthigh, cutHigh);
+    gl.uniform2fv(solid.face, face);
     function draw3(p, r, g, b, alpha) {
       if (off.f.has(p.f) || off.l.has(p.l) || off.c.has(p.c)) { return; }
       gl.uniform3fv(solid.move, p.move);

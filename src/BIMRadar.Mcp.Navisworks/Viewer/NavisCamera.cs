@@ -18,6 +18,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
     {
         private const int Width = 1120, Height = 700;
         private const long Quality = 80L;
+        /// <summary>The first pictures (the most important clashes) are full size; the others smaller, so that the file stays usable.</summary>
+        private const int FullPictures = 300, SmallWidth = 640, SmallHeight = 400;
+        private int _taken;
         /// <summary>Half of what the picture shows around the clash, in metres.</summary>
         private const double Near = 1.2, Far = 5;
 
@@ -64,7 +67,11 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             object image = LooseCall.Invoke(LooseCall.Get(_doc, "ActiveView"), "GenerateImage", Enum.Parse(type, "Scene"), Width, Height, true);
             var bitmap = image as Image;
             if (bitmap == null) { throw new InvalidOperationException("GenerateImage gave no picture."); }
-            using (bitmap) { return Jpeg(bitmap); }
+            using (bitmap)
+            {
+                if (++_taken <= FullPictures) { return Jpeg(bitmap); }
+                using (var small = new Bitmap(bitmap, SmallWidth, SmallHeight)) { return Jpeg(small); }
+            }
         }
 
         /// <summary>The clash point in the middle, as near as the smaller element allows. False when it cannot be done.</summary>

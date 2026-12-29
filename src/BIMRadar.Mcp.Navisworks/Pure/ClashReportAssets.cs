@@ -1193,7 +1193,7 @@ function rowOf(r) {
       b.appendChild(img);
       b.addEventListener('click', function () { view(r, b); });
       shot.appendChild(b);
-    }
+    } else { shot.appendChild(el('span', 'No photo', 'small')); }
   }
   var name = cell();
   name.appendChild(el('span', r.n, 'name'));

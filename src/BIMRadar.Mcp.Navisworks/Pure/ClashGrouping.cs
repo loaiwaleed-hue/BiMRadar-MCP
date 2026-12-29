@@ -12,7 +12,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public const int MaxGroupName = 200;
 
         /// <summary>Where a level name is looked for, first rule first (category / property display names).</summary>
-        private static readonly string[][] LevelRules =
+        internal static readonly string[][] LevelRules =
         {
             new[] { "Level", "Name" }, new[] { "Element", "Level" }, new[] { "Element", "Reference Level" },
             new[] { "Element", "Base Constraint" }, new[] { "Item", "Layer" }

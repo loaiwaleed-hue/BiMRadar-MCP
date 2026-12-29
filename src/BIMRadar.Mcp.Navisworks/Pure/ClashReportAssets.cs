@@ -19,6 +19,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <p id='scope' class='muted'></p>
 <div id='cards'></div>
 </section>
+<section id='ended' aria-label='Deleted and solved' hidden></section>
 <section id='list' aria-label='Clashes'>
 <div id='filters'>
 <input id='search' type='search' placeholder='Search names, ids, comments'>
@@ -175,6 +176,12 @@ th.i2{background:var(--head2);color:var(--ink)}
 th .key{display:block;font-weight:400;font-size:11px}
 th .key .dot{width:8px;height:8px;border-radius:2px;margin-right:4px}
 .gone{font-style:italic;color:var(--muted)}
+#ended{margin:0 0 18px}
+#ended details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:10px;padding:10px 14px}
+#ended summary{cursor:pointer;font-weight:600}
+#ended .scroll{max-height:360px;overflow:auto;margin-top:8px}
+#ended table{width:100%;border-collapse:collapse}
+#ended th,#ended td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
 tr.test td{background:var(--page);border-top:2px solid var(--axis);padding:10px 8px}
 .test-head{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center}
 .test-name{font:inherit;font-size:14px;font-weight:600;color:var(--ink);background:none;border:0;padding:0;cursor:pointer;text-align:left}
@@ -380,6 +387,64 @@ function listed(id, value) {
 
 // A card opens the 3D view; when it is open already, it has followed the filter.
 function light3d(opener) { if (has3d && $('m3').hidden) { seen = null; if (heatOn) { heat3d(false); } show3d(null, opener); } }
+
+// Deleted elements and solved clashes, each in its own list.
+function endedList(title, heads, rows, note) {
+  var box = el('details'), sum = el('summary', title);
+  box.appendChild(sum);
+  if (note) { box.appendChild(el('p', note, 'muted')); }
+  var wrap = el('div', null, 'scroll'), table = el('table'), top = el('tr');
+  heads.forEach(function (h) { top.appendChild(el('th', h)); });
+  table.appendChild(top);
+  rows.forEach(function (cells) {
+    var tr = el('tr');
+    cells.forEach(function (c) { var td = el('td'); if (c instanceof Node) { td.appendChild(c); } else { td.textContent = c; } tr.appendChild(td); });
+    table.appendChild(tr);
+  });
+  wrap.appendChild(table);
+  box.appendChild(wrap);
+  return box;
+}
+// Ticks of what was checked, kept in this browser only.
+function tick(key) {
+  var box = el('input'), name = 'bimradar.checked.' + data.title + '.' + key;
+  box.type = 'checkbox';
+  box.setAttribute('aria-label', 'Checked');
+  try { box.checked = window.localStorage.getItem(name) === '1'; } catch (e) { }
+  box.addEventListener('change', function () { try { if (box.checked) { window.localStorage.setItem(name, '1'); } else { window.localStorage.removeItem(name); } } catch (e) { } });
+  return box;
+}
+// A deleted element ends its clashes: they count as solved, and the element is listed to be checked.
+function endedParts() {
+  var list = data.ended || [], waiting = data.waiting || 0, box = $('ended');
+  if (!data.changes || !data.ended) { return; }
+  var by = new Map(), solved = [], deletedClashes = 0;
+  list.forEach(function (e) {
+    var gone = e.d1 || e.d2;
+    if (gone) { deletedClashes++; }
+    solved.push([e.w, e.n || '', e.t || '', e.a ? e.a.n || '' : '', e.b ? e.b.n || '' : '', gone ? 'Element deleted: check' : 'Solved']);
+    [[e.d1, e.a], [e.d2, e.b]].forEach(function (s) {
+      if (!s[0]) { return; }
+      var side = s[1] || {}, key = side.i ? side.i + '|' + side.f : (e.n || '') + '|' + (e.t || '') + '|' + (side.n || '');
+      var at = by.get(key);
+      if (!at) { at = { key: key, w: e.w, n: side.n || '(name not known)', i: side.i || '', f: side.f || '', count: 0, tests: [] }; by.set(key, at); }
+      at.count++;
+      if (e.t && at.tests.indexOf(e.t) < 0) { at.tests.push(e.t); }
+    });
+  });
+  var deleted = Array.from(by.values()).map(function (d) { return [tick(d.key), d.w, d.n, d.i, d.f, num(d.count), d.tests.join(', ')]; });
+  box.textContent = '';
+  var first = endedList('Deleted elements to check (' + num(deleted.length) + ')', ['Checked', 'Found on', 'Element', 'Id', 'File', 'Clashes solved', 'Tests'], deleted,
+    deleted.length ? 'Their clashes count as solved. Tick an element once you have checked that deleting it was right.' : 'None since this list began.');
+  first.open = deleted.length > 0;
+  box.appendChild(first);
+  box.appendChild(endedList('Solved clashes (' + num(solved.length) + (deletedClashes ? ', ' + num(deletedClashes) + ' by a deleted element' : '') + ')', ['Found on', 'Clash', 'Test', 'Item 1', 'Item 2', 'How'], solved,
+    solved.length ? '' : 'None since this list began.'));
+  if (waiting) { box.appendChild(el('p', num(waiting) + (waiting === 1 ? ' clash is' : ' clashes are') + ' no longer in the tests, but a file of it is not loaded now: it is counted neither as deleted nor as solved.', 'muted')); }
+  box.hidden = false;
+}
+
+endedParts();
 
 function tiles() {
   var box = $('tiles');

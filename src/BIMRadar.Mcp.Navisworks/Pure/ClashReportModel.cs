@@ -11,9 +11,9 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 <button id='m_prev' type='button' class='btn' aria-label='Previous clash'>&#8249;</button><button id='m_next' type='button' class='btn' aria-label='Next clash'>&#8250;</button>
 <button id='m_big' type='button' class='btn'>Full page</button><button id='m_close' type='button' class='btn' aria-label='Close the 3D model'>&#10005;</button></div>
 <div id='m_who'></div>
-<div id='m_stage'><canvas id='m_canvas' tabindex='0' aria-label='3D view: drag to turn, right mouse button or Shift to move, wheel to zoom'></canvas><div id='m_zones'></div><div id='m_key' class='heat-key' hidden><span>few</span><i></i><span id='m_most'>many clashes</span></div><p id='m_say' role='status'></p></div>
+<div id='m_stage'><div id='m_panel' hidden></div><canvas id='m_canvas' tabindex='0' aria-label='3D view: drag to turn, right mouse button or Shift to move, wheel to zoom'></canvas><div id='m_zones'></div><div id='m_key' class='heat-key' hidden><span>few</span><i></i><span id='m_most'>many clashes</span></div><p id='m_say' role='status'></p></div>
 <div class='m3-bar m3-low'><label>Everything else <input id='m_rest' type='range' min='0' max='100' value='12' aria-label='Everything else, from hidden to solid'></label>
-<button id='m_plain' type='button' class='btn' aria-pressed='false'>Hide clashes</button><button id='m_heat' type='button' class='btn' aria-pressed='false'>Heatmap</button><button id='m_all' type='button' class='btn'>Whole model</button><button id='m_back' type='button' class='btn'>Back to the clash</button><button id='m_group' type='button' class='btn' hidden>Show all</button>
+<button id='m_layers' type='button' class='btn' aria-pressed='false'>Layers / section</button><button id='m_plain' type='button' class='btn' aria-pressed='false'>Hide clashes</button><button id='m_heat' type='button' class='btn' aria-pressed='false'>Heatmap</button><button id='m_all' type='button' class='btn'>Whole model</button><button id='m_back' type='button' class='btn'>Back to the clash</button><button id='m_group' type='button' class='btn' hidden>Show all</button>
 <span class='muted'>Drag: turn. Right button or Shift: move. Wheel: zoom.</span></div>
 </aside>
 ";
@@ -36,6 +36,13 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 #m_zones button::after{content:'';position:absolute;left:50%;top:100%;width:1.5px;height:13px;background:rgba(255,255,255,.85)}
 #m_zones button:hover,#m_zones button.on{outline:2px solid var(--accent);outline-offset:1px}
 #m_key{position:absolute;left:14px;bottom:10px;margin:0;pointer-events:none;background:var(--card);padding:4px 10px;border-radius:8px}
+#m_panel{position:absolute;z-index:2;left:10px;top:10px;bottom:10px;width:270px;max-width:80%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12px}
+#m_panel h4{margin:10px 0 4px;font-size:12px;display:flex;gap:6px;align-items:center}
+#m_panel h4 span{flex:1}
+#m_panel h4 button{font:inherit;font-size:11px;background:none;border:0;color:var(--accent);cursor:pointer;padding:0 2px}
+#m_panel label{display:flex;gap:6px;align-items:flex-start;padding:1px 0;cursor:pointer;overflow-wrap:anywhere}
+#m_panel .cut{display:grid;grid-template-columns:52px 1fr;gap:0 6px;align-items:center}
+#m_panel .cut input{width:100%}
 #m_say{position:absolute;left:14px;right:14px;top:12px;margin:0;color:var(--muted);pointer-events:none}
 body.with3d header,body.with3d main{margin-right:44vw}
 body.with3d.big3d #m3{width:100vw}
@@ -244,7 +251,7 @@ function viewer3d(canvas, file) {
   // The normal comes from the slope of the surface on the screen: the file needs none.
   var solid = program(
     'in vec3 a; uniform vec3 move, size; uniform mat4 view, lens; out vec3 at, place; void main(){ place = a * size + move; vec4 p = view * vec4(place, 1.0); at = p.xyz; gl_Position = lens * p; }',
-    'in vec3 at, place; uniform vec4 color, near; uniform highp sampler3D heat; uniform vec3 low, wide; uniform vec2 hot; out vec4 o; vec3 ramp(float t){ vec3 a = vec3(0.97, 0.86, 0.48), b = vec3(0.95, 0.64, 0.23), c = vec3(0.89, 0.34, 0.18), d = vec3(0.74, 0.05, 0.16); return t < 0.33 ? mix(a, b, t * 3.0) : t < 0.66 ? mix(b, c, t * 3.0 - 1.0) : mix(c, d, clamp(t * 3.0 - 2.0, 0.0, 1.0)); } void main(){ vec3 n = normalize(cross(dFdx(at), dFdy(at))); float l = 0.45 + 0.55 * abs(dot(n, normalize(vec3(0.25, 0.45, 1.0)))); float far = near.w * smoothstep(5.0, 16.0, distance(place, near.xyz)); o = vec4(color.rgb * l, color.a * (1.0 - 0.8 * far)); if (hot.y > 0.0) { float h = texture(heat, (place - low) / wide).r; if (h < hot.x || h >= hot.y) { discard; } o = vec4(ramp((h - 0.1) / 0.8) * (0.7 + 0.3 * l), smoothstep(0.04, 0.62, h) * 0.9 + 0.02); } }');
+    'in vec3 at, place; uniform vec3 cutlow, cuthigh; uniform vec4 color, near; uniform highp sampler3D heat; uniform vec3 low, wide; uniform vec2 hot; out vec4 o; vec3 ramp(float t){ vec3 a = vec3(0.97, 0.86, 0.48), b = vec3(0.95, 0.64, 0.23), c = vec3(0.89, 0.34, 0.18), d = vec3(0.74, 0.05, 0.16); return t < 0.33 ? mix(a, b, t * 3.0) : t < 0.66 ? mix(b, c, t * 3.0 - 1.0) : mix(c, d, clamp(t * 3.0 - 2.0, 0.0, 1.0)); } void main(){ if (any(lessThan(place, cutlow)) || any(greaterThan(place, cuthigh))) { discard; } vec3 n = normalize(cross(dFdx(at), dFdy(at))); float l = 0.45 + 0.55 * abs(dot(n, normalize(vec3(0.25, 0.45, 1.0)))); float far = near.w * smoothstep(5.0, 16.0, distance(place, near.xyz)); o = vec4(color.rgb * l, color.a * (1.0 - 0.8 * far)); if (hot.y > 0.0) { float h = texture(heat, (place - low) / wide).r; if (h < hot.x || h >= hot.y) { discard; } o = vec4(ramp((h - 0.1) / 0.8) * (0.7 + 0.3 * l), smoothstep(0.04, 0.62, h) * 0.9 + 0.02); } }');
   var spot = program(
     'in vec3 a; uniform float dot; uniform mat4 view, lens; void main(){ gl_Position = lens * view * vec4(a, 1.0); gl_PointSize = dot; }',
     'out vec4 o; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0 || d < 0.62) { discard; } o = vec4(1.0, 0.78, 0.1, 1.0); }');
@@ -263,7 +270,7 @@ function viewer3d(canvas, file) {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.SHORT, true, 8, model.bufferViews[p.bufferView].byteOffset);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ind);
-    parts.push({ vao: vao, count: c.count, kind: c.componentType, from: model.bufferViews[c.bufferView].byteOffset, move: n.translation, size: n.scale });
+    parts.push({ vao: vao, count: c.count, kind: c.componentType, from: model.bufferViews[c.bufferView].byteOffset, move: n.translation, size: n.scale, f: n.extras && n.extras.f || '', l: n.extras && n.extras.l || '', c: n.extras && n.extras.c || '' });
     for (var k = 0; k < 3; k++) { low[k] = Math.min(low[k], n.translation[k] - n.scale[k]); high[k] = Math.max(high[k], n.translation[k] + n.scale[k]); }
   });
   // How dense the clashes are in space, soft at the edges: the shader colours every surface with it.
@@ -309,7 +316,11 @@ function viewer3d(canvas, file) {
   gl.bindBuffer(gl.ARRAY_BUFFER, ringBuffer);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  var ringed = [];
+  function inside(p) { return [0, 1, 2].every(function (k) { return p[k] >= cutLow[k] && p[k] <= cutHigh[k]; }); }
   function ring3(points) {
+    ringed = points;
+    points = points.filter(inside);
     rings = points.length;
     gl.bindBuffer(gl.ARRAY_BUFFER, ringBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([].concat.apply([], points)), gl.STATIC_DRAW);
@@ -319,6 +330,71 @@ function viewer3d(canvas, file) {
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, body, gl.STATIC_DRAW);
   var whole = Math.max(1, Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2);
 
+  // What is switched off (files, levels, categories) and the section, as shares of the box of the model.
+  var off = { f: new Set(), l: new Set(), c: new Set() }, cut = [[0, 1], [0, 1], [0, 1]], cutLow = [-1e9, -1e9, -1e9], cutHigh = [1e9, 1e9, 1e9];
+  function section() {
+    for (var k = 0; k < 3; k++) {
+      cutLow[k] = cut[k][0] <= 0 ? -1e9 : low[k] + (high[k] - low[k]) * cut[k][0];
+      cutHigh[k] = cut[k][1] >= 1 ? 1e9 : low[k] + (high[k] - low[k]) * cut[k][1];
+    }
+    ring3(ringed);
+    ask();
+  }
+  // A clash that is clicked must be seen: what hides it is taken back.
+  function unhide(r) {
+    var own = r.m.filter(function (i) { return i >= 0; }).map(function (i) { return parts[i]; }), changed = false;
+    own.forEach(function (p) { ['f', 'l', 'c'].forEach(function (k) { if (off[k].delete(p[k])) { changed = true; } }); });
+    if (r.at && !inside(r.at)) { cut = [[0, 1], [0, 1], [0, 1]]; section(); changed = true; }
+    if (changed) { panel(); }
+  }
+  function panel() {
+    var box = $('m_panel');
+    box.textContent = '';
+    var reset = el('button', 'Show everything');
+    reset.type = 'button';
+    reset.className = 'btn';
+    reset.addEventListener('click', function () { off.f.clear(); off.l.clear(); off.c.clear(); cut = [[0, 1], [0, 1], [0, 1]]; section(); panel(); });
+    box.appendChild(reset);
+    [['f', 'Linked files'], ['l', 'Levels'], ['c', 'Categories']].forEach(function (g) {
+      var k = g[0], names = Array.from(new Set(parts.map(function (p) { return p[k]; }))).sort();
+      var head = el('h4');
+      head.appendChild(el('span', g[1]));
+      [['All', false], ['None', true]].forEach(function (b) {
+        var button = el('button', b[0]);
+        button.type = 'button';
+        button.addEventListener('click', function () { off[k] = new Set(b[1] ? names : []); panel(); ask(); });
+        head.appendChild(button);
+      });
+      box.appendChild(head);
+      names.forEach(function (name) {
+        var label = el('label'), check = el('input');
+        check.type = 'checkbox';
+        check.checked = !off[k].has(name);
+        check.addEventListener('change', function () { if (check.checked) { off[k].delete(name); } else { off[k].add(name); } ask(); });
+        label.appendChild(check);
+        label.appendChild(el('span', name || '(not named)'));
+        box.appendChild(label);
+      });
+    });
+    var title = el('h4');
+    title.appendChild(el('span', 'Section'));
+    box.appendChild(title);
+    [[2, 'Height'], [0, 'X'], [1, 'Y']].forEach(function (axis) {
+      var grid = el('div', null, 'cut');
+      ['from', 'to'].forEach(function (end, i) {
+        var range = el('input');
+        range.type = 'range';
+        range.min = 0;
+        range.max = 1000;
+        range.value = Math.round(cut[axis[0]][i] * 1000);
+        range.setAttribute('aria-label', axis[1] + ' section ' + end);
+        range.addEventListener('input', function () { cut[axis[0]][i] = range.value / 1000; section(); });
+        grid.appendChild(el('span', axis[1] + ' ' + end));
+        grid.appendChild(range);
+      });
+      box.appendChild(grid);
+    });
+  }
   var camera = { x: 0, y: 0, z: 0, away: whole * 2.4, turn: -0.75, tilt: 0.55 }, row = null, point = null, reds = new Set(), greens = new Set(), rest = 0.12, plain = false, asked = false, moving = 0;
   function middle() { return [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2]; }
   function ask() { if (!asked) { asked = true; requestAnimationFrame(paint); } }
@@ -348,7 +424,10 @@ function viewer3d(canvas, file) {
     gl.uniformMatrix4fv(solid.lens, false, lens);
     gl.enable(gl.DEPTH_TEST);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform3fv(solid.cutlow, cutLow);
+    gl.uniform3fv(solid.cuthigh, cutHigh);
     function draw3(p, r, g, b, alpha) {
+      if (off.f.has(p.f) || off.l.has(p.l) || off.c.has(p.c)) { return; }
       gl.uniform3fv(solid.move, p.move);
       gl.uniform3fv(solid.size, p.size);
       gl.uniform4f(solid.color, r, g, b, alpha);
@@ -454,6 +533,7 @@ function viewer3d(canvas, file) {
   }
   function look(r) {
     row = r || null;
+    if (r) { unhide(r); }
     point = r && r.at ? r.at : null;
     light3(r ? [r] : []);
     if (!r) { all3(); return; }
@@ -499,7 +579,8 @@ function viewer3d(canvas, file) {
   });
   canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); $('m_say').textContent = 'The 3D view stopped (graphics memory). Open the report again.'; });
   new ResizeObserver(ask).observe(canvas);
-  return { look: look, group: group, plain: function (on) { plain = on; ask(); }, whole: all3, heat: heat, fly: function (at, away) { row = null; point = null; go({ x: at[0], y: at[1], z: at[2], away: away, turn: -0.75, tilt: 0.6 }); }, paint: ask, rest: function (v) { rest = v; ask(); }, count: parts.length };
+  panel();
+  return { panel: panel, look: look, group: group, plain: function (on) { plain = on; ask(); }, whole: all3, heat: heat, fly: function (at, away) { row = null; point = null; go({ x: at[0], y: at[1], z: at[2], away: away, turn: -0.75, tilt: 0.6 }); }, paint: ask, rest: function (v) { rest = v; ask(); }, count: parts.length };
 }
 
 $('model3d').hidden = !has3d;
@@ -508,6 +589,12 @@ $('m_close').addEventListener('click', hide3d);
 $('m_all').addEventListener('click', function () { if (scene) { scene.whole(); } });
 $('m_heat').addEventListener('click', function () { if (heatOn) { heat3d(false); } else { heat3d(true); } });
 $('m_plain').addEventListener('click', function () { plain3d(!plainOn); });
+$('m_layers').addEventListener('click', function () {
+  var open = $('m_panel').hidden;
+  $('m_panel').hidden = !open;
+  $('m_layers').classList.toggle('on', open);
+  $('m_layers').setAttribute('aria-pressed', open ? 'true' : 'false');
+});
 $('m_group').addEventListener('click', function () { seen = null; group3d(false); });
 $('m_back').addEventListener('click', function () { if (scene) { scene.look(seen); } });
 $('m_rest').addEventListener('input', function () { if (scene) { scene.rest(Number($('m_rest').value) / 100); } });

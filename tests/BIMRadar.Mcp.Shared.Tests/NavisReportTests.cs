@@ -9,6 +9,15 @@ namespace BIMRadar.Mcp.Shared.Tests
 {
     internal static partial class Program
     {
+        private sealed class FakeLook : IElementLook
+        {
+            public readonly HashSet<string> Deleted = new HashSet<string>(), NotLoaded = new HashSet<string>();
+            public Dictionary<HistoryElement, Presence> Look(IList<HistoryElement> elements)
+            {
+                return elements.Distinct().ToDictionary(e => e, e => Deleted.Contains(e.Id) ? Presence.Deleted : NotLoaded.Contains(e.Id) ? Presence.FileNotLoaded : Presence.Present);
+            }
+        }
+
         private static ClashReportBuilder<Node> ReportBuilder(FakeClashStore store, FakeModel m, ReportSources<Node> sources,
             Dictionary<string, object> filter, int max)
         {
@@ -128,6 +137,63 @@ namespace BIMRadar.Mcp.Shared.Tests
                     string second = ReportFile.WriteNew(dir, now, "two");
                     True(first != second && File.ReadAllText(first) == "one", "both kept");
                     Equal(2, Directory.GetFiles(dir).Length, "no temp left");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
+            Add("clash history: deleted elements are listed apart from solved clashes, and a file that is not loaded is neither", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var history = new ClashHistory(dir);
+                    Func<int, string[], HistoryState> state = (day, results) =>
+                    {
+                        HistoryState s = State(Day(day), "t1", results);
+                        foreach (string id in new[] { "a", "b", "c", "d" })
+                        {
+                            s.Tests[0].Info[id] = new HistoryClash
+                            {
+                                Name = "Clash " + id, One = new HistoryElement { Id = "1" + id, Name = "Roof " + id, File = "arc.rvt" },
+                                Two = new HistoryElement { Id = "2" + id, Name = "Beam " + id, File = id == "c" ? "str.rvt" : "arc.rvt" }
+                            };
+                        }
+                        return s;
+                    };
+                    var look = new FakeLook { Deleted = { "1a" }, NotLoaded = { "2c" } };
+                    history.Report("a.nwf", state(1, new[] { "a:New", "b:New", "c:New", "d:New" }), true, look);
+                    // a: element deleted; b: solved and gone; c: its file is not loaded; d: resolved
+                    ReportChanges next = history.Report("a.nwf", State(Day(2), "t1", "d:Resolved"), true, look);
+                    Equal("Clash a:True,Clash b:False,Clash d:False", string.Join(",", next.Events.OrderBy(e => e.Name).Select(e => e.Name + ":" + e.Deleted)), "log");
+                    Equal(1, next.Waiting, "waiting");
+                    HistoryEvent a = next.Events.Single(e => e.Name == "Clash a");
+                    True(a.Deleted1 && !a.Deleted2 && a.One.Name == "Roof a", "which side");
+
+                    // The history stays; the file is back and the element is gone.
+                    look.NotLoaded.Clear();
+                    look.Deleted.Add("2c");
+                    ReportChanges later = history.Report("a.nwf", State(Day(3), "t1", "d:Resolved"), true, look);
+                    Equal("0 4 2", later.Waiting + " " + later.Events.Count + " " + later.Events.Count(e => e.Deleted), "kept and asked again");
+                    Equal(Day(2), later.Events.Single(e => e.Name == "Clash a").Time, "first date");
+
+                    // Open again: taken off the list.
+                    ReportChanges back = history.Report("a.nwf", State(Day(4), "t1", "b:New", "d:Resolved"), true, look);
+                    True(back.Events.All(e => e.Name != "Clash b"), "reopened");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
+            Add("clash history: an element whose result has no item any more is listed as deleted at once", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var history = new ClashHistory(dir);
+                    history.Report("a.nwf", State(Day(1), "t1", "a:New"), true);
+                    HistoryState now = State(Day(2), "t1", "a:New");
+                    now.Tests[0].Missing["a"] = 2;
+                    ReportChanges changes = history.Report("a.nwf", now, true);
+                    True(changes.Events.Count == 1 && changes.Events[0].Deleted2 && !changes.Events[0].Deleted1, "side 2");
                 }
                 finally { Directory.Delete(dir, true); }
             });

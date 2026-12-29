@@ -181,7 +181,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Report report = _builder.Report;
             int total = _builder.Total;
             Abandon();
-            ReportHistory.Apply(report, NavisHistory.Create(), FeedSaver.Name(_doc), _every.Checked);
+            ReportHistory.Apply(report, NavisHistory.Create(), FeedSaver.Name(_doc), _every.Checked, new TreeElementLook<ModelItem>(new NavisModel(_doc)));
             string limit = ReportChoice.Limit(report, total);
             if (limit != null) { report.Truncation = limit; }
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "BIMRadar", "Exports");

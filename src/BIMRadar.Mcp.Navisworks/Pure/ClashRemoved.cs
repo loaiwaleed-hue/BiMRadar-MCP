@@ -26,6 +26,38 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public bool Deleted { get { return Deleted1 || Deleted2; } }
     }
 
+    /// <summary>One element that was deleted, with the clashes its deletion ended.</summary>
+    public sealed class DeletedElement
+    {
+        public DateTime Found;
+        public string Name, Id, File;
+        public int Clashes;
+
+        public static List<DeletedElement> From(IList<HistoryEvent> events)
+        {
+            var list = new List<DeletedElement>();
+            var by = new Dictionary<string, DeletedElement>(StringComparer.OrdinalIgnoreCase);
+            foreach (HistoryEvent e in events)
+            {
+                for (int side = 0; side < 2; side++)
+                {
+                    if (!(side == 0 ? e.Deleted1 : e.Deleted2)) { continue; }
+                    HistoryElement x = side == 0 ? e.One : e.Two;
+                    // Without an id nothing says two are the same element.
+                    string key = x != null && x.Id != null ? x.Id + "|" + x.File : e.TestId + "|" + e.ClashId + "|" + side;
+                    DeletedElement d;
+                    if (!by.TryGetValue(key, out d))
+                    {
+                        by[key] = d = new DeletedElement { Found = e.Time, Name = x == null ? null : x.Name, Id = x == null ? null : x.Id, File = x == null ? null : x.File };
+                        list.Add(d);
+                    }
+                    d.Clashes++;
+                }
+            }
+            return list;
+        }
+    }
+
     public enum Presence { Present, Deleted, FileNotLoaded }
 
     /// <summary>Whether remembered elements are still in the loaded models.</summary>

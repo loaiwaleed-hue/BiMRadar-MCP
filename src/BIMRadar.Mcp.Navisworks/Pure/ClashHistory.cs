@@ -347,6 +347,15 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             }
         }
 
+        /// <summary>The clashes that ended, newest first, as the last report left them. Changes nothing.</summary>
+        public List<HistoryEvent> Ended(string document)
+        {
+            if (string.IsNullOrEmpty(document) || !File.Exists(PathOf(document))) { return new List<HistoryEvent>(); }
+            List<HistoryEvent> events = Load(document).Events;
+            events.Sort((a, b) => b.Time.CompareTo(a.Time));
+            return events;
+        }
+
         /// <summary>Counts for the trend only, for example after tests were run.</summary>
         public void RecordCounts(string document, HistoryState now)
         {

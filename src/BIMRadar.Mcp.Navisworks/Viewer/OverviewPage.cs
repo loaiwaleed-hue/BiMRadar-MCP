@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 using BIMRadar.Mcp.Navisworks.Pure;
 using Document = Autodesk.Navisworks.Api.Document;
@@ -23,7 +24,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Button _cancel;
         private readonly TotalsView _totals = new TotalsView();
         private readonly Label _hint = new Label();
-        private readonly Button _disciplines;
+        private readonly Button _disciplines, _deleted;
+        private List<DeletedElement> _gone = new List<DeletedElement>();
+        private int _solved;
         private readonly MatrixView _matrix = new MatrixView();
         private readonly TextBox _filter = new TextBox();
         private readonly CheckBox _outstanding = new CheckBox();
@@ -67,13 +70,15 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _cancel = Flat("Cancel");
             _disciplines = Flat("Disciplines");
             _clear = Flat("Clear");
+            _deleted = Flat("Deleted elements");
             _clear.BackColor = PanelTheme.Accent;
             _tip.SetToolTip(_filter, "Type part of a test name");
-            Controls.AddRange(new Control[] { _status, _cancel, _totals, _hint, _disciplines, _matrix, _filter, _outstanding,
+            Controls.AddRange(new Control[] { _status, _cancel, _totals, _hint, _deleted, _disciplines, _matrix, _filter, _outstanding,
                 _picked, _clear, _list });
 
             _cancel.Click += (s, e) => Safe(Cancel);
             _disciplines.Click += (s, e) => Safe(() => { if (DisciplinesClicked != null) { DisciplinesClicked(); } });
+            _deleted.Click += (s, e) => Safe(() => { using (var window = new DeletedWindow(_gone, _solved)) { window.ShowDialog(FindForm()); } });
             _filter.TextChanged += (s, e) => Safe(() => { if (!_clearing) { _view.Text = _filter.Text; Draw(); } });
             _outstanding.CheckedChanged += (s, e) => Safe(() => { _view.OutstandingOnly = _outstanding.Checked; Draw(); });
             _clear.Click += (s, e) => Safe(ClearFilters);
@@ -163,6 +168,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 ClashRulesFile rules = NavisRules.For(doc).Load();
                 _rulesProblem = rules.Problem;
                 LoadDisciplines(doc);
+                List<HistoryEvent> ended = NavisHistory.Create().Ended(FeedSaver.Name(doc));
+                _gone = DeletedElement.From(ended);
+                _solved = ended.Count(x => !x.Deleted);
+                _deleted.Text = "Deleted elements (" + _gone.Count + ")";
                 _reader = new OverviewReader<ModelItem>(store, new NavisModel(doc), new NavisSetStore(doc), rules.Rules);
                 _view.Data = _reader.Data;
                 _drawn.Restart();
@@ -301,7 +310,8 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             }
             _totals.SetBounds(0, y, full, _totals.Needed);
             y += _totals.Needed + pad;
-            _hint.SetBounds(pad, y + px(6), Math.Max(0, width - px(100)), px(20));
+            _hint.SetBounds(pad + px(154), y + px(6), Math.Max(0, width - px(254)), px(20));
+            _deleted.SetBounds(pad, y, px(150), button);
             _disciplines.SetBounds(pad + width - px(96), y, px(96), button);
             y += button + px(4);
 

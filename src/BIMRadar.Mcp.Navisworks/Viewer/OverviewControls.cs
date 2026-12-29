@@ -186,7 +186,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 {
                     int left = m.Left(column, ScrollX);
                     if (left + m.CellWidth <= m.HeadingWidth || left >= m.ViewWidth) { continue; }
-                    Cell(g, row, column, new Rectangle(pad + left, top, m.CellWidth - 1, m.CellHeight - 1));
+                    var box = new Rectangle(pad + left, top, m.CellWidth - 1, m.CellHeight - 1);
+                    // As in a clash matrix: each pair once, the upper half stays empty.
+                    if (column > row) { Fill(g, Color.FromArgb(40, PanelTheme.Line), box); }
+                    else { Cell(g, row, column, box); }
                 }
             }
             // The headings go on top of whatever scrolled under them.
@@ -233,7 +236,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private bool Under(Point point, out int row, out int column)
         {
             return _layout.Hit(point.X - Px(8), point.Y, ScrollX, ScrollY, out row, out column)
-                && row < _view.Columns.Count && column < _view.Columns.Count;
+                && row < _view.Columns.Count && column < _view.Columns.Count && column <= row;
         }
 
         protected override void OnMouseDown(MouseEventArgs e)

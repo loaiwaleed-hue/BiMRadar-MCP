@@ -198,6 +198,32 @@ namespace BIMRadar.Mcp.Shared.Tests
                 finally { Directory.Delete(dir, true); }
             });
 
+            Add("clash history: deleted elements are read back once each, without changing the history", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var history = new ClashHistory(dir);
+                    Equal(0, history.Ended("a.nwf").Count, "none yet");
+                    Func<int, HistoryState> state = day =>
+                    {
+                        HistoryState s = State(Day(day), "t1", "a:New", "b:New");
+                        foreach (string id in new[] { "a", "b" })
+                        {
+                            s.Tests[0].Info[id] = new HistoryClash { One = new HistoryElement { Id = "7", Name = "Roof", File = "arc.rvt" }, Two = new HistoryElement { Id = id } };
+                            s.Tests[0].Missing[id] = 1;
+                        }
+                        return s;
+                    };
+                    history.Report("a.nwf", state(1), true);
+                    string saved = File.ReadAllText(history.PathOf("a.nwf"));
+                    DeletedElement one = DeletedElement.From(history.Ended("a.nwf")).Single();
+                    Equal("Roof 7 2", one.Name + " " + one.Id + " " + one.Clashes, "element");
+                    Equal(saved, File.ReadAllText(history.PathOf("a.nwf")), "unchanged");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
             Add("clash history: first report, then new, solved, reopened and gone, against the last report", () =>
             {
                 string dir = TempDir();

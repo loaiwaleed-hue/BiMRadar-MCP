@@ -28,7 +28,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Assembly com = Assembly.LoadFrom(Path.Combine(folder, "Autodesk.Navisworks.Interop.ComApi.dll"));
             _selection = bridge.GetType("Autodesk.Navisworks.Api.ComApi.ComApiBridge", true).GetMethod("ToInwOpSelection", new[] { typeof(ModelItemCollection) });
             if (_selection == null) { throw new MissingMethodException("ComApiBridge has no method ToInwOpSelection."); }
-            Func<string, Type> type = name => com.GetType("Autodesk.Navisworks.Interop.ComApi." + name, true);
+            Func<string, Type> type = name => com.GetType("Autodesk.Navisworks.Api.Interop.ComApi." + name, true);
             _selectionType = type("InwOpSelection");
             _anyPath = type("InwOaPath");
             _pathType = type("InwOaPath3");

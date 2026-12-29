@@ -91,21 +91,46 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             var max = (Point3D)LooseCall.Get(box, "Max");
             double x = (max.X - min.X) / 2, y = (max.Y - min.Y) / 2, z = (max.Z - min.Z) / 2, more = Math.Max(x, Math.Max(y, z)) * 0.5;
             if (!(more > 0)) { throw new InvalidOperationException("the items have no size."); }
-            object larger = Activator.CreateInstance(box.GetType(), Point(min.X - more, min.Y - more, min.Z - more), Point(max.X + more, max.Y + more, max.Z + more));
+            ZoomBox(doc, Activator.CreateInstance(box.GetType(), Point(min.X - more, min.Y - more, min.Z - more), Point(max.X + more, max.Y + more, max.Z + more)), corner, -0.9);
+        }
+
+        /// <summary>Looks from the corner above at a place, so far away that <paramref name="half"/> on every side is seen. False when it failed (logged).</summary>
+        internal static bool At(Document doc, double x, double y, double z, double half)
+        {
+            try
+            {
+                Type type = typeof(Application).Assembly.GetType("Autodesk.Navisworks.Api.BoundingBox3D", true);
+                ZoomBox(doc, Activator.CreateInstance(type, Point(x - half, y - half, z - half), Point(x + half, y + half, z + half)), true, -0.55);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Looking at a clash point failed: " + ex.Message);
+                return false;
+            }
+        }
+
+        internal static void Transparent(Document doc, ModelItemCollection items, double transparency)
+        {
+            LooseCall.Invoke(doc.Models, "OverrideTemporaryTransparency", items, transparency);
+        }
+
+        private static void ZoomBox(Document doc, object larger, bool corner, double down)
+        {
             object current = LooseCall.Get(doc, "CurrentViewpoint");
             object view = LooseCall.Invoke(current, "CreateCopy");
-            Level(view, corner);
+            Level(view, corner, down);
             LooseCall.Invoke(view, "ZoomBox", larger);
             LooseCall.Invoke(current, "CopyFrom", view);
         }
 
         /// <summary>Takes a tilt off the camera, as Clash Detective or an orbit leaves it. A help only: without it the zoom still works.</summary>
-        private static void Level(object view, bool corner)
+        private static void Level(object view, bool corner, double down)
         {
             try
             {
                 Type vector = typeof(Application).Assembly.GetType("Autodesk.Navisworks.Api.Vector3D", true);
-                if (corner) { LooseCall.Invoke(view, "AlignDirection", Activator.CreateInstance(vector, 1.0, 1.0, -0.9)); }
+                if (corner) { LooseCall.Invoke(view, "AlignDirection", Activator.CreateInstance(vector, 1.0, 1.0, down)); }
                 LooseCall.Invoke(view, "AlignUp", Activator.CreateInstance(vector, 0.0, 0.0, 1.0));
             }
             catch (Exception ex) { Logger.Error("nw", "Setting the camera upright failed: " + ex.Message); }

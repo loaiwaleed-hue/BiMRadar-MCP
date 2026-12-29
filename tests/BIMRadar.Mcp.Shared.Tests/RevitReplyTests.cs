@@ -368,6 +368,7 @@ namespace BIMRadar.Mcp.Shared.Tests
                 True(AnswerSender.SameDocument(@"C:\j\all.nwf", "c:/j/ALL.nwf", "x"), "path");
                 True(!AnswerSender.SameDocument(@"C:\j\all.nwf", @"C:\k\all.nwf", "all.nwf") && !AnswerSender.SameDocument(@"C:\j\all.nwf", "", "all.nwf"), "never another file");
                 True(AnswerSender.SameDocument("Untitled", "", "untitled") && !AnswerSender.SameDocument("Untitled", @"C:\Untitled", "Untitled"), "title only without a path");
+                True(AnswerSender.SameDocument("Untitled.nwf", "", "Untitled"), "an unsaved file with and without the extension");
                 var links = new NavisLinks();
                 string why, other;
                 True(links.Sender().Report(@"C:\j\all.nwf", "t1", out why, out other) == null && why.EndsWith("Open this file in Navisworks to make the report.", StringComparison.Ordinal), why);

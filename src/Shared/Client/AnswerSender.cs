@@ -46,7 +46,8 @@ namespace BIMRadar.Mcp.Shared
             {
                 return string.Equals(listDocument.Replace('/', '\\'), (path ?? "").Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
             }
-            return string.IsNullOrEmpty(path) && string.Equals(listDocument, title, StringComparison.OrdinalIgnoreCase);
+            // An unsaved file is "Untitled" in one place and "Untitled.nwf" in another.
+            return string.IsNullOrEmpty(path) && string.Equals(DocumentNames.Stem(listDocument), DocumentNames.Stem(title), StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>The one session with this document open, attached; else null and why.</summary>
@@ -83,7 +84,7 @@ namespace BIMRadar.Mcp.Shared
                     keep = emptyToo && document == null && ex.Kind == CallFailure.NoDocument;
                     // Only a window that shows this file's name can be the one that did not answer.
                     busy |= ex.Kind == CallFailure.Busy
-                        && (document == null || string.Equals(DocumentNames.FileName(document), session.ActiveDocTitle, StringComparison.OrdinalIgnoreCase));
+                        && (document == null || live.Count == 1 || string.Equals(DocumentNames.Stem(document), DocumentNames.Stem(session.ActiveDocTitle), StringComparison.OrdinalIgnoreCase));
                 }
                 if (keep) { found.Add(client); }
                 else { client.Close(); }

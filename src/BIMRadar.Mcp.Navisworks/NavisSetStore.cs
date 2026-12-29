@@ -106,7 +106,10 @@ namespace BIMRadar.Mcp.Navisworks
                 var set = Item(node) as SelectionSet;
                 if (set == null || !set.HasSearch) { return null; }
                 Search search = set.Search;
-                if (Read(search, "Locations").ToString() != "DescendantsAndSelf" || !true.Equals(Read(Read(search, "Selection"), "HasSelectAll"))) { return null; }
+                // The API has no "everything is selected": it is a selection that is neither empty nor made of items or sets.
+                object where = Read(search, "Selection");
+                if (Read(search, "Locations").ToString() != "DescendantsAndSelf" || !false.Equals(Read(where, "IsClear"))
+                    || !false.Equals(Read(where, "HasExplicitSelection")) || !false.Equals(Read(where, "HasSelectionSources"))) { return null; }
                 var spec = new SearchSpec();
                 List<ConditionSpec> group = null;
                 foreach (object condition in (IEnumerable)Read(search, "SearchConditions"))

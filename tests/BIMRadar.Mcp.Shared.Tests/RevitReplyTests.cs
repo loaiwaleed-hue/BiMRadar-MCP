@@ -161,16 +161,25 @@ namespace BIMRadar.Mcp.Shared.Tests
             Add("clash window: only another clash of the user counts, once it is the same twice", () =>
             {
                 var host = new BIMRadar.Mcp.Navisworks.Pure.HostSelection();
-                Equal(null, host.See("a"), "what was selected before");
-                Equal(null, host.See("b"), "just clicked");
-                Equal("b", host.See("b"), "stays");
-                Equal(null, host.See("b"), "once");
+                Equal(null, host.See("a", false), "what was selected before");
+                Equal(null, host.See("b", false), "just clicked");
+                Equal("b", host.See("b", false), "stays");
+                Equal(null, host.See("b", false), "once");
                 host.Own("c");
-                Equal(null, host.See("c"), "ours");
-                Equal(null, host.See(null), "nothing");
-                Equal(null, host.See(null), "nothing, twice");
-                Equal(null, host.See("c"), "back");
-                Equal("c", host.See("c"), "clicked again after nothing");
+                Equal(null, host.See("c", false), "ours");
+                Equal(null, host.See(null, false), "nothing");
+                Equal(null, host.See(null, false), "nothing, twice");
+                Equal(null, host.See("c", false), "back");
+                Equal("c", host.See("c", false), "clicked again after nothing");
+                Equal(null, host.See("c", true), "into the window");
+                Equal(null, host.See("c", true), "a moment later");
+                Equal("c", host.See("c", true), "the same clash is shown again");
+                Equal(null, host.See("c", true), "once");
+                Equal(null, host.See("c", false), "out");
+                Equal(null, host.See("c", true), "in");
+                host.Own("d");
+                Equal(null, host.See("d", true), "our own card came first");
+                Equal(null, host.See("d", true), "nothing more");
             });
 
             Add("answers: one file each, oldest first, unseen by the clash lists, replaced by a newer value, held while applied", () =>

@@ -9,6 +9,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Report window: **3D model of the clashes** (off by default). In the page, **Show in 3D** zooms to a clash: item 1 red, item 2 green, what is around it see-through. The model is inside the HTML file and needs no internet.
 - **Heatmap** in the dashboard: where in plan the clashes are, and the ten worst zones; a click lists them. With the 3D model, **Heatmap in 3D** colours the building from yellow to red and shows the counts of the worst zones; opening a clash turns it off.
 
+### Fixed (clashes, live use)
+- Show in Revit finds curtain wall mullions, which carry the id of a hidden type in the NWC, by their place and name.
+- Clicking into Clash Detective on the clash that is already selected brings the BIMRadar view back too.
+- Revit, Report: when the file of the test is not open in Navisworks, the window says which one is and offers its report.
+- The conditions of search sets can be read in Navisworks 2024, so unchanged sets are seen as unchanged.
+
 ### Fixed (clash matrix)
 - The parameter that holds the matrix codes is found by its values, whatever its name, in Navisworks and in Revit.
 - A new parameter is called `Clash_Code`; models filled under the old name still work.

@@ -182,15 +182,25 @@ namespace BIMRadar.Mcp.Shared
         private static string Count(int n) { return n.ToString("N0", CultureInfo.InvariantCulture) + (n == 1 ? " clash" : " clashes"); }
 
         /// <summary>The report of one test as a new HTML file; the path, or null and a sentence.</summary>
-        internal string Report(string document, string testId, out string why)
+        /// <param name="document">Null for the one that is open.</param>
+        /// <param name="testId">Null for all tests.</param>
+        /// <param name="other">The file that is open instead of the wanted one, or null.</param>
+        internal string Report(string document, string testId, out string why, out string other)
         {
+            other = null;
             HostClient client = null;
             try
             {
                 client = Find(document, out why);
-                if (client == null) { why += " Open this file in Navisworks to make the report."; return null; }
+                if (client == null)
+                {
+                    other = document == null ? null : OpenFile();
+                    if (other == null) { why += " Open this file in Navisworks to make the report."; }
+                    return null;
+                }
                 if (!client.HasTool(ReportTool)) { why = "BIMRadar in this Navisworks cannot make a report (Navisworks Manage is needed)."; return null; }
-                var args = new Dictionary<string, object> { { "test", testId }, { "format", "html" }, { "dry_run", false } };
+                var args = new Dictionary<string, object> { { "format", "html" }, { "dry_run", false } };
+                if (testId != null) { args["test"] = testId; }
                 // An older Navisworks plugin refuses an argument it does not know.
                 if (TakesArgument(client, ReportTool, "pictures")) { args["pictures"] = true; }
                 var reply = client.Call(ReportTool, args) as Dictionary<string, object>;
@@ -208,6 +218,21 @@ namespace BIMRadar.Mcp.Shared
             {
                 if (client != null) { client.Close(); }
             }
+        }
+
+        /// <summary>The name of the file in the only Navisworks window, or null.</summary>
+        private string OpenFile()
+        {
+            string why;
+            HostClient client = Find(null, out why);
+            if (client == null) { return null; }
+            try
+            {
+                var info = client.Call(InfoTool, new Dictionary<string, object>()) as Dictionary<string, object>;
+                return info == null ? null : DocumentNames.FileName(Text(info, "path") ?? Text(info, "title"));
+            }
+            catch (ServerToolException) { return null; }
+            finally { client.Close(); }
         }
 
         private static bool TakesArgument(HostClient client, string tool, string argument)

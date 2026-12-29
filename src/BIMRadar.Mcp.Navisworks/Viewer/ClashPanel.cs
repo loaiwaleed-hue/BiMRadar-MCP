@@ -1012,7 +1012,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Document doc = Current();
             if (doc == null || Key(doc) != _documentKey) { return; }
             var select = ClashLoader.Store(doc) as IClashSelect;
-            string clicked = select == null ? null : _host.See(select.SelectedInHost());
+            string clicked = select == null ? null : _host.See(select.SelectedInHost(), select.HostInFront());
             if (clicked != null) { _wanted = clicked; _wantedTest = false; }
             if (_wanted == null || !_onOverview && (_reader == null || !_reader.Finished)) { return; }
             if (!_onOverview && ShowWanted(doc)) { return; }

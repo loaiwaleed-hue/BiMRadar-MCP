@@ -162,6 +162,8 @@ namespace BIMRadar.Mcp.Navisworks.Clash
             return null;
         }
 
+        public bool HostInFront() { return ClashDetectiveLink.InFront(); }
+
         public string SelectedInHost()
         {
             var item = ClashDetectiveLink.Selected() as SavedItem;

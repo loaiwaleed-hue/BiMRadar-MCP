@@ -12,6 +12,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         string SelectInHost(string testId, string clashId);
         /// <summary>The clash selected in the host's own window, or null (none, a group, or not known in this version).</summary>
         string SelectedInHost();
+        /// <summary>Whether the user works in the host's own window; it then shows its clash in its own style.</summary>
+        bool HostInFront();
     }
 
     /// <summary>

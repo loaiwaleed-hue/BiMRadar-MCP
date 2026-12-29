@@ -227,18 +227,24 @@ namespace BIMRadar.Mcp.Revit.ClashUi
         private void Report()
         {
             ModelTest test = Current;
-            if (_reporting || test == null) { return; }
+            if (test != null) { Report(test.Document, test.TestId, DocumentNames.FileName(test.Document)); }
+        }
+
+        /// <param name="document">Null for the file that is open in Navisworks, with all its tests.</param>
+        private void Report(string document, string testId, string name)
+        {
+            if (_reporting) { return; }
             _reporting = true;
             _report.IsEnabled = false;
             _note.Text = "Making the report\u2026";
             Task.Run(() =>
             {
-                string message;
+                string message, other = null;
                 bool made = false;
                 try
                 {
                     string why;
-                    string path = Sender().Report(test.Document, test.TestId, out why);
+                    string path = Sender().Report(document, testId, out why, out other);
                     if (path == null) { message = why; }
                     else if (!File.Exists(path)) { message = "Navisworks wrote no file at " + path; }
                     else
@@ -259,7 +265,14 @@ namespace BIMRadar.Mcp.Revit.ClashUi
                     _report.IsEnabled = Current != null;
                     _note.Text = message;
                     // The line below the cards is easily missed, and a button that seems to do nothing is worse.
-                    if (!made) { MessageBox.Show(message, "Clash report", MessageBoxButton.OK, MessageBoxImage.Information); }
+                    if (other != null)
+                    {
+                        // Not the same clashes, so not done without asking.
+                        string question = "This test comes from '" + name + "', which is not open in Navisworks. Open there now: '" + other + "'.\n\nMake a report of all tests of '" + other
+                            + "' instead?\n\nFor the report of this test, open '" + name + "' in Navisworks first.";
+                        if (MessageBox.Show(question, "Clash report", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) { Report(null, null, other); }
+                    }
+                    else if (!made) { MessageBox.Show(message, "Clash report", MessageBoxButton.OK, MessageBoxImage.Information); }
                 })));
             });
         }

@@ -378,6 +378,9 @@ function listed(id, value) {
   return rows.some(function (r) { return get(r).some(function (x) { return (x || NONE) === value; }); });
 }
 
+// A card opens the 3D view; when it is open already, it has followed the filter.
+function light3d(opener) { if (has3d && $('m3').hidden) { seen = null; if (heatOn) { heat3d(false); } show3d(null, opener); } }
+
 function tiles() {
   var box = $('tiles');
   box.textContent = '';
@@ -392,10 +395,11 @@ function tiles() {
     b.appendChild(head);
     b.appendChild(el('div', value, 'value'));
     b.appendChild(el('div', sub, 'sub'));
-    if (id === 'all') { b.addEventListener('click', clear); }
+    if (has3d) { b.title = 'Lists these clashes and shows them in 3D'; }
+    if (id === 'all') { b.addEventListener('click', function () { clear(); light3d(b); }); }
     else if (listed(id, filter)) {
       if ($(id).value === filter) { b.classList.add('on'); }
-      b.addEventListener('click', function () { toggle(id, filter); });
+      b.addEventListener('click', function () { toggle(id, filter); if ($(id).value === filter) { light3d(b); } });
     } else { b.disabled = true; }
     box.appendChild(b);
   }
@@ -417,7 +421,7 @@ function since(total, open) {
     b.appendChild(el('span', ' ' + word));
     if (listed(id, value)) {
       if ($(id).value === value) { b.classList.add('on'); }
-      b.addEventListener('click', function () { toggle(id, value); });
+      b.addEventListener('click', function () { toggle(id, value); if ($(id).value === value) { light3d(b); } });
     } else { b.disabled = true; if (n) { b.title = 'Not listed below'; } }
     box.appendChild(b);
   }
@@ -1289,6 +1293,7 @@ function apply() {
   charts();
   sticky();
   refresh3d();
+  follow3d();
 }
 
 function clear() {

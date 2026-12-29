@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Added (3D model in the clash report)
 - Report window: **3D model of the clashes** (off by default). In the page, **Show in 3D** zooms to a clash: item 1 red, item 2 green, what is around it see-through. The model is inside the HTML file and needs no internet.
 - **Heatmap** in the dashboard: where in plan the clashes are, and the ten worst zones; a click lists them. With the 3D model, **Heatmap in 3D** colours the building from yellow to red and shows the counts of the worst zones; opening a clash turns it off.
+- With the 3D model, a click on a **card** (Active, Reviewed, open and so on) lights up all its clashes in 3D; charts and filters do the same while the 3D view is open. **Show all** goes back from one clash to all of the list, **Hide clashes** shows the model alone, and the heatmap can be turned off where it is turned on.
 
 ### Fixed (clashes, live use)
 - Report: the pictures are larger, close to the clash point, and a large element that would hide the other is a little see-through.

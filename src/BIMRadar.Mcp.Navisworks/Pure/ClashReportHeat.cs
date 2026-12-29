@@ -11,6 +11,8 @@ namespace BIMRadar.Mcp.Navisworks.Pure
 .heat-tools .btn{padding:2px 10px}
 .heat-tools select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
 .card svg.heat .cell{stroke:var(--card);stroke-width:1}
+.card svg.heat{margin-top:12px}
+.card svg.heat .floor{fill:none;stroke:var(--line)}
 .card svg.heat .empty{fill:var(--line);opacity:.45}
 .card svg.heat .on .cell{stroke:var(--ink);stroke-width:2.5}
 .card svg.heat [role=button]:hover .cell{stroke:var(--ink);stroke-width:1.5}
@@ -45,8 +47,8 @@ var heatSizes = [0.5, 1, 2, 3, 5, 10, 20, 50, 100, 200, 500];
 function square() {
   if (heatSize) { return heatSize; }
   if (!heatField) { return 2; }
-  for (var i = 0; i < heatSizes.length; i++) { if (heatField.long / heatSizes[i] <= 28) { return heatSizes[i]; } }
-  return Math.ceil(heatField.long / 28);
+  for (var i = 0; i < heatSizes.length; i++) { if (heatField.long / heatSizes[i] <= 24) { return heatSizes[i]; } }
+  return Math.ceil(heatField.long / 24);
 }
 function zoneKey(r) {
   if (!heatField || r.px === null || r.px < heatField.x[0] || r.px > heatField.x[1] || r.py < heatField.y[0] || r.py > heatField.y[1]) { return null; }
@@ -120,10 +122,12 @@ function heatCards() {
   wrap.appendChild(size);
   top3.appendChild(wrap);
   if (has3d) {
-    var in3 = el('button', 'Heatmap in 3D', 'btn');
+    var in3 = el('button', '', 'btn');
     in3.type = 'button';
-    in3.addEventListener('click', function () { heat3d(true, in3); });
+    in3.id = 'heat_3d';
+    in3.addEventListener('click', function () { if (heatOn) { heat3d(false); } else { heat3d(true, in3); } });
     top3.appendChild(in3);
+    heatButton();
   }
 
   var s4 = square(), list = heatRows(), cells = new Map(), any = new Set(), outside = 0, max = 0;
@@ -138,7 +142,9 @@ function heatCards() {
   var x0 = Math.floor(heatField.x[0] / s4), x1 = Math.floor(heatField.x[1] / s4), y0 = Math.floor(heatField.y[0] / s4), y1 = Math.floor(heatField.y[1] / s4);
   var nx = x1 - x0 + 1, ny = y1 - y0 + 1, w = inner(c), side = Math.min(w / nx, 460 / ny, 64), left = (w - side * nx) / 2;
   var s = svg('svg', { viewBox: '0 0 ' + w + ' ' + (side * ny), role: 'group', 'aria-label': 'Clashes in plan', 'class': 'heat' });
+  c.insertBefore(el('p', 'The floor seen from above, cut into squares of ' + s4 + ' m. The number is how many clashes are in the square; red is the worst.', 'muted'), null);
   c.appendChild(s);
+  s.appendChild(svg('rect', { x: left, y: 0, width: side * nx, height: side * ny, rx: 4, 'class': 'floor' }));
   any.forEach(function (key) {
     var at = key.split(',').map(Number), l = cells.get(key) || [], g = svg('g', {}), x = left + (at[0] - x0) * side, y = (y1 - at[1]) * side;
     var fill = svg('rect', { x: x, y: y, width: side, height: side, rx: Math.min(3, side / 6), 'class': l.length ? 'cell' : 'cell empty' });
@@ -147,7 +153,7 @@ function heatCards() {
       // The root keeps squares with few clashes apart when one square has very many.
       var share = max > 1 ? Math.sqrt((l.length - 1) / (max - 1)) : 1;
       if (l.length) { fill.style.fill = heatColor(share); }
-      if (l.length && side >= 17) {
+      if (l.length && side >= 15) {
         g.appendChild(svg('text', { x: x + side / 2, y: y + side / 2 + 4, 'text-anchor': 'middle', 'class': share < 0.6 ? 'dark' : '', style: share < 0.6 ? '' : 'fill:#fff' }, l.length > 999 && side < 34 ? Math.round(l.length / 1000) + 'k' : String(l.length)));
       }
       var levels = counts(l, function (r) { return r.lv; }), lines = Array.from(levels.entries()).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 5)

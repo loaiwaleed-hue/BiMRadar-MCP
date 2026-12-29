@@ -70,7 +70,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         public string Names(bool first, int max)
         {
             IList<ElementInfo<T>> elements = Elements(first);
-            if (elements.Count == 0) { return "nothing reported"; }
+            if (elements.Count == 0) { return "no item in the model, see Deleted elements on the Overview"; }
             var names = new List<string>();
             var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (ElementInfo<T> e in elements)

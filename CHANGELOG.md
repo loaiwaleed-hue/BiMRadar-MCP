@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+- HTML report: the heading row of 'Deleted elements to check' and 'Solved clashes' no longer floats over the rows.
+
+### Changed (Overview)
+- The discipline matrix shows each pair once, as a clash matrix does: the upper half is empty.
+- 'Deleted elements' button: name, element id, file, date and solved clashes of each, from the report history.
+
 ### Fixed (report photos)
 - A report held at most 300 different photos, so larger reports had rows without one. Now up to 2,000: the first 300 full size, the rest smaller.
 

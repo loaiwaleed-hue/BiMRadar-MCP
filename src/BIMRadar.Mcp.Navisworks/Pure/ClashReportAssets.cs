@@ -182,6 +182,7 @@ th .key .dot{width:8px;height:8px;border-radius:2px;margin-right:4px}
 #ended .scroll{max-height:360px;overflow:auto;margin-top:8px}
 #ended table{width:100%;border-collapse:collapse}
 #ended th,#ended td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+#ended th{position:static;cursor:default}
 tr.test td{background:var(--page);border-top:2px solid var(--axis);padding:10px 8px}
 .test-head{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center}
 .test-name{font:inherit;font-size:14px;font-weight:600;color:var(--ink);background:none;border:0;padding:0;cursor:pointer;text-align:left}

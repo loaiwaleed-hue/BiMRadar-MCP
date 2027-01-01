@@ -80,6 +80,7 @@ namespace BIMRadar.Mcp.Shared.Tests
             RegisterNavisworksViewpoints();
             RegisterRevitReplies();
             RegisterNavisworksOverview();
+            RegisterModelCompare();
 
             int failed = 0;
             foreach (var t in Tests)

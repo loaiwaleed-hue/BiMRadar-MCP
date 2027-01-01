@@ -28,6 +28,22 @@ namespace BIMRadar.Mcp.Revit
 
             ClashUi.ClashesPanel.Register(application);
 
+            // The red copies of the compare view must never reach the team.
+            application.ControlledApplication.DocumentSynchronizingWithCentral += (s, e) =>
+            {
+                try
+                {
+                    if (!Compare.CompareView.HasGhosts(e.Document)) { return; }
+                    using (var t = new Autodesk.Revit.DB.Transaction(e.Document, "BIMRadar compare clear"))
+                    {
+                        t.Start();
+                        Compare.CompareView.RemoveGhosts(e.Document);
+                        t.Commit();
+                    }
+                }
+                catch (System.Exception ex) { Logger.Error(Host.RouteAddin, "Compare copies were not removed before the sync: " + ex); }
+            };
+
             return Result.Succeeded;
         }
 

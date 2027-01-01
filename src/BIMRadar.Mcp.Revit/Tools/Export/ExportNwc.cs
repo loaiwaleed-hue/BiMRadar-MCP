@@ -207,6 +207,16 @@ namespace BIMRadar.Mcp.Revit.Tools.ExportTools
                 options.ConvertLinkedCADFormats = st.CadFormats;
                 options.Parameters = st.Parameters;
                 options.FacetingFactor = st.Faceting;
+                // The red copies of the compare view are not part of the model: they would clash in Navisworks.
+                if (Compare.CompareView.HasGhosts(doc))
+                {
+                    using (var t = new Transaction(doc, "BIMRadar compare clear"))
+                    {
+                        t.Start();
+                        Compare.CompareView.RemoveGhosts(doc);
+                        t.Commit();
+                    }
+                }
                 doc.Export(folder, st.FileBase, options);
                 return true;   // the NWC export reports nothing; the base class checks the file
             }

@@ -18,6 +18,7 @@ namespace BIMRadar.Mcp.Revit.Ribbon
         internal const string StopButtonName = "BIMRadar.Mcp.Stop";
         internal const string SettingsButtonName = "BIMRadar.Mcp.Settings";
         internal const string ClashesButtonName = "BIMRadar.Mcp.Clashes";
+        internal const string CompareButtonName = "BIMRadar.Mcp.Compare";
 
         internal static void EnsureMcpPanel(UIControlledApplication app, string dllPath)
         {
@@ -62,6 +63,9 @@ namespace BIMRadar.Mcp.Revit.Ribbon
 
             AddButton(panel, ClashesButtonName, "Clashes", typeof(ClashesCommand), dllPath,
                 "The open clashes of this model as cards, saved by the Clashes panel in Navisworks. Click one to see it in a clear 3D view.", "clashes32.png", "clashes16.png");
+
+            AddButton(panel, CompareButtonName, "Compare", typeof(CompareCommand), dllPath,
+                "What was added, changed and deleted since an older copy or a saved snapshot, coloured in a 3D view.", "clashes32.png", "clashes16.png");
 
             // The single Routines dropdown (T10): created last so it sits after the buttons above. It works without the listener, so it is not tied to the buttons above.
             RoutinesRibbon.AttachAddin(app, panel, dllPath);

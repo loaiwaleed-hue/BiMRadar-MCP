@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (Revit)
+- Compare button: against an older RVT or a saved snapshot. A 3D view shows added blue, changed orange and deleted as red see-through copies, with a list to step through and save.
+
 ### Added (report)
 - 'Compare with\u2026' in the report window: pick an older report to see what is new, solved, reopened and deleted since it. Reports now carry what is needed for this; renaming a file does not matter.
 

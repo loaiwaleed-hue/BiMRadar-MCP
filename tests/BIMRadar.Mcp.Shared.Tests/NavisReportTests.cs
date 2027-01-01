@@ -198,6 +198,29 @@ namespace BIMRadar.Mcp.Shared.Tests
                 finally { Directory.Delete(dir, true); }
             });
 
+            Add("clash history: compare with an older report, whatever the history holds", () =>
+            {
+                string dir = TempDir();
+                try
+                {
+                    var history = new ClashHistory(dir);
+                    HistoryState old = State(Day(1), "t1", "a:New", "b:New");
+                    old.Tests[0].Info["a"] = new HistoryClash { Name = "<x>", One = new HistoryElement { Id = "7", Name = "Roof" } };
+                    string page = "<html>" + ClashHistory.SnapshotStart + ClashHistory.SnapshotJson(old) + "</script></html>";
+                    HistoryState read = ClashHistory.FromReport(page);
+                    Equal("<x>", read.Tests[0].Info["a"].Name, "text survives");
+                    history.Report("a.nwf", State(Day(2), "t1", "a:New", "c:New"), true);
+                    ReportChanges changes = history.Report("a.nwf", State(Day(3), "t1", "b:Resolved", "c:New"), true, null, read);
+                    True(changes.Chosen && changes.Since == old.Time, "picked");
+                    Equal("1 1 1", changes.New + " " + changes.Solved + " " + changes.Gone, "c new, b solved, a gone");
+                    Throws<InvalidDataException>(() => ClashHistory.FromReport("<html></html>"));
+                    HistoryState other = State(Day(4), "t9", "z:New");
+                    other.Tests[0].Name = "Another";
+                    Throws<InvalidDataException>(() => history.Report("a.nwf", other, true, null, read));
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
             Add("clash history: deleted elements are read back once each, without changing the history", () =>
             {
                 string dir = TempDir();

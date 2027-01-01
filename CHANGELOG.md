@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (report)
+- 'Compare with\u2026' in the report window: pick an older report to see what is new, solved, reopened and deleted since it. Reports now carry what is needed for this; renaming a file does not matter.
+
 ### Fixed (Run clashes, report section)
 - A dialog open in Navisworks is named as the reason, and an unsaved (Untitled) file is found.
 - 3D section: X and Y run along the walls of the model.

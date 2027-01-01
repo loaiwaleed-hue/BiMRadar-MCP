@@ -64,6 +64,10 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     {
         /// <summary>When the report compared with was made; null when there is nothing to compare with.</summary>
         public DateTime? Since;
+        /// <summary>Compared with a report the user picked, not with the last one.</summary>
+        public bool Chosen;
+        /// <summary>Tests the picked report did not have; they are left out of the comparison.</summary>
+        public int LeftOut;
         /// <summary>Why there is nothing to compare with.</summary>
         public string Note;
         public int New, Solved, Reopened, Gone;
@@ -164,7 +168,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
         /// (<paramref name="allTests"/>) is then remembered; a report of one test changes nothing, so that it cannot
         /// make the next report count wrongly. How the rows are filtered plays no part.
         /// </summary>
-        public ReportChanges Report(string document, HistoryState now, bool allTests, IElementLook look = null)
+        public ReportChanges Report(string document, HistoryState now, bool allTests, IElementLook look = null, HistoryState compareWith = null)
         {
             var changes = new ReportChanges();
             if (string.IsNullOrEmpty(document))
@@ -197,10 +201,95 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 Save(document, data);
             }
             Trend(data, now, allTests, changes);
-            changes.Events.AddRange(data.Events);
+            if (compareWith != null) { Against(compareWith, now, look, changes); }
+            else { changes.Events.AddRange(data.Events); }
             changes.Events.Sort((a, b) => b.Time.CompareTo(a.Time));
             changes.Waiting = data.Waiting.Count;
             return changes;
+        }
+
+        /// <summary>The changes since a picked report instead; the history itself is not touched by it.</summary>
+        private void Against(HistoryState before, HistoryState now, IElementLook look, ReportChanges into)
+        {
+            // A test only one of the two reports has says nothing about changes.
+            var both = new HistoryState { Time = now.Time };
+            var old = new HistoryState { Time = before.Time };
+            into.LeftOut = 0;
+            foreach (HistoryTest t in now.Tests)
+            {
+                HistoryTest o = before.Tests.Find(x => x.Id == t.Id) ?? before.Tests.Find(x => string.Equals(x.Name, t.Name, StringComparison.Ordinal));
+                if (o == null || old.Tests.Contains(o)) { into.LeftOut++; continue; }
+                both.Tests.Add(t);
+                old.Tests.Add(o);
+            }
+            if (both.Tests.Count == 0) { throw new InvalidDataException("The picked report has none of these tests. Pick a report of the same Navisworks file."); }
+            into.Clashes.Clear();
+            into.New = into.Solved = into.Reopened = into.Gone = 0;
+            into.Note = null;
+            into.Chosen = true;
+            into.Since = before.Time;
+            ReportChanges.Compare(old, both, false, into);
+            var picked = new Data();
+            Remember(picked, old, old, both, look);
+            into.Events.AddRange(picked.Events);
+            into.Waiting = picked.Waiting.Count;
+        }
+
+        /// <summary>The state a report carries, so that a later one can be compared with it.</summary>
+        public static string SnapshotJson(HistoryState state)
+        {
+            return Json.Serialize(StateJson(state)).Replace("<", "\\u003c").Replace(">", "\\u003e").Replace("&", "\\u0026");
+        }
+
+        public const string SnapshotStart = "<script type=\"application/json\" id=\"snapshot\">";
+
+        /// <summary>The state inside an HTML report; says why when there is none.</summary>
+        public static HistoryState FromReport(string html)
+        {
+            int at = html.IndexOf(SnapshotStart, StringComparison.Ordinal);
+            int end = at < 0 ? -1 : html.IndexOf("</script>", at, StringComparison.Ordinal);
+            if (end < 0) { throw new InvalidDataException("This report was made by an older BIMRadar and holds nothing to compare with."); }
+            at += SnapshotStart.Length;
+            try { return State((Dictionary<string, object>)Json.Parse(html.Substring(at, end - at))); }
+            catch (Exception ex) { throw new InvalidDataException("The report could not be read: " + ex.Message); }
+        }
+
+        private static Dictionary<string, object> StateJson(HistoryState r)
+        {
+            var tests = new List<object>();
+            foreach (HistoryTest t in r.Tests)
+            {
+                var open = new List<object>();
+                var closed = new List<object>();
+                foreach (string id in t.Open) { open.Add(id); }
+                foreach (string id in t.Closed) { closed.Add(id); }
+                var info = new Dictionary<string, object>();
+                foreach (var clash in t.Info) { info[clash.Key] = new List<object> { clash.Value.Name, Json1(clash.Value.One), Json1(clash.Value.Two) }; }
+                tests.Add(new Dictionary<string, object> { { "id", t.Id }, { "name", t.Name }, { "open", open }, { "closed", closed }, { "info", info } });
+            }
+            return new Dictionary<string, object> { { "t", Time(r.Time) }, { "tests", tests } };
+        }
+
+        private static HistoryState State(Dictionary<string, object> r)
+        {
+            var state = new HistoryState { Time = Time(r["t"]) };
+            foreach (Dictionary<string, object> t in (List<object>)r["tests"])
+            {
+                var test = new HistoryTest { Id = (string)t["id"], Name = (string)t["name"] };
+                foreach (string id in (List<object>)t["open"]) { test.Open.Add(id); }
+                foreach (string id in (List<object>)t["closed"]) { test.Closed.Add(id); }
+                object info;
+                if (t.TryGetValue("info", out info))
+                {
+                    foreach (var clash in (Dictionary<string, object>)info)
+                    {
+                        var values = (List<object>)clash.Value;
+                        test.Info[clash.Key] = new HistoryClash { Name = values[0] as string, One = Element(values[1]), Two = Element(values[2]) };
+                    }
+                }
+                state.Tests.Add(test);
+            }
+            return state;
         }
 
         /// <summary>What ended: into the log as deleted or solved, or waiting when that cannot be told yet.</summary>
@@ -436,27 +525,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                     }
                     data.Days.Add(day);
                 }
-                foreach (Dictionary<string, object> r in (List<object>)root["reports"])
-                {
-                    var state = new HistoryState { Time = Time(r["t"]) };
-                    foreach (Dictionary<string, object> t in (List<object>)r["tests"])
-                    {
-                        var test = new HistoryTest { Id = (string)t["id"], Name = (string)t["name"] };
-                        foreach (string id in (List<object>)t["open"]) { test.Open.Add(id); }
-                        foreach (string id in (List<object>)t["closed"]) { test.Closed.Add(id); }
-                        object info;
-                        if (t.TryGetValue("info", out info))
-                        {
-                            foreach (var clash in (Dictionary<string, object>)info)
-                            {
-                                var values = (List<object>)clash.Value;
-                                test.Info[clash.Key] = new HistoryClash { Name = values[0] as string, One = Element(values[1]), Two = Element(values[2]) };
-                            }
-                        }
-                        state.Tests.Add(test);
-                    }
-                    data.Reports.Add(state);
-                }
+                foreach (Dictionary<string, object> r in (List<object>)root["reports"]) { data.Reports.Add(State(r)); }
                 ReadEvents(root, "log", data.Events);
                 ReadEvents(root, "waiting", data.Waiting);
                 return data;
@@ -497,21 +566,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 days.Add(new Dictionary<string, object> { { "t", Time(d.Time) }, { "tests", tests } });
             }
             var reports = new List<object>();
-            foreach (HistoryState r in data.Reports)
-            {
-                var tests = new List<object>();
-                foreach (HistoryTest t in r.Tests)
-                {
-                    var open = new List<object>();
-                    var closed = new List<object>();
-                    foreach (string id in t.Open) { open.Add(id); }
-                    foreach (string id in t.Closed) { closed.Add(id); }
-                    var info = new Dictionary<string, object>();
-                    foreach (var clash in t.Info) { info[clash.Key] = new List<object> { clash.Value.Name, Json1(clash.Value.One), Json1(clash.Value.Two) }; }
-                    tests.Add(new Dictionary<string, object> { { "id", t.Id }, { "name", t.Name }, { "open", open }, { "closed", closed }, { "info", info } });
-                }
-                reports.Add(new Dictionary<string, object> { { "t", Time(r.Time) }, { "tests", tests } });
-            }
+            foreach (HistoryState r in data.Reports) { reports.Add(StateJson(r)); }
             try
             {
                 ReportFile.Write(PathOf(document), Json.Serialize(new Dictionary<string, object>

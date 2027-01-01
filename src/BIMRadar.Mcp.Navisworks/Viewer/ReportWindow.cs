@@ -32,6 +32,9 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private readonly Panel _tests = new Panel();
         private readonly Panel _clashes = new Panel();
         private readonly Label _status = new Label();
+        private readonly Button _compare = new Button { Text = "Compare with\u2026" };
+        private readonly Label _compareNote = new Label { Text = "the last report", AutoEllipsis = true };
+        private HistoryState _compareWith;
         private readonly Button _write = new Button { Text = "Write report" };
         private readonly Button _openFile = new Button { Text = "Open", Visible = false };
         private readonly Button _folder = new Button { Text = "Show in folder", Visible = false };
@@ -61,7 +64,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             StartPosition = FormStartPosition.CenterScreen;
             MinimizeBox = false;
             MaximizeBox = false;
-            ClientSize = new Size(px(440), px(330));
+            ClientSize = new Size(px(440), px(366));
 
             _one.Text = selected == null ? "This test" : "This test: " + selected.Name;
             _one.Enabled = selected != null;
@@ -79,12 +82,16 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _hint.SetBounds(px(30), px(156), px(398), px(20));
             _hint.ForeColor = SystemColors.GrayText;
             _model.SetBounds(px(12), px(180), px(416), px(24));
-            _status.SetBounds(px(12), px(210), px(416), px(78));
-            _write.SetBounds(px(12), px(294), px(110), px(28));
-            _openFile.SetBounds(px(12), px(294), px(80), px(28));
-            _folder.SetBounds(px(100), px(294), px(120), px(28));
-            _close.SetBounds(px(348), px(294), px(80), px(28));
-            Controls.AddRange(new Control[] { _tests, _clashes, _pictures, _hint, _model, _status, _write, _openFile, _folder, _close });
+            _compare.SetBounds(px(12), px(210), px(110), px(28));
+            _compareNote.SetBounds(px(130), px(216), px(298), px(20));
+            _compareNote.ForeColor = SystemColors.GrayText;
+            _status.SetBounds(px(12), px(246), px(416), px(78));
+            _write.SetBounds(px(12), px(330), px(110), px(28));
+            _openFile.SetBounds(px(12), px(330), px(80), px(28));
+            _folder.SetBounds(px(100), px(330), px(120), px(28));
+            _close.SetBounds(px(348), px(330), px(80), px(28));
+            _compare.Click += (s, e) => PickOlder();
+            Controls.AddRange(new Control[] { _tests, _clashes, _pictures, _hint, _model, _compare, _compareNote, _status, _write, _openFile, _folder, _close });
             AcceptButton = _write;
             CancelButton = _close;
 
@@ -92,6 +99,33 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             _timer.Tick += (s, e) => Safe(Some);
             _openFile.Click += (s, e) => Safe(() => Process.Start(new ProcessStartInfo(_path) { UseShellExecute = true }));
             _folder.Click += (s, e) => Safe(() => Process.Start("explorer.exe", "/select,\"" + _path + "\""));
+        }
+
+        private static string Folder()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "BIMRadar", "Exports");
+        }
+
+        /// <summary>An older report to compare with; a file that cannot serve says why and changes nothing.</summary>
+        private void PickOlder()
+        {
+            try
+            {
+                using (var pick = new OpenFileDialog { Filter = "Clash reports (*.html)|*.html", Title = "Compare with an older report" })
+                {
+                    if (Directory.Exists(Folder())) { pick.InitialDirectory = Folder(); }
+                    if (pick.ShowDialog(this) != DialogResult.OK) { return; }
+                    if (new FileInfo(pick.FileName).Length > 300L * 1024 * 1024) { throw new InvalidDataException("The file is too large."); }
+                    _compareWith = ClashHistory.FromReport(File.ReadAllText(pick.FileName));
+                    _compareNote.Text = "the report of " + _compareWith.Time.ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                    _status.Text = "";
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("nw", "Clash report compare: " + ex.Message);
+                _status.Text = ex.Message;
+            }
         }
 
         /// <summary>No exception may reach the host from a window event.</summary>
@@ -105,7 +139,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
                 Abandon();
                 _status.Text = (_path == null ? "The report was not written: " : "That did not work: ") + ex.Message;
                 _write.Enabled = _path == null;
-                _tests.Enabled = _clashes.Enabled = _pictures.Enabled = _model.Enabled = _path == null;
+                _tests.Enabled = _clashes.Enabled = _pictures.Enabled = _model.Enabled = _compare.Enabled = _path == null;
             }
         }
 
@@ -122,7 +156,7 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
         private void Begin()
         {
             _write.Enabled = false;
-            _tests.Enabled = _clashes.Enabled = _pictures.Enabled = _model.Enabled = false;
+            _tests.Enabled = _clashes.Enabled = _pictures.Enabled = _model.Enabled = _compare.Enabled = false;
             _status.Text = "Writing the report\u2026";
             _status.Refresh();
             IClashStore<ModelItem> store = _sameDocument() ? ClashLoader.Store(_doc) : null;
@@ -181,10 +215,10 @@ namespace BIMRadar.Mcp.Navisworks.Viewer
             Report report = _builder.Report;
             int total = _builder.Total;
             Abandon();
-            ReportHistory.Apply(report, NavisHistory.Create(), FeedSaver.Name(_doc), _every.Checked, new TreeElementLook<ModelItem>(new NavisModel(_doc)));
+            ReportHistory.Apply(report, NavisHistory.Create(), FeedSaver.Name(_doc), _every.Checked, new TreeElementLook<ModelItem>(new NavisModel(_doc)), _compareWith);
             string limit = ReportChoice.Limit(report, total);
             if (limit != null) { report.Truncation = limit; }
-            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "BIMRadar", "Exports");
+            string folder = Folder();
             _path = ReportFile.WriteNew(folder, DateTime.Now, ClashReport.Html(report));
             string problem = new JsonlAuditLog(JsonlAuditLog.DefaultDirectory()).Write(ReportChoice.Audit(_doc.Title, Environment.UserName,
                 _one.Checked ? _selected.Name : null, _open.Checked, report.Rows.Count, _path));

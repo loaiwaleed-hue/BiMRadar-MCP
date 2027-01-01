@@ -23,6 +23,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
               .Append("<title>").Append(ClashReport.Escape(report.Title)).Append("</title>\n<style>").Append(Style).Append("</style></head>\n")
               .Append(Body)
               .Append("<script type=\"application/json\" id=\"data\">").Append(Data(report)).Append("</script>\n")
+              .Append(report.State == null ? "" : ClashHistory.SnapshotStart + ClashHistory.SnapshotJson(report.State) + "</script>\n")
               .Append("<script type=\"application/json\" id=\"pics\">[");
             for (int i = 0; i < report.Pictures.Count; i++)
             {
@@ -147,7 +148,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
             return new Dictionary<string, object>
             {
                 { "since", c.Since.HasValue ? Day(c.Since.Value) + ", " + c.Since.Value.ToString("HH:mm", CultureInfo.InvariantCulture) : null },
-                { "note", c.Note }, { "new", c.New }, { "solved", c.Solved }, { "reopened", c.Reopened }, { "gone", c.Gone }
+                { "note", c.Note }, { "chosen", c.Chosen }, { "leftOut", c.LeftOut }, { "new", c.New }, { "solved", c.Solved }, { "reopened", c.Reopened }, { "gone", c.Gone }
             };
         }
 

@@ -285,7 +285,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
     public static class ReportHistory
     {
         /// <summary>Adds the changes and the trend, and puts "new", "solved" or "reopened" on the rows.</summary>
-        public static void Apply(Report report, ClashHistory history, string document, bool allTests, IElementLook look = null)
+        public static void Apply(Report report, ClashHistory history, string document, bool allTests, IElementLook look = null, HistoryState compareWith = null)
         {
             if (history == null || report.State == null) { return; }
             foreach (ReportRow row in report.Rows)
@@ -296,7 +296,7 @@ namespace BIMRadar.Mcp.Navisworks.Pure
                 int missing = (row.Deleted1 ? 1 : 0) | (row.Deleted2 ? 2 : 0);
                 if (missing != 0) { test.Missing[row.Id] = missing; }
             }
-            report.Changes = history.Report(document, report.State, allTests, look);
+            report.Changes = history.Report(document, report.State, allTests, look, compareWith);
             foreach (ReportRow row in report.Rows)
             {
                 string change;

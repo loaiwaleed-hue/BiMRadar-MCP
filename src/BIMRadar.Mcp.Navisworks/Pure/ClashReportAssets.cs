@@ -498,11 +498,12 @@ function since(total, open) {
     box.appendChild(el('span', 'Since last report: nothing to compare yet', 'lead'));
     return;
   }
-  box.appendChild(el('span', 'Since last report:', 'lead'));
+  box.appendChild(el('span', ch.chosen ? 'Since the report of ' + ch.since + ':' : 'Since last report:', 'lead'));
   chip(ch['new'], 'new', 'f_ch', 'new');
   chip(ch.solved, 'solved', 'f_ch', 'solved');
   if (ch.reopened) { chip(ch.reopened, 'reopened', 'f_ch', 'reopened'); }
   if (ch.gone) { box.appendChild(el('span', num(ch.gone) + ' no longer in the tests')); }
+  if (ch.leftOut) { box.appendChild(el('span', num(ch.leftOut) + ' tests were not in that report')); }
 }
 
 // ---- charts

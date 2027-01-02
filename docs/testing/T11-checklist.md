@@ -55,7 +55,7 @@ Open `claude_desktop_config.json` again (also the Store location `%LOCALAPPDATA%
 ## 7. Colleague PC (the dev.65 case: BIMRadar missing in Claude)
 Use a PC like the colleague's. Do each case, then restart Claude Desktop (quit from the tray) and check **bimradar** in the tools list:
 1. **Claude Desktop running during install.** Run the wizard with Claude running: it must stop and explain how to quit it fully (step 6). After quitting Claude and clicking Retry, install, tick **Open Claude Desktop now**: bimradar is there.
-2. **Claude with other local servers** (for example `aicon` as "Local dev"): after Setup all other servers are still listed and unchanged, plus bimradar; the backup `claude_desktop_config.json.bak-*` equals the original.
+2. **Claude with other local servers** (for example `another-server` as "Local dev"): after Setup all other servers are still listed and unchanged, plus bimradar; the backup `claude_desktop_config.json.bak-*` equals the original.
 3. **Claude installed after BIMRadar.** Run the wizard on a PC without Claude Desktop (Connect stays enabled and ticked; `install.log` shows the classic path written). Then install Claude Desktop and start it: bimradar is listed. If it is not, start Revit once (the add-in repairs the entry within seconds; see `logs\mcp-<date>.log`: "Claude connection repaired"), restart Claude Desktop.
 4. **Store (MSIX) Claude plus an old `%APPDATA%\Claude` folder:** `install.log` lists both locations and both files contain bimradar.
 5. **Entry dropped later:** delete the `bimradar` entry from the config by hand (Claude closed), start Revit, wait about 10 s: the entry is back (BIMRadar log line); other servers untouched; a backup exists.

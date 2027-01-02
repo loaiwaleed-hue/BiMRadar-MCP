@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.1.0-beta]
+
+First public beta. Revit 2022–2027, Navisworks Manage / Simulate 2022–2027, per-user Setup.
+
+- Claude tools for Revit (read, view, modify, create, export, run code) and Navisworks (read, search sets, viewpoints; clash tools on Manage).
+- Routines, workflows and pinned ribbon buttons that run without AI.
+- Clashes in Navisworks: overview, cards, clash matrix from Excel, HTML report with pictures, 3D, heatmap, deleted elements and comparison with an older report.
+- Clashes in Revit: cards, 3D clash view, answers back to Navisworks, run clashes, NWC settings.
+- Revit Compare: added, changed and deleted elements.
+- Setup connects Claude Desktop by itself; it is not code-signed yet, so Windows shows a warning.
+
+## [Development history before 0.1.0-beta]
+
+Notes as written while each part was built; "not yet run" refers to that time.
+
 ### Added (Revit)
 - Compare button: against an older RVT or a saved snapshot. A 3D view shows added blue, changed orange and deleted as red see-through copies, with a list to step through and save.
 

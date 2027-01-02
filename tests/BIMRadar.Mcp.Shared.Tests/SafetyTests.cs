@@ -291,14 +291,14 @@ namespace BIMRadar.Mcp.Shared.Tests
             {
                 string dir = TempDir();
                 var log = new JsonlAuditLog(dir, () => new DateTime(2026, 12, 15, 9, 0, 0));
-                var e = new AuditEntry { TimeUtc = new DateTime(2026, 12, 15, 6, 0, 0, DateTimeKind.Utc), User = "DOM\\loay", Model = "KSIA.rvt", Tool = "set_parameter",
+                var e = new AuditEntry { TimeUtc = new DateTime(2026, 12, 15, 6, 0, 0, DateTimeKind.Utc), User = "DOM\\loay", Model = "Sample.rvt", Tool = "set_parameter",
                     Arguments = new Dictionary<string, object> { { "elements", new List<object> { 1L } } }, DryRun = false, Status = "applied", Summary = "1 change(s)", UndoName = "BIMRadar: Set parameters" };
                 True(log.Write(e) == null, "ok");
                 log.Write(e);
                 string[] lines = File.ReadAllLines(Path.Combine(dir, "2026-12-15.jsonl"));
                 Equal(2, lines.Length, "two lines");
                 var d = (Dictionary<string, object>)Json.Parse(lines[0]);
-                Equal("DOM\\loay", d["user"], "user"); Equal("KSIA.rvt", d["model"], "model"); Equal("set_parameter", d["tool"], "tool");
+                Equal("DOM\\loay", d["user"], "user"); Equal("Sample.rvt", d["model"], "model"); Equal("set_parameter", d["tool"], "tool");
                 Equal(false, d["dryRun"], "dryRun"); Equal("BIMRadar: Set parameters", d["undoName"], "undo"); Equal("2026-12-15T06:00:00Z", d["time"], "time");
             });
 

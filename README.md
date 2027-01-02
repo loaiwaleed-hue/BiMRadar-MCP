@@ -1,8 +1,24 @@
 # BIMRadar-MCP
 
-Local MCP server for Revit 2022–2027, part of the BIMRadar toolset. Runs entirely on your machine — no external servers.
+Local MCP server for Revit 2022–2027 and Navisworks Manage / Simulate 2022–2027, part of the BIMRadar toolset. Runs entirely on your machine — no external servers.
 
-Status: early development.
+Status: **beta**. Try it on a copy or a detached model first.
+
+## What it does
+
+**With Claude (or another MCP client)**
+- Read and change the open Revit model: query, view, modify, create, export. Changes preview first and undo with Ctrl+Z.
+- Read the open Navisworks model, make search sets, selection sets, viewpoints and (Manage) clash tests.
+- Save a script as a routine, chain routines into a workflow, pin either to the ribbon.
+
+**Without AI, from the ribbon and panels**
+- **Routines:** run saved routines and workflows.
+- **Navisworks, Clashes:** overview and discipline matrix, cards with status, assign and comment, run all tests, search sets and tests made from your Excel clash matrix, HTML report with pictures, 3D view, heatmap, deleted elements and comparison with an older report.
+- **Revit, Clashes:** the same cards with a clear 3D clash view, answers sent back to Navisworks, run clashes and NWC export settings.
+- **Revit, Compare:** added, changed and deleted elements against an older RVT or a saved snapshot.
+- **Settings:** switches for changes, delete, code and overwriting exports.
+
+Clash tests, results and the Clash API need Navisworks Manage.
 
 ## Install
 
